@@ -328,7 +328,7 @@ export function Wizard({
                 aria-busy={parsing}
                 className="mt-4 w-full rounded-xl bg-yes py-3.5 text-sm font-black uppercase tracking-wider text-black disabled:opacity-40"
               >
-                {parsing ? "Getting the line…" : "Get the lines"}
+                {parsing ? "Setting the lines…" : "Set the lines"}
               </motion.button>
 
               {suggestions.length > 0 && (
