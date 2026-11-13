@@ -1,5 +1,6 @@
 import { ArrowClockwiseIcon, CaretRightIcon, CheckCircleIcon, LinkIcon } from "@phosphor-icons/react/ssr";
 import Link from "next/link";
+import { GroupMark } from "@/components/GroupMark";
 import { Monogram } from "@/components/market/Monogram";
 import { StakeNumber } from "@/components/StakeNumber";
 import { templateHref } from "@/lib/catalog-bet";
@@ -53,7 +54,7 @@ export function LedgerRowView({ row: r, index = 0 }: { row: LedgerRow; index?: n
   return (
     <li data-ledger-row={r.kind}>
       <Link href={r.href} aria-label={label} className="flex gap-3 px-4 py-3.5 transition-colors duration-[var(--dur-1)] hover:bg-surface-2 focus-visible:bg-surface-2">
-        <Monogram id={r.id} name={r.name} size={40} letters={r.kind === "group" ? 2 : 1} />
+        {r.kind === "group" ? <GroupMark id={r.id} iconKey={r.iconKey} size={40} /> : <Monogram id={r.id} name={r.name} size={40} />}
         <span className="min-w-0 flex-1" aria-hidden>
           <span className="flex items-baseline justify-between gap-3">
             <span className="truncate text-body font-semibold">{r.title}</span>

@@ -20,7 +20,8 @@ model User {
   username     String           @unique
   /// lower-cased username, for case-insensitive uniqueness on every provider
   usernameKey  String           @unique
-  emoji        String
+  /// Legacy emoji avatar. Nulled by 0007; nothing renders it (avatars are monograms from id + username).
+  emoji        String?
   /// null for dev-only demo users (they can never sign in with a password)
   email        String?          @unique
   passwordHash String?
@@ -66,7 +67,10 @@ model Session {
 model Group {
   id         String        @id @default(cuid())
   name       String
-  emoji      String        @default("🏆")
+  /// Legacy emoji. Nulled by 0007; the group mark is iconKey (lib/group-icons.ts).
+  emoji      String?
+  /// Phosphor icon key from the curated set in lib/group-icons.ts
+  iconKey    String        @default("UsersThree")
   inviteCode String        @unique
   createdAt  DateTime      @default(now())
   members    GroupMember[]

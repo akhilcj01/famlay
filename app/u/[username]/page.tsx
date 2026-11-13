@@ -6,7 +6,7 @@ import { AnimatedNumber } from "@/components/AnimatedNumber";
 import { BetCard, BetList } from "@/components/BetCard";
 import { StakeNumber } from "@/components/StakeNumber";
 import { BadgeGrid } from "@/components/BadgeGrid";
-import { StreakFlame } from "@/components/StreakFlame";
+import { Streak } from "@/components/Streak";
 import { Avatar, ButtonLink, Card, Empty, ResultDots, SectionTitle } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { APP } from "@/lib/config";
@@ -45,13 +45,15 @@ export default async function Profile({ params }: { params: Promise<{ username: 
   return (
     <div>
       <div className="flex items-center gap-4">
-        <Avatar emoji={u.emoji} size="xl" />
+        <Avatar id={u.id} name={u.username} size={64} />
         <div className="min-w-0">
           <h1 className="truncate text-3xl font-black tracking-tight">{u.username}</h1>
           <p className="text-xs text-mute">Since {u.createdAt.toLocaleDateString(undefined, { month: "short", year: "numeric" })}</p>
-          <div className="mt-1">
-            <StreakFlame count={rec.streak.count} type={rec.streak.type} />
-          </div>
+          {rec.streak.type && rec.streak.count >= 2 && (
+            <div className="mt-1">
+              <Streak count={rec.streak.count} type={rec.streak.type} />
+            </div>
+          )}
         </div>
       </div>
 
@@ -124,7 +126,7 @@ export default async function Profile({ params }: { params: Promise<{ username: 
               {Object.entries(netByStake).map(([t, v]) => (
                 <Card key={t} className="p-4">
                   <p className="text-[11px] text-mute">
-                    {STAKES[t as StakeType]?.emoji} {STAKES[t as StakeType]?.label}
+                    {STAKES[t as StakeType]?.label}
                   </p>
                   <StakeNumber amount={v ?? 0} type={t} className="text-2xl font-black" />
                 </Card>

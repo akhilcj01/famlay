@@ -17,7 +17,7 @@ export type ProposalView = {
   results: Record<string, string>;
   tally: Tally;
   myVote: "CONFIRM" | "DISPUTE" | null;
-  votes: { username: string; emoji?: string; userId?: string; vote: string; reason: string | null }[];
+  votes: { username: string; userId?: string; vote: string; reason: string | null }[];
 };
 
 function useAct() {

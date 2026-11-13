@@ -24,7 +24,7 @@ import { MarketTile } from "./market/MarketTile";
 import { SwitchToPointsRow } from "./market/PickSlip";
 import { ListeningStrip, MicButton } from "./MicButton";
 import { SPEECH_ERROR_COPY, useSpeech } from "@/lib/use-speech";
-import { Monogram } from "./market/Monogram";
+import { GroupMark } from "./GroupMark";
 import { SourceTag } from "./market/SourceTag";
 import type { MarketView } from "./market/types";
 
@@ -80,7 +80,7 @@ export function Wizard({
 }: {
   me: string;
   friends: string[];
-  groups: { id: string; name: string; emoji: string }[];
+  groups: { id: string; name: string; iconKey: string }[];
   aiEnabled: boolean;
   suggestions: Suggestion[];
   initialPrompt?: string;
@@ -1085,7 +1085,7 @@ function WhyBox({ odds }: { odds: OddsResult }) {
 
 const STAKE_NAMES: Record<StakeType, string> = { POINTS: "Bragging rights", MONEY: "Money", MEALS: "Meals", CENTS: "Cents" };
 
-/** "Visible to" (Venmo-style audience): a group, or anyone with the link. Monograms, no emoji. */
+/** "Visible to" (Venmo-style audience): a group, or anyone with the link. Group marks, no emoji. */
 /**
  * "Other side" on a template bet (§4.12 B): one other member in the group -> their name; otherwise
  * "A friend", and Send's share link is the invite. A chip you can tap to rename; never a question.
@@ -1140,13 +1140,13 @@ function OtherSide({ name, onChange }: { name: string; onChange: (name: string) 
   );
 }
 
-function Audience({ groups, groupId, setGroupId }: { groups: { id: string; name: string }[]; groupId: string | null; setGroupId: (id: string | null) => void }) {
+function Audience({ groups, groupId, setGroupId }: { groups: { id: string; name: string; iconKey: string }[]; groupId: string | null; setGroupId: (id: string | null) => void }) {
   const chip = (on: boolean) => cn("press flex h-11 shrink-0 items-center gap-2 rounded-[10px] px-3 text-label font-semibold", on ? "bg-surface-3 shadow-[inset_0_0_0_1.5px_var(--color-ink)]" : "bg-surface-2 text-ink-2 hover:text-ink");
   return (
     <div role="radiogroup" aria-label="Visible to" className="no-scrollbar -mx-4 mt-2 flex gap-2 overflow-x-auto px-4 pb-1">
       {groups.map((g) => (
         <button key={g.id} type="button" role="radio" aria-checked={groupId === g.id} onClick={() => setGroupId(g.id)} className={chip(groupId === g.id)}>
-          <Monogram id={g.id} name={g.name} size={24} letters={2} />
+          <GroupMark id={g.id} iconKey={g.iconKey} size={24} />
           {g.name}
         </button>
       ))}
@@ -1220,7 +1220,7 @@ function BetPreview({
   moreStakes: boolean;
   setMoreStakes: (b: boolean) => void;
   pickStake: (t: StakeType) => void;
-  groups: { id: string; name: string }[];
+  groups: { id: string; name: string; iconKey: string }[];
   groupId: string | null;
   setGroupId: (id: string | null) => void;
   /** template bets only: who takes the other side (an editable chip), else null */

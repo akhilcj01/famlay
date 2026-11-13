@@ -2,12 +2,17 @@
  * Turn Wrapped stats into story slides. Pure data so the same slides drive the in-app story
  * and the per-slide OG share images.
  */
-import { CATEGORIES, isCategory } from "./categories";
+import type { Tier } from "./badges";
+import { categoryLabel } from "./categories";
 import { formatAmericanDisplay } from "./odds/american";
 import type { GroupWrappedStats, Highlight, Person, WrappedStats } from "./wrapped";
 
 export type Tone = "yes" | "no" | "gold" | "ink";
-export type Slide = { id: string; kicker: string; big: string; headline: string; sub: string; tone: Tone; emoji: string };
+/**
+ * One story card. Typographic only (D8): no emoji, no glyph prefixed onto a name. `badges` carries the
+ * badge medallions for the badges slide (Phosphor names + tier), drawn by the story and the OG card.
+ */
+export type Slide = { id: string; kicker: string; big: string; headline: string; sub: string; tone: Tone; badges?: { icon: string; tier: Tier }[] };
 
 const pct = (p: number) => `${Math.round(p * 100)}%`;
 
@@ -70,7 +75,6 @@ export function userSlides(stats: WrappedStats | PublicWrappedStats, who: string
       headline: s.picks === 1 ? "call made" : "calls made",
       sub: s.picks ? `${who} took sides on ${s.bets} bet${s.bets === 1 ? "" : "s"}.` : `${who} hasn't made a call yet. Time to change that.`,
       tone: "ink",
-      emoji: "📣",
     },
   ];
   if (s.wins + s.losses > 0)
@@ -81,7 +85,6 @@ export function userSlides(stats: WrappedStats | PublicWrappedStats, who: string
       headline: `${pct(s.winPct)} win rate`,
       sub: s.winPct >= 0.6 ? "Sharp. The group should be scared." : s.winPct >= 0.45 ? "Right around the money." : "The comeback starts now.",
       tone: s.winPct >= 0.5 ? "yes" : "no",
-      emoji: s.winPct >= 0.5 ? "📈" : "📉",
     });
   if (s.biggestWin)
     out.push({
@@ -89,9 +92,8 @@ export function userSlides(stats: WrappedStats | PublicWrappedStats, who: string
       kicker: "Biggest win",
       big: formatAmericanDisplay(s.biggestWin.odds),
       headline: s.biggestWin.title,
-      sub: "Called it and cashed.",
+      sub: "Called it at that price.",
       tone: "yes",
-      emoji: "💰",
     });
   if (s.longestShot && s.longestShot.odds >= 150 && s.longestShot.slug !== s.biggestWin?.slug)
     out.push({
@@ -101,58 +103,49 @@ export function userSlides(stats: WrappedStats | PublicWrappedStats, who: string
       headline: s.longestShot.title,
       sub: "Nobody believed. You did.",
       tone: "gold",
-      emoji: "🐶",
     });
   if (s.nemesis)
     out.push({
       id: "nemesis",
       kicker: "Your nemesis",
-      big: `${s.nemesis.emoji} ${s.nemesis.username}`,
+      big: s.nemesis.username,
       headline: `${s.nemesis.wins}-${s.nemesis.losses} against them`,
       sub: s.favoriteVictim ? `Meanwhile you own ${s.favoriteVictim.username} (${s.favoriteVictim.wins}-${s.favoriteVictim.losses}).` : "Run it back.",
       tone: "no",
-      emoji: "😤",
     });
   else if (s.favoriteVictim)
     out.push({
       id: "victim",
       kicker: "Favorite opponent",
-      big: `${s.favoriteVictim.emoji} ${s.favoriteVictim.username}`,
+      big: s.favoriteVictim.username,
       headline: `${s.favoriteVictim.wins}-${s.favoriteVictim.losses} against them`,
       sub: "They keep coming back for more.",
       tone: "yes",
-      emoji: "😈",
     });
   if (s.favoriteCategory) {
-    const c = s.favoriteCategory.category;
-    const label = isCategory(c) ? CATEGORIES[c].label : c;
     out.push({
       id: "category",
       kicker: "Favorite thing to bet on",
-      big: isCategory(c) ? CATEGORIES[c].icon : "✨",
-      headline: label,
-      sub: `${pct(s.favoriteCategory.share)} of your calls.`,
+      big: categoryLabel(s.favoriteCategory.category),
+      headline: `${pct(s.favoriteCategory.share)} of your calls`,
+      sub: s.favoriteCategory.share >= 0.5 ? "You know what you like." : "Spread across the board.",
       tone: "ink",
-      emoji: "",
     });
   }
   if (s.bestStreak >= 2)
-    out.push({ id: "streak", kicker: "Best streak", big: `W${s.bestStreak}`, headline: "in a row", sub: s.bestStreak >= 5 ? "Unconscious." : "Heating up.", tone: "gold", emoji: "🔥" });
+    out.push({ id: "streak", kicker: "Best streak", big: `W-${s.bestStreak}`, headline: "in a row", sub: s.bestStreak >= 5 ? "Unconscious." : "Heating up.", tone: "gold" });
   if (s.badges.length)
     out.push({
       id: "badges",
       kicker: "Badges unlocked",
-      big: s.badges
-        .slice(0, 5)
-        .map((b) => b.icon)
-        .join(" "),
-      headline: `${s.badges.length} badge${s.badges.length === 1 ? "" : "s"}`,
+      big: String(s.badges.length),
+      headline: s.badges.length === 1 ? "badge" : "badges",
       sub: s.badges
         .slice(0, 3)
         .map((b) => b.name)
         .join(" · "),
       tone: "gold",
-      emoji: "",
+      badges: s.badges.slice(0, 5).map((b) => ({ icon: b.icon, tier: b.tier })),
     });
   out.push({
     id: "outro",
@@ -161,68 +154,61 @@ export function userSlides(stats: WrappedStats | PublicWrappedStats, who: string
     headline: "Call it. Lock it. Collect.",
     sub: "Make your own bets on Callit.",
     tone: s.wins >= s.losses ? "yes" : "no",
-    emoji: "📒",
   });
   return out;
 }
 
-export function groupSlides(stats: GroupWrappedStats | PublicGroupWrappedStats, group: { name: string; emoji: string }, periodLabel: string): Slide[] {
+export function groupSlides(stats: GroupWrappedStats | PublicGroupWrappedStats, group: { name: string }, periodLabel: string): Slide[] {
   const s = toPublicGroupStats(stats);
   const out: Slide[] = [
     {
       id: "intro",
-      kicker: `${periodLabel} · ${group.emoji} ${group.name}`,
+      kicker: `${periodLabel} · ${group.name}`,
       big: String(s.bets),
       headline: s.bets === 1 ? "bet called" : "bets called",
       sub: `${s.picks} picks from ${s.activeMembers} member${s.activeMembers === 1 ? "" : "s"}.`,
       tone: "ink",
-      emoji: group.emoji,
     },
   ];
   if (s.topWinner)
     out.push({
       id: "champ",
       kicker: "Group champ",
-      big: `${s.topWinner.emoji} ${s.topWinner.username}`,
+      big: s.topWinner.username,
       headline: `${s.topWinner.wins}-${s.topWinner.losses}`,
       sub: "Bow down.",
       tone: "gold",
-      emoji: "👑",
     });
   if (s.mostActive)
-    out.push({ id: "active", kicker: "Most action", big: `${s.mostActive.emoji} ${s.mostActive.username}`, headline: `${s.mostActive.picks} picks`, sub: "Never met a line they didn't like.", tone: "ink", emoji: "⚡" });
+    out.push({ id: "active", kicker: "Most action", big: s.mostActive.username, headline: `${s.mostActive.picks} picks`, sub: "Never met a line they didn't like.", tone: "ink" });
   if (s.biggestUpset)
     out.push({
       id: "upset",
       kicker: "Biggest upset",
       big: formatAmericanDisplay(s.biggestUpset.odds),
       headline: s.biggestUpset.title,
-      sub: `${s.biggestUpset.user.emoji} ${s.biggestUpset.user.username} called it.`,
+      sub: `${s.biggestUpset.user.username} called it.`,
       tone: "yes",
-      emoji: "🐶",
     });
   if (s.hottestRivalry)
     out.push({
       id: "rivalry",
       kicker: "Hottest rivalry",
-      big: `${s.hottestRivalry.a.emoji} vs ${s.hottestRivalry.b.emoji}`,
-      headline: `${s.hottestRivalry.a.username} vs ${s.hottestRivalry.b.username}`,
-      sub: `${s.hottestRivalry.games} head-to-head calls.`,
+      big: `${s.hottestRivalry.a.username} vs ${s.hottestRivalry.b.username}`,
+      headline: `${s.hottestRivalry.games} head-to-head calls`,
+      sub: "Somebody has to settle this.",
       tone: "no",
-      emoji: "⚔️",
     });
   if (s.favoriteCategory) {
-    const c = s.favoriteCategory.category;
     out.push({
       id: "category",
       kicker: "What this group bets on",
-      big: isCategory(c) ? CATEGORIES[c].icon : "✨",
-      headline: isCategory(c) ? CATEGORIES[c].label : c,
-      sub: `${pct(s.favoriteCategory.share)} of the group's bets.`,
+      big: categoryLabel(s.favoriteCategory.category),
+      headline: `${pct(s.favoriteCategory.share)} of the group's bets`,
+      sub: `Across ${s.bets} ${s.bets === 1 ? "bet" : "bets"} called.`,
       tone: "ink",
-      emoji: "",
     });
   }
-  out.push({ id: "outro", kicker: "Callit Wrapped", big: group.emoji, headline: group.name, sub: "Same time next year?", tone: "yes", emoji: "" });
+  out.push({ id: "outro", kicker: "Callit Wrapped", big: group.name, headline: `${s.bets} ${s.bets === 1 ? "bet" : "bets"} called`, sub: "Same time next year?", tone: "yes" });
   return out;
 }

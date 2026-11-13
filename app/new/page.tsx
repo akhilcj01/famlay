@@ -33,7 +33,7 @@ export default async function NewBet({ searchParams }: { searchParams: Promise<{
     <Wizard
       me={user.username}
       friends={friends}
-      groups={groups.map((g) => ({ id: g.id, name: g.name, emoji: g.emoji }))}
+      groups={groups.map((g) => ({ id: g.id, name: g.name, iconKey: g.iconKey }))}
       groupMates={groupMates}
       aiEnabled={aiEnabled()}
       suggestions={suggestions}

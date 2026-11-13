@@ -32,7 +32,7 @@ export type HLPick = {
   groupId: string | null;
 };
 export type HLTransfer = { fromId: string; toId: string; amount: number; stakeType: string; paidAt: Date | null; createdAt: Date };
-export type HLGroup = { id: string; name: string; members: HLUser[]; openBets: number; lastActivityAt: Date | null };
+export type HLGroup = { id: string; name: string; iconKey?: string | null; members: HLUser[]; openBets: number; lastActivityAt: Date | null };
 export type HomeLedgerInput = { viewerId: string; users: HLUser[]; picks: HLPick[]; transfers: HLTransfer[]; groups: HLGroup[] };
 
 // ---------- Output ----------
@@ -46,6 +46,8 @@ export type LedgerRow = {
   kind: "friend" | "group";
   id: string;
   name: string;
+  /** group only: the group mark (lib/group-icons.ts) */
+  iconKey?: string | null;
   /** "vs TJ" or the group name */
   title: string;
   href: string;
@@ -206,6 +208,7 @@ function groupRows(input: HomeLedgerInput): LedgerRow[] {
       kind: "group" as const,
       id: g.id,
       name: g.name,
+      iconKey: g.iconKey ?? null,
       title: g.name,
       href: `/groups/${g.id}`,
       record,
@@ -263,7 +266,7 @@ export async function loadHomeLedgers(db: PrismaClient, viewerId: string): Promi
   const [memberships, mine] = await Promise.all([
     db.groupMember.findMany({
       where: { userId: viewerId },
-      select: { group: { select: { id: true, name: true, createdAt: true, members: { select: { user: { select: { id: true, username: true } } } } } } },
+      select: { group: { select: { id: true, name: true, iconKey: true, createdAt: true, members: { select: { user: { select: { id: true, username: true } } } } } } },
     }),
     db.pick.findMany({ where: { userId: viewerId }, select: { marketId: true } }),
   ]);
@@ -304,6 +307,7 @@ export async function loadHomeLedgers(db: PrismaClient, viewerId: string): Promi
       return {
         id: g.id,
         name: g.name,
+        iconKey: g.iconKey,
         members: g.members.map((m) => m.user),
         openBets: bets.filter((b) => b.status === "OPEN").length,
         lastActivityAt: bets.reduce<Date | null>((d, b) => later(d, later(b.createdAt, b.settledAt)), g.createdAt),

@@ -588,7 +588,7 @@ export function parseBetText(raw: string, ctx: ParseCtx = {}, opts: { research?:
     if (x.nPlayers && people.length < x.nPlayers) {
       const pool = [ctx.me, ...(ctx.friends ?? [])].filter((p): p is string => !!p && !people.includes(p));
       while (people.length < x.nPlayers) people.push(pool.shift() ?? `Player ${people.length + 1}`);
-      why.push(`${x.nPlayers} players — rename anyone in the editor.`);
+      why.push(`${x.nPlayers} players. Rename anyone in the editor.`);
     }
     people = people.slice(0, 8);
 

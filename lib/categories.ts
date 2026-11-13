@@ -1,13 +1,16 @@
-/** Bet categories: used for personalization, Wrapped, badges, and the create flow's example chips. */
+/**
+ * Bet categories: used for personalization, Wrapped, badges, and the create flow's example chips.
+ * Categories are typographic labels, never pictures (DIRECTION §0.5, §2.4).
+ */
 export const CATEGORIES = {
-  sports: { label: "Sports", icon: "🏀" },
-  video_games: { label: "Video games", icon: "🎮" },
-  board_games: { label: "Board games", icon: "🎲" },
-  eating: { label: "Eating", icon: "🌯" },
-  chores: { label: "Chores", icon: "🧽" },
-  fitness: { label: "Fitness", icon: "💪" },
-  dares: { label: "Dares", icon: "😈" },
-  other: { label: "Anything", icon: "✨" },
+  sports: { label: "Sports" },
+  video_games: { label: "Video games" },
+  board_games: { label: "Board games" },
+  eating: { label: "Eating" },
+  chores: { label: "Chores" },
+  fitness: { label: "Fitness" },
+  dares: { label: "Dares" },
+  other: { label: "Anything" },
 } as const;
 
 export type Category = keyof typeof CATEGORIES;
@@ -18,7 +21,7 @@ export function isCategory(s: string): s is Category {
 }
 
 export function categoryLabel(c: string): string {
-  return isCategory(c) ? `${CATEGORIES[c].icon} ${CATEGORIES[c].label}` : `✨ ${c}`;
+  return isCategory(c) ? CATEGORIES[c].label : c;
 }
 
 export function categoryForTemplate(template: string, hint = ""): Category {

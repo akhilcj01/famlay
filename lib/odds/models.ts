@@ -115,7 +115,7 @@ export function videoGameOdds(input: VideoGameInput, vig = 0, research?: Researc
   const bLabel = `${input.playerB} (${teamB.short})`;
 
   why.unshift(
-    `${teamA.name} rated ${teamA.ovr} (ATT ${teamA.att} / DEF ${teamA.def}) vs ${teamB.name} ${teamB.ovr} (ATT ${teamB.att} / DEF ${teamB.def})${research?.teamA ? " — ratings from live research" : " — seeded ratings"}.`,
+    `${teamA.name} rated ${teamA.ovr} (ATT ${teamA.att} / DEF ${teamA.def}) vs ${teamB.name} ${teamB.ovr} (ATT ${teamB.att} / DEF ${teamB.def})${research?.teamA ? ", ratings from live research" : ", seeded ratings"}.`,
   );
   if (input.skill)
     why.push(`Skill slider ${input.skill > 0 ? "+" : ""}${input.skill} toward ${input.skill > 0 ? input.playerA : input.playerB}.`);

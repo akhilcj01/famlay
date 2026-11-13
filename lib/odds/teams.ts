@@ -1,6 +1,6 @@
 /**
  * Approximate FC 26-style team ratings (attack / midfield / defense / overall).
- * Hand-seeded estimates for the fallback model — not official EA data. When an
+ * Hand-seeded estimates for the fallback model. Not official EA data. When an
  * OPENAI_API_KEY is set the research step can override these with live numbers.
  */
 export type TeamRating = {

@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { signInAction, signUpAction, type ActionResult } from "@/app/actions";
-import { EmojiPicker } from "./EmojiPicker";
 
 const field = "mt-1.5 w-full rounded-xl border border-line bg-black/40 px-4 py-3 text-base font-semibold outline-none focus:border-yes";
 const lab = "text-[11px] font-semibold uppercase tracking-[0.18em] text-mute";
@@ -74,12 +73,6 @@ export function AuthForm({ mode, next }: { mode: "signin" | "signup"; next: stri
           </button>
         </span>
       </label>
-      {mode === "signup" && (
-        <div>
-          <span className={lab}>Pick your avatar</span>
-          <EmojiPicker name="emoji" />
-        </div>
-      )}
       {state?.error && (
         <p className="rounded-lg bg-no-dim px-3 py-2 text-sm text-no" role="alert">
           {state.error}
@@ -98,7 +91,7 @@ export function AuthForm({ mode, next }: { mode: "signin" | "signup"; next: stri
           <Link href="/privacy" className="underline">
             Privacy Policy
           </Link>
-          . For fun and IOU tracking only — no real-money gambling.
+          . For fun and IOU tracking only. No real-money gambling.
         </p>
       )}
     </form>

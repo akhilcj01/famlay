@@ -1,14 +1,14 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/util";
+import { Monogram, type TileSize } from "./market/Monogram";
 
-export function Avatar({ emoji, size = "md", className }: { emoji: string; size?: "sm" | "md" | "lg" | "xl"; className?: string }) {
-  const s = { sm: "h-7 w-7 text-sm", md: "h-9 w-9 text-lg", lg: "h-12 w-12 text-2xl", xl: "h-20 w-20 text-5xl" }[size];
-  return (
-    <span className={cn("inline-grid shrink-0 place-items-center rounded-full border border-line bg-panel-2", s, className)}>
-      {emoji}
-    </span>
-  );
+/**
+ * A person's avatar: always their monogram on their identity color (D8). Identity is automatic from
+ * id + username; there is no picker and no uploaded image yet.
+ */
+export function Avatar({ id, name, size = 32, ring, className }: { id: string; name: string; size?: TileSize; ring?: boolean; className?: string }) {
+  return <Monogram id={id} name={name} size={size} ring={ring} className={className} />;
 }
 
 export function Card({ children, className }: { children: ReactNode; className?: string }) {

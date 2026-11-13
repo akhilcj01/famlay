@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { GroupMark } from "@/components/GroupMark";
 import { WrappedStory } from "@/components/WrappedStory";
 import { SectionTitle } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
@@ -16,7 +17,7 @@ export default async function MyWrapped({ searchParams }: { searchParams: Promis
   const period = parsePeriod((await searchParams).period);
   const [story, groups] = await Promise.all([
     userStory(user.username, period),
-    prisma.group.findMany({ where: { members: { some: { userId: user.id } } }, select: { id: true, name: true, emoji: true } }),
+    prisma.group.findMany({ where: { members: { some: { userId: user.id } } }, select: { id: true, name: true, iconKey: true } }),
   ]);
   if (!story) redirect("/");
   return (
@@ -29,7 +30,7 @@ export default async function MyWrapped({ searchParams }: { searchParams: Promis
           <div className="space-y-2">
             {groups.map((g) => (
               <Link key={g.id} href={`/groups/${g.id}/wrapped?period=${period}`} className="flex items-center gap-3 rounded-xl border border-line bg-panel px-3.5 py-3 text-sm font-semibold hover:border-mute/40">
-                <span className="text-xl">{g.emoji}</span>
+                <GroupMark id={g.id} iconKey={g.iconKey} size={32} />
                 <span className="flex-1 truncate">{g.name}</span>
                 <span className="text-xs text-yes">Play →</span>
               </Link>

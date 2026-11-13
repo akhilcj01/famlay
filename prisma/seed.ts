@@ -26,23 +26,24 @@ async function main() {
   await db.group.deleteMany();
   await db.user.deleteMany();
 
-  const mk = (username: string, emoji: string, d: number) =>
+  const mk = (username: string, d: number) =>
     // Demo users have no email/password: they only exist for the dev-only "continue as" login.
-    db.user.create({ data: { username, usernameKey: username.toLowerCase(), emoji, isDemo: true, createdAt: daysAgo(d) } });
-  const akhil = await mk("Akhil", "🦈", 30);
-  const aj = await mk("AJ", "🔥", 30);
-  const rishi = await mk("Rishi", "🎯", 29);
-  const tj = await mk("TJ", "🐐", 28);
+    // No emoji: avatars are monograms from id + username.
+    db.user.create({ data: { username, usernameKey: username.toLowerCase(), isDemo: true, createdAt: daysAgo(d) } });
+  const akhil = await mk("Akhil", 30);
+  const aj = await mk("AJ", 30);
+  const rishi = await mk("Rishi", 29);
+  const tj = await mk("TJ", 28);
   const U = { akhil, aj, rishi, tj };
   for (const u of Object.values(U))
     await db.activity.create({ data: { type: "JOINED", text: "joined", userId: u.id, createdAt: u.createdAt } });
 
   const group = await db.group.create({
-    data: { name: "Sunday Run Club", emoji: "🏀", inviteCode: "sundayrun", createdAt: daysAgo(28) },
+    data: { name: "Sunday Run Club", iconKey: "Basketball", inviteCode: "sundayrun", createdAt: daysAgo(28) },
   });
   for (const u of Object.values(U)) await db.groupMember.create({ data: { userId: u.id, groupId: group.id, joinedAt: daysAgo(28) } });
   await db.activity.create({
-    data: { type: "GROUP_CREATED", text: `started ${group.emoji} ${group.name}`, userId: akhil.id, groupId: group.id, createdAt: daysAgo(28) },
+    data: { type: "GROUP_CREATED", text: `started ${group.name}`, userId: akhil.id, groupId: group.id, createdAt: daysAgo(28) },
   });
 
   type PickSpec = [keyof typeof U, string, string]; // user, marketKey, outcomeKey

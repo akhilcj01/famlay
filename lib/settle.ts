@@ -14,7 +14,7 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 /**
  * Zero-sum settlement between friends. Winners are "owed" stake × profit-at-locked-odds; losers
  * put up their stake. Whatever both sides can cover (min of the two pools) changes hands: losers pay
- * pro-rata by stake, winners collect pro-rata by what they're owed — so long-shot winners collect more.
+ * pro-rata by stake, winners collect pro-rata by what they're owed, so long-shot winners collect more.
  * If nobody took the other side, nothing moves (it still counts on the W/L record).
  * winningKey = null means push/void.
  * whole = true (count stakes: meals, chores): stakes and toWin are whole units and every transfer is

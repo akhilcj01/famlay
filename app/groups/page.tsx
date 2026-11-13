@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createGroupAction } from "@/app/actions";
-import { EmojiPicker } from "@/components/EmojiPicker";
+import { GroupIconPicker } from "@/components/GroupIconPicker";
+import { GroupMark } from "@/components/GroupMark";
 import { Empty, SectionTitle } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -29,7 +30,7 @@ export default async function Groups({ searchParams }: { searchParams: Promise<{
         {groups.length ? (
           groups.map((g) => (
             <Link key={g.id} href={`/groups/${g.id}`} className="flex items-center gap-3 rounded-2xl border border-line bg-panel p-4 hover:border-mute/40">
-              <span className="grid h-12 w-12 place-items-center rounded-xl bg-panel-2 text-2xl">{g.emoji}</span>
+              <GroupMark id={g.id} iconKey={g.iconKey} size={40} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-bold">{g.name}</span>
                 <span className="block text-xs text-mute">
@@ -45,18 +46,21 @@ export default async function Groups({ searchParams }: { searchParams: Promise<{
       </div>
 
       <SectionTitle>Start a group</SectionTitle>
-      <form action={createGroupAction} className="space-y-3 rounded-2xl border border-line bg-panel p-4">
-        <input
-          name="name"
-          required
-          minLength={2}
-          maxLength={40}
-          placeholder="Sunday Run Club"
-          className="w-full rounded-xl border border-line bg-black/40 px-4 py-3 font-semibold outline-none focus:border-yes"
-        />
-        {error === "name" && <p className="text-xs text-no">Name needs at least 2 characters.</p>}
-        <EmojiPicker name="emoji" initial="🏆" options={["🏆", "🏀", "⚽", "🎮", "🏓", "♟️", "🃏", "🍻", "🔥", "🦈", "👑", "💸", "🎯", "🏈", "⛳", "🎳"]} />
-        <button className="w-full rounded-xl bg-yes py-3 text-sm font-black uppercase tracking-wider text-black">Create group</button>
+      <form action={createGroupAction} className="raised space-y-4 rounded-[14px] border border-line bg-surface-1 p-4">
+        <label className="block">
+          <span className="text-label text-ink-2">Name</span>
+          <input
+            name="name"
+            required
+            minLength={2}
+            maxLength={40}
+            placeholder="Sunday Run Club"
+            className="mt-2 h-11 w-full rounded-[6px] border border-line bg-surface-2 px-3 text-body font-semibold text-ink outline-none placeholder:text-ink-3 focus:border-line-strong focus-visible:ring-2 focus-visible:ring-focus"
+          />
+        </label>
+        {error === "name" && <p className="text-label text-no">Name needs at least 2 characters.</p>}
+        <GroupIconPicker />
+        <button className="press h-11 w-full rounded-[10px] bg-ink text-[15px] font-semibold text-bg">Create group</button>
       </form>
     </div>
   );

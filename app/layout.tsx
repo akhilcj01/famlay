@@ -54,7 +54,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const unread = user ? await prisma.notification.count({ where: { userId: user.id, readAt: null } }) : 0;
   const newBadges = fresh.flatMap((b) => {
     const d = BADGE_BY_ID.get(b.badge);
-    return d ? [{ id: d.id, name: d.name, icon: d.icon, desc: d.desc }] : [];
+    return d ? [{ id: d.id, name: d.name, icon: d.icon, tier: d.tier, desc: d.desc }] : [];
   });
   return (
     <html lang="en" className={`dark ${GeistSans.variable} ${GeistMono.variable} ${archivo.variable}`}>

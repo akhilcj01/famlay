@@ -44,6 +44,7 @@ import {
   disputeSchema,
   firstError,
   groupSchema,
+  groupUpdateSchema,
   holdSchema,
   inviteCodeSchema,
   paidSchema,
@@ -102,7 +103,7 @@ export async function signUpAction(_prev: ActionResult, fd: FormData): Promise<A
     if (byEmail) return { error: "That email already has an account. Sign in instead.", code: "email_taken" };
     if (byName) return { error: "That username is taken." };
     const user = await prisma.user.create({
-      data: { email: d.email, passwordHash: await hashPassword(d.password), username: d.username, usernameKey, emoji: d.emoji },
+      data: { email: d.email, passwordHash: await hashPassword(d.password), username: d.username, usernameKey },
     });
     await prisma.activity.create({ data: { type: "JOINED", text: "joined", userId: user.id } });
     await createSession(user.id);
@@ -563,11 +564,31 @@ export async function createGroupAction(fd: FormData) {
   }
   let code = randomCode(8);
   while (await prisma.group.findUnique({ where: { inviteCode: code } })) code = randomCode(8);
-  const { name, emoji } = parsed.data;
-  const g = await prisma.group.create({ data: { name, emoji, inviteCode: code, members: { create: { userId: user.id } } } });
-  await prisma.activity.create({ data: { type: "GROUP_CREATED", text: `started ${emoji} ${name}`, userId: user.id, groupId: g.id } });
+  const { name, iconKey } = parsed.data;
+  const g = await prisma.group.create({ data: { name, iconKey, inviteCode: code, members: { create: { userId: user.id } } } });
+  await prisma.activity.create({ data: { type: "GROUP_CREATED", text: `started ${name}`, userId: user.id, groupId: g.id } });
   await awardBadges(prisma, user.id);
   redirect(`/groups/${g.id}?new=1`);
+}
+
+/** Change a group's mark (D8). Any member can; the key is checked against the curated set. */
+export async function updateGroupAction(fd: FormData) {
+  const parsed = groupUpdateSchema.safeParse(form(fd));
+  if (!parsed.success) redirect("/groups");
+  const { groupId, iconKey } = parsed.data;
+  const user = await getCurrentUser();
+  if (!user) redirect(`/welcome?next=/groups/${groupId}`);
+  await assertSameOrigin();
+  const member = await prisma.groupMember.findUnique({ where: { userId_groupId: { userId: user.id, groupId } } });
+  if (!member) redirect("/groups");
+  try {
+    await enforce("write", user.id);
+  } catch {
+    redirect(`/groups/${groupId}?error=rate`);
+  }
+  await prisma.group.update({ where: { id: groupId }, data: { iconKey } });
+  revalidatePath("/groups");
+  redirect(`/groups/${groupId}`);
 }
 
 export async function joinGroupAction(fd: FormData) {
@@ -581,7 +602,7 @@ export async function joinGroupAction(fd: FormData) {
   const exists = await prisma.groupMember.findUnique({ where: { userId_groupId: { userId: user.id, groupId: g.id } } });
   if (!exists) {
     await prisma.groupMember.create({ data: { userId: user.id, groupId: g.id } });
-    await prisma.activity.create({ data: { type: "GROUP_JOINED", text: `joined ${g.emoji} ${g.name}`, userId: user.id, groupId: g.id } });
+    await prisma.activity.create({ data: { type: "GROUP_JOINED", text: `joined ${g.name}`, userId: user.id, groupId: g.id } });
   }
   redirect(`/groups/${g.id}`);
 }

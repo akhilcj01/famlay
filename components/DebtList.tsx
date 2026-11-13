@@ -18,8 +18,8 @@ export type Debt = {
   paidAt: string | null;
   /** viewer marked it paid and is inside the 24h undo window (computed server-side) */
   canUnmark?: boolean;
-  from: { id: string; username: string; emoji?: string };
-  to: { id: string; username: string; emoji?: string };
+  from: { id: string; username: string };
+  to: { id: string; username: string };
   /** which bet it came from ("Akhil vs TJ · FC 26"), shown under the direction on the rivalry page */
   note?: string;
 };

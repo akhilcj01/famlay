@@ -3,7 +3,7 @@
  * computeWrapped / computeGroupWrapped are pure; loadUserWrapped / loadGroupWrapped do the DB reads.
  */
 import type { PrismaClient } from "@prisma/client";
-import { BADGE_BY_ID } from "./badges";
+import { BADGE_BY_ID, type Tier } from "./badges";
 import { profitMultiplier } from "./odds/american";
 import { summarizePicks, type NetByStake } from "./stats";
 
@@ -26,7 +26,7 @@ export function periodStart(period: Period, now = new Date()): Date | null {
   return new Date(now.getTime() - PERIODS[period].days! * 86400_000);
 }
 
-export type Person = { id: string; username: string; emoji: string };
+export type Person = { id: string; username: string };
 
 export type WrappedPick = {
   userId: string;
@@ -61,7 +61,7 @@ export type WrappedStats = {
   favoriteVictim: (Person & { wins: number; losses: number }) | null;
   favoriteCategory: { category: string; count: number; share: number } | null;
   bestStreak: number;
-  badges: { id: string; name: string; icon: string }[];
+  badges: { id: string; name: string; icon: string; tier: Tier }[];
 };
 
 function topBy<T>(xs: T[], score: (x: T) => number): T | null {
@@ -124,7 +124,7 @@ export function computeWrapped(picks: WrappedPick[], badges: { badge: string }[]
     badges: badges
       .map((b) => BADGE_BY_ID.get(b.badge))
       .filter((b): b is NonNullable<typeof b> => !!b)
-      .map((b) => ({ id: b.id, name: b.name, icon: b.icon })),
+      .map((b) => ({ id: b.id, name: b.name, icon: b.icon, tier: b.tier })),
   };
 }
 
@@ -183,8 +183,8 @@ export function computeGroupWrapped(picks: WrappedPick[], people: Map<string, Pe
     bets: betCats.size,
     picks: picks.length,
     activeMembers: rows.length,
-    topWinner: topWinner ? { id: topWinner.id, username: topWinner.username, emoji: topWinner.emoji, wins: topWinner.wins, losses: topWinner.losses } : null,
-    mostActive: mostActive ? { id: mostActive.id, username: mostActive.username, emoji: mostActive.emoji, picks: mostActive.picks } : null,
+    topWinner: topWinner ? { id: topWinner.id, username: topWinner.username, wins: topWinner.wins, losses: topWinner.losses } : null,
+    mostActive: mostActive ? { id: mostActive.id, username: mostActive.username, picks: mostActive.picks } : null,
     biggestUpset: upset ? { ...highlight(upset), user: people.get(upset.userId)! } : null,
     favoriteCategory: favCat ? { category: favCat[0], count: favCat[1], share: favCat[1] / Math.max(1, betCats.size) } : null,
     hottestRivalry: topBy([...pairs.values()], (x) => x.games),
@@ -204,7 +204,7 @@ const pickSelect = {
   settledAt: true,
   outcomeId: true,
   bet: { select: { slug: true, title: true, category: true, stakeType: true } },
-  market: { select: { picks: { select: { outcomeId: true, user: { select: { id: true, username: true, emoji: true } } } } } },
+  market: { select: { picks: { select: { outcomeId: true, user: { select: { id: true, username: true } } } } } },
 } as const;
 
 type RawPick = {
@@ -252,7 +252,7 @@ export async function loadGroupWrapped(db: PrismaClient, groupId: string, period
   const since = periodStart(period, now);
   const [picks, members] = await Promise.all([
     db.pick.findMany({ where: { bet: { groupId }, ...(since ? { createdAt: { gte: since } } : {}) }, select: pickSelect }),
-    db.groupMember.findMany({ where: { groupId }, select: { user: { select: { id: true, username: true, emoji: true } } } }),
+    db.groupMember.findMany({ where: { groupId }, select: { user: { select: { id: true, username: true } } } }),
   ]);
   const people = new Map(members.map((m) => [m.user.id, m.user]));
   return computeGroupWrapped(picks.map(toWrapped), people);
