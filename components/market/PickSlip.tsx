@@ -1,0 +1,160 @@
+"use client";
+
+import { LockSimpleIcon } from "@phosphor-icons/react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState, useTransition, type ReactNode } from "react";
+import { pickAction } from "@/app/actions";
+import { fmtOdds, slipOutcome, stakeSummary } from "@/lib/market-view";
+import { DUR, EASE_IN, SPRING_SHEET } from "@/lib/motion";
+import { IOU_DISCLAIMER, isIouStake } from "@/lib/stakes";
+import { cn } from "@/lib/util";
+import type { MarketView, OutcomeView } from "./types";
+
+export type SlipLeg = { market: MarketView; outcome: OutcomeView; /** price when the user tapped */ seenOdds: number };
+
+/**
+ * Novig-style pick slip (§4.3). One leg at a time (one pick per market is the backend rule).
+ * `variant="sheet"` is the phone bottom sheet; `variant="rail"` sits in the sticky desktop rail.
+ * The slip never closes silently on an error.
+ */
+export function PickSlip({
+  leg,
+  variant,
+  stakeType,
+  stakeAmount,
+  loggedIn,
+  slug,
+  onCancel,
+  onLocked,
+}: {
+  leg: SlipLeg | null;
+  variant: "sheet" | "rail";
+  stakeType: string;
+  stakeAmount: number;
+  loggedIn: boolean;
+  slug: string;
+  onCancel: () => void;
+  onLocked: (text: string) => void;
+}) {
+  const reduce = useReducedMotion();
+  const body = leg && <SlipBody key={leg.outcome.id} leg={leg} stakeType={stakeType} stakeAmount={stakeAmount} loggedIn={loggedIn} slug={slug} onCancel={onCancel} onLocked={onLocked} />;
+  if (variant === "rail") return body;
+  return (
+    <AnimatePresence>
+      {leg && (
+        <motion.div
+          key="slip"
+          role="dialog"
+          aria-label="Pick slip"
+          initial={reduce ? { opacity: 0 } : { y: "100%" }}
+          animate={reduce ? { opacity: 1 } : { y: 0 }}
+          exit={reduce ? { opacity: 0 } : { y: "100%", transition: { duration: DUR[3], ease: EASE_IN } }}
+          transition={reduce ? { duration: DUR[3] } : SPRING_SHEET}
+          className="raised fixed inset-x-0 bottom-0 z-[60] rounded-t-[14px] border-t border-line bg-surface-1 px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-2 lg:hidden"
+        >
+          <div className="mx-auto mb-3 h-1 w-9 rounded-full bg-line-strong" aria-hidden />
+          {body}
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+function SlipBody({ leg, stakeType, stakeAmount, loggedIn, slug, onCancel, onLocked }: { leg: SlipLeg; stakeType: string; stakeAmount: number; loggedIn: boolean; slug: string; onCancel: () => void; onLocked: (text: string) => void }) {
+  const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+  const [busy, start] = useTransition();
+  const { market, outcome } = leg;
+  const moved = outcome.odds !== leg.seenOdds;
+  const { win, lose } = slipOutcome(stakeAmount, outcome.odds, stakeType);
+  const already = market.myOutcomeId ? market.outcomes.find((o) => o.id === market.myOutcomeId) : null;
+  const next = `/b/${slug}?pick=${outcome.id}`;
+
+  function lock() {
+    setError(null);
+    start(async () => {
+      const r = await pickAction({ outcomeId: outcome.id, localHour: new Date().getHours() });
+      if (r?.error) {
+        setError(r.error);
+        return;
+      }
+      if (typeof navigator !== "undefined" && navigator.vibrate) navigator.vibrate(10);
+      onLocked(`${outcome.label} at ${fmtOdds(outcome.odds)}`);
+      router.refresh();
+    });
+  }
+
+  return (
+    <div>
+      <p className="text-label text-ink-2">{market.label}</p>
+      <p className="mt-0.5 flex items-baseline justify-between gap-3">
+        <span className="truncate text-body font-semibold">{outcome.label}</span>
+        <span className="num-md shrink-0">{fmtOdds(outcome.odds)}</span>
+      </p>
+
+      {already && market.myOdds != null ? (
+        <p className="mt-4 rounded-[10px] bg-surface-2 px-3 py-3 text-label">
+          You&apos;re in: {already.label} at <span className="num">{fmtOdds(market.myOdds)}</span>
+        </p>
+      ) : (
+        <>
+          <dl className="mt-4 divide-y divide-line rounded-[10px] bg-surface-2 text-label">
+            <div className="flex items-center justify-between gap-3 px-3 py-2.5">
+              <dt className="text-ink-2">Stake</dt>
+              <dd className="text-right">{stakeSummary(stakeType, stakeAmount)}</dd>
+            </div>
+            <div className="flex items-center justify-between gap-3 px-3 py-2.5">
+              <dt className="text-ink-2">If you win</dt>
+              <dd className="num font-semibold text-yes">{win}</dd>
+            </div>
+            <div className="flex items-center justify-between gap-3 px-3 py-2.5">
+              <dt className="text-ink-2">If you lose</dt>
+              <dd className="num font-semibold text-no">{lose}</dd>
+            </div>
+          </dl>
+          <p className="mt-2 text-micro text-ink-3">
+            Odds lock at the current price.{isIouStake(stakeType) ? ` ${IOU_DISCLAIMER}.` : ""}
+          </p>
+          {moved && (
+            <p className="mt-2 text-label text-ink" role="status">
+              Line moved to <span className="num">{fmtOdds(outcome.odds)}</span>. Lock at the new price?
+            </p>
+          )}
+          {error && (
+            <p className="mt-2 text-label text-no" role="alert">
+              {error === "This bet is closed" ? "This bet just closed. Your pick wasn't placed." : `${error} Try again.`}
+            </p>
+          )}
+          <div className="mt-4 flex gap-2">
+            <button type="button" onClick={onCancel} className="press h-[52px] rounded-[10px] border border-line-strong px-4 text-body font-semibold text-ink-2 hover:text-ink">
+              Cancel
+            </button>
+            {loggedIn ? (
+              <button
+                type="button"
+                onClick={lock}
+                disabled={busy}
+                aria-busy={busy}
+                className={cn("press flex h-[52px] flex-1 items-center justify-center gap-2 rounded-[10px] bg-ink text-body font-semibold text-bg", busy && "opacity-70")}
+              >
+                <LockSimpleIcon size={18} weight="bold" aria-hidden />
+                {busy ? "Locking…" : moved ? `Lock at ${fmtOdds(outcome.odds)}` : "Lock it in"}
+              </button>
+            ) : (
+              <Link href={`/welcome?next=${encodeURIComponent(next)}`} className="press flex h-[52px] flex-1 items-center justify-center rounded-[10px] bg-ink text-body font-semibold text-bg">
+                Join to lock this pick
+              </Link>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Desktop rail wrapper: sticky panel to the right of the market list. */
+export function SlipRail({ children }: { children: ReactNode }) {
+  return <aside className="sticky top-[72px] hidden self-start rounded-[14px] border border-line bg-surface-1 p-4 lg:block">{children}</aside>;
+}

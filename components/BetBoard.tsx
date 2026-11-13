@@ -1,232 +1,259 @@
 "use client";
 
-import { AnimatePresence, motion } from "framer-motion";
-import { useHydrated } from "@/lib/use-hydrated";
-import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
-import { pickAction } from "@/app/actions";
-import { formatAmerican, profitMultiplier } from "@/lib/odds/american";
-import { formatStake } from "@/lib/stakes";
-import { OddsTile, toneFor } from "./OddsTile";
-import { Avatar } from "./ui";
+import { CheckIcon, ExportIcon, PlusIcon } from "@phosphor-icons/react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { DUR, EASE_OUT } from "@/lib/motion";
+import { BLANK_LINE, LineSheet, PendingLines, draftFrom, type LineDraft, type PendingLine } from "./LinePanel";
+import { MarketTile } from "./market/MarketTile";
+import { PickSlip, SlipRail, type SlipLeg } from "./market/PickSlip";
+import { PriceLadder, type OfferedLine } from "./market/PriceLadder";
+import { SettleRule } from "./market/SettleRule";
+import type { MarketView } from "./market/types";
+import { ShareActions, useShareLink } from "./ShareBar";
 
-export type BoardMarket = {
-  id: string;
-  label: string;
-  result: string | null;
-  /** username of the friend who added this line, if it wasn't the creator */
-  addedBy?: string | null;
-  /** where the odds came from: live | ai | math | user (Market.oddsSource) */
-  oddsSource: string;
-  /** who set the line when oddsSource is "user" */
-  setBy: string | null;
-  /** "AI odds", "Math model", "Live reference", "Set by TJ" */
-  oddsLabel: string;
-  outcomes: {
-    id: string;
-    key: string;
-    label: string;
-    prob: number;
-    odds: number;
-    /** probability history, oldest first (for the sparkline) */
-    history: number[];
-    pickers: { id: string; emoji: string; username: string }[];
-  }[];
-  myOutcomeId: string | null;
-};
-
+/**
+ * The bet page's interactive core (§4.2-4.3, §4.7): the market list with friends' price ladders,
+ * the pick slip (bottom sheet on phones, sticky rail on desktop), Make a line, and proposed lines.
+ * Server-rendered sections are passed in as `before` / `after` so the two-pane layout holds them.
+ */
 export function BetBoard({
   markets,
-  open,
+  offeredById,
+  pending,
+  status,
   loggedIn,
+  meId,
+  slug,
+  betId,
+  isCreator,
+  lineMode,
+  creatorName,
+  audience,
   stakeType,
   stakeAmount,
-  slug,
+  stakeLabel,
+  shareUrl,
+  title,
+  imageUrl,
+  initialPick,
+  before,
+  after,
 }: {
-  markets: BoardMarket[];
-  open: boolean;
+  markets: MarketView[];
+  offeredById: Record<string, string>;
+  pending: PendingLine[];
+  status: string;
   loggedIn: boolean;
+  meId: string | null;
+  slug: string;
+  betId: string;
+  isCreator: boolean;
+  lineMode: string;
+  creatorName: string;
+  audience: string;
   stakeType: string;
   stakeAmount: number;
-  slug: string;
+  stakeLabel: string;
+  shareUrl: string;
+  title: string;
+  imageUrl: string;
+  initialPick?: string | null;
+  before?: ReactNode;
+  after?: ReactNode;
 }) {
-  const router = useRouter();
-  const hydrated = useHydrated();
-  const [pending, setPending] = useState<{ marketId: string; outcomeId: string } | null>(null);
-  const [lockedFlash, setLockedFlash] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [isPending, start] = useTransition();
+  const open = status === "OPEN";
+  const reduce = useReducedMotion();
+  const [sel, setSel] = useState<{ marketId: string; outcomeId: string; seenOdds: number } | null>(() => {
+    if (!initialPick || !open) return null;
+    const m = markets.find((x) => x.outcomes.some((o) => o.id === initialPick));
+    const o = m?.outcomes.find((x) => x.id === initialPick);
+    return m && o && !m.myOutcomeId ? { marketId: m.id, outcomeId: o.id, seenOdds: o.odds } : null;
+  });
+  const [ticket, setTicket] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<{ draft: LineDraft; counter: PendingLine | null } | null>(null);
+  const { share } = useShareLink(shareUrl, title, imageUrl);
 
-  const sel = pending
-    ? (() => {
-        const m = markets.find((x) => x.id === pending.marketId)!;
-        const o = m.outcomes.find((x) => x.id === pending.outcomeId)!;
-        return { m, o, idx: m.outcomes.indexOf(o) };
-      })()
-    : null;
+  // Resolve the leg against fresh props so a price move shows up in the slip.
+  const leg: SlipLeg | null = useMemo(() => {
+    if (!sel) return null;
+    const market = markets.find((m) => m.id === sel.marketId);
+    const outcome = market?.outcomes.find((o) => o.id === sel.outcomeId);
+    return market && outcome ? { market, outcome, seenOdds: sel.seenOdds } : null;
+  }, [sel, markets]);
 
-  function tap(m: BoardMarket, outcomeId: string) {
-    if (!open || m.myOutcomeId || m.result) return;
-    if (!loggedIn) {
-      router.push(`/welcome?next=/b/${slug}`);
-      return;
-    }
-    setError(null);
-    setPending((p) => (p?.outcomeId === outcomeId ? null : { marketId: m.id, outcomeId }));
-  }
+  useEffect(() => {
+    if (!ticket) return;
+    const t = setTimeout(() => setTicket(null), 5000);
+    return () => clearTimeout(t);
+  }, [ticket]);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 2400);
+    return () => clearTimeout(t);
+  }, [toast]);
 
-  function lock() {
-    if (!pending) return;
-    const label = sel ? `${sel.o.label} ${formatAmerican(sel.o.odds)}` : "";
-    start(async () => {
-      const r = await pickAction({ outcomeId: pending.outcomeId, localHour: new Date().getHours() });
-      if (r?.error) {
-        setError(r.error);
-        return;
-      }
-      setPending(null);
-      setLockedFlash(label);
-      if (navigator.vibrate) navigator.vibrate([20, 40, 30]);
-      router.refresh();
-      setTimeout(() => setLockedFlash(null), 1500);
-    });
-  }
+  const pick = useCallback(
+    (marketId: string, outcomeId: string) => {
+      const m = markets.find((x) => x.id === marketId);
+      const o = m?.outcomes.find((x) => x.id === outcomeId);
+      if (!m || !o || !open || m.myOutcomeId || m.result) return;
+      setTicket(null);
+      setSel((s) => (s?.outcomeId === outcomeId ? null : { marketId, outcomeId, seenOdds: o.odds }));
+    },
+    [markets, open],
+  );
+
+  const offeredFor = (m: MarketView): OfferedLine[] =>
+    markets
+      .filter((x) => x.id !== m.id && x.offeredBy && x.kind === m.kind && (x.line ?? null) === (m.line ?? null))
+      .filter((x) => x.outcomes.some((o) => m.outcomes.some((mo) => mo.label.trim().toLowerCase() === o.label.trim().toLowerCase())))
+      .map((x) => ({ marketId: x.id, offeredBy: x.offeredBy!, outcomes: x.outcomes, picks: x.picks }));
+
+  const extraLines = markets.some((m) => m.offeredBy);
+  const joinHref = `/welcome?next=${encodeURIComponent(`/b/${slug}`)}`;
+  const makeFrom = (m?: MarketView) => setSheet({ draft: m ? draftFrom(m) : BLANK_LINE, counter: null });
+
+  const list = (
+    <div className="mt-6">
+      {isCreator && pending.length > 0 && <h2 className="mb-2 title-md">Waiting on you</h2>}
+      <PendingLines lines={pending} isCreator={isCreator} open={open} creatorName={creatorName} onCounter={(l) => setSheet({ draft: draftFrom({ ...l, outcomes: l.outcomes }), counter: l })} onToast={setToast} />
+      <div className={pending.length ? "mt-3" : ""}>
+        <div className="raised divide-y divide-line rounded-[14px] border border-line bg-surface-1">
+          {markets.map((m) => (
+            <div key={m.id}>
+              <MarketTile market={m} open={open} meId={meId} offeredById={offeredById[m.id]} selectedOutcomeId={sel?.outcomeId} onPick={(oid) => pick(m.id, oid)} dimmed={status === "VOID"}>
+                {open && (
+                  <PriceLadder
+                    market={m}
+                    offered={offeredFor(m)}
+                    canTake={!m.myOutcomeId}
+                    onTake={pick}
+                    onMake={loggedIn ? () => makeFrom(m) : undefined}
+                    makeHref={loggedIn ? undefined : joinHref}
+                    hasExtraLines={extraLines}
+                  />
+                )}
+              </MarketTile>
+            </div>
+          ))}
+        </div>
+        {open &&
+          (loggedIn ? (
+            <button type="button" onClick={() => makeFrom()} className="press mt-3 flex h-11 w-full items-center justify-center gap-1.5 rounded-[10px] border border-dashed border-line-strong text-label font-semibold text-ink-2 hover:text-ink">
+              <PlusIcon size={16} weight="bold" aria-hidden />
+              Add a line
+            </button>
+          ) : (
+            <Link href={joinHref} className="mt-3 flex h-11 w-full items-center justify-center rounded-[10px] border border-dashed border-line-strong text-label text-ink-2 hover:text-ink">
+              Join to add a line
+            </Link>
+          ))}
+      </div>
+    </div>
+  );
 
   return (
-    <div className="space-y-3">
-      {markets.map((m, mi) => (
-        <motion.div
-          key={m.id}
-          initial={hydrated ? { opacity: 0, y: 12 } : false}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: mi * 0.06 }}
-          className="rounded-2xl border border-line bg-panel p-3"
-        >
-          <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
-            <h3 className="truncate text-[13px] font-semibold">
-              {m.label}
-              <span className="ml-1.5 text-[11px] font-normal text-mute">· {m.oddsLabel}</span>
-            </h3>
-            {m.result === "PUSH" ? (
-              <span className="text-[11px] font-semibold text-mute">PUSH</span>
-            ) : m.myOutcomeId ? (
-              <span className="text-[11px] font-semibold text-mute">You&apos;re in</span>
-            ) : open && !m.result ? (
-              <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-mute">
-                <span className="h-1 w-1 animate-pulse rounded-full bg-yes" /> live
-              </span>
-            ) : null}
-          </div>
-          <div className={m.outcomes.length > 3 ? "grid grid-cols-2 gap-2" : "flex gap-2"}>
-            {m.outcomes.map((o, i) => (
-              <OddsTile
-                key={o.id}
-                label={o.label}
-                odds={o.odds}
-                prob={o.prob}
-                history={o.history}
-                tone={toneFor(i, m.outcomes.length, o.key)}
-                selected={pending?.outcomeId === o.id}
-                locked={m.myOutcomeId === o.id}
-                winner={m.result && m.result !== "PUSH" ? m.result === o.key : null}
-                disabled={!open || !!m.myOutcomeId || !!m.result}
-                onClick={() => tap(m, o.id)}
-              >
-                {o.pickers.length > 0 && (
-                  <span className="mt-2 flex -space-x-1.5">
-                    <AnimatePresence>
-                      {o.pickers.slice(0, 6).map((p) => (
-                        <motion.span key={p.id} initial={hydrated ? { scale: 0 } : false} animate={{ scale: 1 }} title={p.username}>
-                          <Avatar emoji={p.emoji} size="sm" className="!h-6 !w-6 !text-xs ring-2 ring-panel-2" />
-                        </motion.span>
-                      ))}
-                    </AnimatePresence>
-                    {o.pickers.length > 6 && <span className="num pl-2.5 text-[10px] text-mute">+{o.pickers.length - 6}</span>}
-                  </span>
-                )}
-              </OddsTile>
-            ))}
-          </div>
-        </motion.div>
-      ))}
+    <div className={leg ? "max-lg:pb-80" : undefined}>
+      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-10">
+        <div className="min-w-0">
+          {before}
+          {list}
+          {after}
+        </div>
+        <SlipRail>
+          {leg ? (
+            <PickSlip leg={leg} variant="rail" stakeType={stakeType} stakeAmount={stakeAmount} loggedIn={loggedIn} slug={slug} onCancel={() => setSel(null)} onLocked={(t) => (setSel(null), setTicket(t))} />
+          ) : ticket ? (
+            <Ticket text={ticket} onShare={share} />
+          ) : (
+            <div>
+              <p className="title-md">{open ? "Pick a side" : status === "VOID" ? "Voided" : "Final"}</p>
+              <p className="mt-1 text-label text-ink-2">{open ? "Tap a price to fill your slip. Odds lock at the price you see." : "This bet is closed."}</p>
+              <p className="mt-4 text-label">{stakeLabel}</p>
+              {markets[0] && (
+                <div className="mt-3">
+                  <SettleRule text={markets[0].rule} />
+                </div>
+              )}
+              <div className="mt-5 border-t border-line pt-4">
+                <ShareActions url={shareUrl} title={title} imageUrl={imageUrl} />
+              </div>
+            </div>
+          )}
+        </SlipRail>
+      </div>
 
-      {/* Lock-in sheet */}
+      <PickSlip leg={leg} variant="sheet" stakeType={stakeType} stakeAmount={stakeAmount} loggedIn={loggedIn} slug={slug} onCancel={() => setSel(null)} onLocked={(t) => (setSel(null), setTicket(t))} />
+
+      {/* Phone: the slip collapses into a "You're in" ticket above the bottom nav. */}
       <AnimatePresence>
-        {sel && (
+        {ticket && (
           <motion.div
-            initial={{ y: 140, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 140, opacity: 0 }}
-            transition={{ type: "spring", stiffness: 380, damping: 32 }}
-            className="fixed inset-x-0 bottom-[68px] z-50 mx-auto max-w-md px-3"
+            key="ticket"
+            initial={reduce ? { opacity: 0 } : { opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: DUR[3], ease: EASE_OUT }}
+            className="fixed inset-x-0 bottom-[76px] z-50 mx-auto max-w-md px-4 lg:hidden"
+            role="status"
           >
-            <div className="rounded-2xl border border-line bg-panel-2/95 p-4 shadow-2xl backdrop-blur-xl">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="truncate text-[11px] uppercase tracking-widest text-mute">{sel.m.label}</p>
-                  <p className="mt-0.5 truncate text-lg font-bold">
-                    {sel.o.label}{" "}
-                    <span className={`num ${toneFor(sel.idx, sel.m.outcomes.length, sel.o.key) === "no" ? "text-no" : toneFor(sel.idx, sel.m.outcomes.length, sel.o.key) === "draw" ? "text-draw" : "text-yes"}`}>
-                      {formatAmerican(sel.o.odds)}
-                    </span>
-                  </p>
-                </div>
-                <div className="text-right">
-                  <p className="text-[11px] text-mute">Risk → To win</p>
-                  <p className="num text-sm font-semibold">
-                    {formatStake(stakeAmount, stakeType)} → <span className="text-yes">{formatStake(stakeAmount * profitMultiplier(sel.o.odds), stakeType)}</span>
-                  </p>
-                </div>
-              </div>
-              <p className="mt-1.5 text-[11px] text-mute">You lock the price you see. Odds move as friends pick.</p>
-              {error && <p className="mt-2 text-xs text-no" role="alert">{error}</p>}
-              <div className="mt-3 flex gap-2">
-                <button onClick={() => setPending(null)} className="rounded-xl border border-line px-4 py-3 text-sm font-semibold text-mute">
-                  Cancel
-                </button>
-                <motion.button
-                  whileTap={{ scale: 0.97 }}
-                  disabled={isPending}
-                  onClick={lock}
-                  className="flex-1 rounded-xl bg-yes py-3 text-sm font-black uppercase tracking-wider text-black disabled:opacity-60"
-                >
-                  {isPending ? "Locking…" : "🔒 Lock it in"}
-                </motion.button>
-              </div>
+            <div className="raised rounded-[14px] border border-line bg-surface-2 px-4 py-3">
+              <Ticket text={ticket} onShare={share} />
             </div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Lock-in celebration */}
       <AnimatePresence>
-        {lockedFlash && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
+        {toast && (
+          <motion.p
+            key={toast}
+            role="status"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
-            className="pointer-events-none fixed inset-0 z-[60] grid place-items-center bg-black/60 backdrop-blur-sm"
+            transition={{ duration: DUR[2], ease: EASE_OUT }}
+            className="fixed inset-x-0 bottom-[84px] z-[80] mx-auto w-fit rounded-[10px] bg-ink px-4 py-2.5 text-label font-semibold text-bg"
           >
-            <motion.div
-              initial={{ scale: 0.4, rotate: -12 }}
-              animate={{ scale: 1, rotate: 0 }}
-              exit={{ scale: 1.3, opacity: 0 }}
-              transition={{ type: "spring", stiffness: 420, damping: 16 }}
-              className="text-center"
-            >
-              <motion.div
-                className="mx-auto grid h-24 w-24 place-items-center rounded-3xl bg-yes text-5xl shadow-[0_0_80px_-10px_#00f08a]"
-                animate={{ y: [0, -6, 0] }}
-                transition={{ duration: 0.5, delay: 0.2 }}
-              >
-                🔒
-              </motion.div>
-              <p className="mt-4 text-2xl font-black uppercase tracking-widest text-yes">Locked</p>
-              <p className="num mt-1 text-sm text-ink/80">{lockedFlash}</p>
-            </motion.div>
-          </motion.div>
+            {toast}
+          </motion.p>
         )}
       </AnimatePresence>
+
+      <LineSheet
+        open={!!sheet}
+        onClose={() => setSheet(null)}
+        draft={sheet?.draft ?? BLANK_LINE}
+        counter={sheet?.counter ?? null}
+        betId={betId}
+        isCreator={isCreator}
+        lineMode={lineMode}
+        creatorName={creatorName}
+        audience={audience}
+        onPosted={setToast}
+      />
+    </div>
+  );
+}
+
+function Ticket({ text, onShare }: { text: string; onShare: () => void }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <p className="flex min-w-0 items-center gap-2 text-label">
+        <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-ink text-bg">
+          <CheckIcon size={12} weight="bold" aria-hidden />
+        </span>
+        <span className="truncate">
+          You&apos;re in · <span className="num">{text}</span>
+        </span>
+      </p>
+      <button type="button" onClick={onShare} className="flex h-11 shrink-0 items-center gap-1.5 text-label font-semibold text-ink hover:text-ink-2">
+        <ExportIcon size={16} aria-hidden />
+        Share your pick
+      </button>
     </div>
   );
 }

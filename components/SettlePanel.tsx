@@ -1,11 +1,13 @@
 "use client";
 
-import { motion } from "framer-motion";
+import { ScalesIcon } from "@phosphor-icons/react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { clearDisputeAction, disputeAction, proposeSettlementAction, reopenAction, settleAction, voidAction, voteAction } from "@/app/actions";
 import { cn } from "@/lib/util";
 import type { Tally } from "@/lib/votes";
+import { Monogram } from "./market/Monogram";
+import { Sheet } from "./market/Sheet";
 
 type SMarket = { id: string; label: string; outcomes: { key: string; label: string }[] };
 
@@ -15,38 +17,45 @@ export type ProposalView = {
   results: Record<string, string>;
   tally: Tally;
   myVote: "CONFIRM" | "DISPUTE" | null;
-  votes: { username: string; emoji: string; vote: string; reason: string | null }[];
+  votes: { username: string; emoji?: string; userId?: string; vote: string; reason: string | null }[];
 };
 
 function useAct() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  const run = (fn: () => Promise<{ error?: string } | undefined>) =>
+  const run = (fn: () => Promise<{ error?: string } | undefined>, after?: () => void) =>
     start(async () => {
       setError(null);
       const r = await fn();
       if (r?.error) setError(r.error);
-      else router.refresh();
+      else {
+        after?.();
+        router.refresh();
+      }
     });
   return { error, pending, run };
 }
 
+const btnPrimary = "press h-[52px] rounded-[10px] bg-ink px-4 text-body font-semibold text-bg disabled:opacity-40";
+const btnSecondary = "press h-[52px] rounded-[10px] border border-line-strong px-4 text-body font-semibold hover:bg-surface-3 disabled:opacity-40";
+const btnText = "h-11 text-label font-semibold text-ink-2 hover:text-ink disabled:opacity-40";
+
 function ResultPicker({ markets, results, setResults }: { markets: SMarket[]; results: Record<string, string>; setResults: (f: (r: Record<string, string>) => Record<string, string>) => void }) {
   return (
-    <div className="mt-3 space-y-4">
+    <div className="space-y-5">
       {markets.map((m) => (
         <div key={m.id} data-settle-market={m.id}>
-          <p className="mb-1.5 text-xs text-mute">{m.label}</p>
-          <div className="flex flex-wrap gap-1.5">
-            {[...m.outcomes, { key: "PUSH", label: "Push / void" }].map((o) => (
+          <p className="mb-2 text-label text-ink-2">{m.label}</p>
+          <div role="radiogroup" aria-label={m.label} className="flex flex-wrap gap-1.5">
+            {[...m.outcomes, { key: "PUSH", label: "Push" }].map((o) => (
               <button
                 key={o.key}
+                type="button"
+                role="radio"
+                aria-checked={results[m.id] === o.key}
                 onClick={() => setResults((r) => ({ ...r, [m.id]: o.key }))}
-                className={cn(
-                  "rounded-lg border px-3 py-2 text-xs font-semibold transition",
-                  results[m.id] === o.key ? (o.key === "PUSH" ? "border-mute bg-white/10" : "border-yes bg-yes-dim text-yes") : "border-line text-ink/80",
-                )}
+                className={cn("press h-11 rounded-[10px] px-3.5 text-label font-semibold", results[m.id] === o.key ? "bg-surface-3 shadow-[inset_0_0_0_1.5px_var(--color-ink)]" : "bg-surface-2 text-ink-2 hover:text-ink")}
               >
                 {o.label}
               </button>
@@ -58,6 +67,10 @@ function ResultPicker({ markets, results, setResults }: { markets: SMarket[]; re
   );
 }
 
+/**
+ * Creator tools and settlement: settle sheet (creator mode), propose + vote card (group vote),
+ * dispute flag, and the creator-only Reopen (disabled with its reason once anything is paid).
+ */
 export function SettlePanel({
   betId,
   mode,
@@ -66,6 +79,7 @@ export function SettlePanel({
   isParticipant,
   disputed,
   canReopen,
+  reopenBlockedReason,
   markets,
   proposal,
 }: {
@@ -76,11 +90,15 @@ export function SettlePanel({
   isParticipant: boolean;
   disputed: boolean;
   canReopen: boolean;
+  /** "Can't reopen: TJ already marked 1 meal paid. …" when a debt was marked paid */
+  reopenBlockedReason?: string | null;
   markets: SMarket[];
   proposal: ProposalView | null;
 }) {
   const { error, pending, run } = useAct();
-  const [open, setOpen] = useState(false);
+  const [sheet, setSheet] = useState(false);
+  const [confirmVoid, setConfirmVoid] = useState(false);
+  const [confirmReopen, setConfirmReopen] = useState(false);
   const [results, setResults] = useState<Record<string, string>>({});
   const [reason, setReason] = useState("");
   const [disputing, setDisputing] = useState(false);
@@ -88,154 +106,194 @@ export function SettlePanel({
   const vote = mode === "VOTE";
 
   const err = error && (
-    <p className="mt-3 text-xs text-no" role="alert">
+    <p className="mt-2 text-label text-no" role="alert">
       {error}
     </p>
   );
 
-  // ---------- Settled: dispute flag ----------
+  // ---------- Settled ----------
   if (status === "SETTLED") {
+    const reopen = isCreator && (
+      <div>
+        {canReopen ? (
+          <button type="button" disabled={pending} onClick={() => setConfirmReopen(true)} className={btnText}>
+            Reopen bet
+          </button>
+        ) : (
+          <div>
+            <button type="button" disabled className={btnText} aria-describedby="reopen-why">
+              Reopen bet
+            </button>
+            <p id="reopen-why" className="text-label text-ink-3">
+              {reopenBlockedReason ?? "Can't reopen: a debt from this bet was already marked paid."}
+            </p>
+          </div>
+        )}
+        <Sheet
+          open={confirmReopen}
+          onClose={() => setConfirmReopen(false)}
+          title="Reopen this bet?"
+          footer={
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setConfirmReopen(false)} className={cn(btnSecondary, "flex-1")}>
+                Keep it settled
+              </button>
+              <button type="button" disabled={pending} onClick={() => run(() => reopenAction(betId), () => setConfirmReopen(false))} className={cn(btnPrimary, "flex-1")}>
+                {pending ? "Saving…" : "Reopen"}
+              </button>
+            </div>
+          }
+        >
+          <p className="text-body text-ink-2">The result and the IOUs from it are cleared.</p>
+          {err}
+        </Sheet>
+      </div>
+    );
     if (disputed)
       return (
-        <div className="rounded-2xl border border-no/40 bg-no-dim p-4">
-          <p className="text-sm font-bold text-no">⚠️ Result disputed</p>
-          <p className="mt-1 text-xs text-ink/80">Someone thinks this was settled wrong. Sort it out in the group chat.</p>
+        <div className="rounded-[14px] border border-line bg-surface-1 p-4">
+          <p className="flex items-center gap-2 text-body font-semibold">
+            <span className="text-micro font-semibold text-gold">DISPUTED</span>
+            Someone thinks this was settled wrong
+          </p>
+          <p className="mt-1 text-label text-ink-2">Sort it out in the group chat.</p>
           {isCreator && (
-            <div className="mt-3 flex gap-2">
-              <button disabled={pending} onClick={() => run(() => clearDisputeAction(betId))} className="flex-1 rounded-xl border border-line py-2.5 text-xs font-semibold">
+            <div className="mt-3 flex items-center gap-4">
+              <button type="button" disabled={pending} onClick={() => run(() => clearDisputeAction(betId))} className={btnSecondary}>
                 Stand by result
               </button>
-              {canReopen && (
-                <button
-                  disabled={pending}
-                  onClick={() => confirm("Reopen and re-settle? All results and debts from this bet are cleared.") && run(() => reopenAction(betId))}
-                  className="flex-1 rounded-xl bg-no py-2.5 text-xs font-black uppercase tracking-wider text-black"
-                >
-                  Reopen
-                </button>
-              )}
+              {reopen}
             </div>
           )}
-          {err}
+          {!confirmReopen && err}
         </div>
       );
-    if (!isParticipant || isCreator) return null;
+    if (isCreator) return reopen;
+    if (!isParticipant) return null;
     return disputing ? (
-      <div className="rounded-2xl border border-line bg-panel p-4">
-        <p className="text-sm font-bold">Dispute this result?</p>
+      <div className="rounded-[14px] border border-line bg-surface-1 p-4">
+        <p className="text-body font-semibold">Dispute this result?</p>
         <input
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           maxLength={200}
           placeholder="What happened? (optional)"
-          className="mt-2 w-full rounded-xl border border-line bg-black/40 px-3 py-2 text-sm outline-none focus:border-no"
+          className="mt-2 h-11 w-full rounded-[6px] border border-line bg-surface-2 px-3 text-body outline-none placeholder:text-ink-3 focus:border-line-strong"
         />
         <div className="mt-3 flex gap-2">
-          <button onClick={() => setDisputing(false)} className="rounded-xl border border-line px-4 py-2.5 text-xs font-semibold text-mute">
+          <button type="button" onClick={() => setDisputing(false)} className={btnSecondary}>
             Cancel
           </button>
-          <button disabled={pending} onClick={() => run(() => disputeAction({ betId, reason }))} className="flex-1 rounded-xl bg-no py-2.5 text-xs font-black uppercase tracking-wider text-black">
+          <button type="button" disabled={pending} onClick={() => run(() => disputeAction({ betId, reason }))} className={cn(btnPrimary, "flex-1")}>
             Flag dispute
           </button>
         </div>
         {err}
       </div>
     ) : (
-      <button onClick={() => setDisputing(true)} className="w-full text-center text-xs font-semibold text-mute underline-offset-2 hover:text-no hover:underline">
+      <button type="button" onClick={() => setDisputing(true)} className={cn(btnText, "w-full text-center")}>
         Think this was settled wrong? Dispute it
       </button>
     );
   }
   if (status !== "OPEN") return null;
 
-  const voidBtn = isCreator && (
-    <button
-      onClick={() => confirm("Void this bet? Nobody wins or loses.") && run(() => voidAction(betId))}
-      disabled={pending}
-      className="rounded-xl border border-line px-3 py-3 text-xs font-semibold text-mute"
+  const voidSheet = isCreator && (
+    <Sheet
+      open={confirmVoid}
+      onClose={() => setConfirmVoid(false)}
+      title="Void this bet?"
+      footer={
+        <div className="flex gap-2">
+          <button type="button" onClick={() => setConfirmVoid(false)} className={cn(btnSecondary, "flex-1")}>
+            Keep it
+          </button>
+          <button type="button" disabled={pending} onClick={() => run(() => voidAction(betId), () => setConfirmVoid(false))} className="press h-[52px] flex-1 rounded-[10px] bg-no text-body font-semibold text-no-ink disabled:opacity-40">
+            {pending ? "Saving…" : "Void bet"}
+          </button>
+        </div>
+      }
     >
-      Void bet
-    </button>
+      <p className="text-body text-ink-2">Nobody wins or loses. Everyone in the bet will see it was voided.</p>
+      {err}
+    </Sheet>
   );
 
   // ---------- Group vote: a proposal is up ----------
   if (vote && proposal) {
     const t = proposal.tally;
+    const segments = [...Array(t.confirms).fill("c"), ...Array(t.disputes).fill("d"), ...Array(Math.max(0, t.eligible - t.confirms - t.disputes)).fill("p")] as ("c" | "d" | "p")[];
     return (
-      <div className={cn("rounded-2xl border p-4", disputed ? "border-no/40" : "border-gold/40", "bg-panel")}>
-        <div className="flex items-center justify-between">
-          <p className="text-sm font-bold text-gold">🗳 Result up for a vote</p>
-          {disputed && <span className="rounded-full bg-no-dim px-2 py-0.5 text-[10px] font-bold text-no">DISPUTED</span>}
+      <div className="rounded-[14px] border border-line bg-surface-1 p-4">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-body font-semibold">{proposal.proposer} says:</p>
+          {disputed && <span className="text-micro font-semibold text-gold">DISPUTED</span>}
         </div>
-        <p className="mt-0.5 text-xs text-mute">{proposal.proposer} says:</p>
-        <ul className="mt-2 space-y-1">
+        <ul className="mt-2 divide-y divide-line">
           {markets.map((m) => {
             const k = proposal.results[m.id];
-            const label = k === "PUSH" ? "Push / void" : m.outcomes.find((o) => o.key === k)?.label ?? "—";
+            const label = k === "PUSH" ? "Push" : (m.outcomes.find((o) => o.key === k)?.label ?? "–");
             return (
-              <li key={m.id} className="flex justify-between gap-3 text-sm">
-                <span className="truncate text-mute">{m.label}</span>
-                <span className="shrink-0 font-semibold text-yes">{label}</span>
+              <li key={m.id} className="flex justify-between gap-3 py-2 text-label">
+                <span className="truncate text-ink-2">{m.label}</span>
+                <span className="shrink-0 font-semibold">{label}</span>
               </li>
             );
           })}
         </ul>
         <div className="mt-3">
-          <div className="flex justify-between text-[11px] text-mute">
-            <span className="num">
-              {t.confirms} confirm · {t.disputes} dispute
+          <div className="flex justify-between text-label text-ink-2">
+            <span className="num-md text-ink">
+              {t.confirms} of {t.eligible} confirmed
             </span>
-            <span className="num">
-              {t.needed} of {t.eligible} needed
-            </span>
+            <span className="num">majority needed: {t.needed}</span>
           </div>
-          <div className="mt-1 flex h-1.5 overflow-hidden rounded-full bg-white/5">
-            <motion.div className="bg-yes" initial={false} animate={{ width: `${(t.confirms / t.eligible) * 100}%` }} />
-            <motion.div className="ml-auto bg-no" initial={false} animate={{ width: `${(t.disputes / t.eligible) * 100}%` }} />
+          <div className="mt-2 flex gap-1" aria-hidden>
+            {segments.map((s, i) => (
+              <span key={i} className={cn("h-1.5 flex-1 rounded-full", s === "c" ? "bg-ink" : s === "d" ? "bg-no" : "bg-line-strong")} />
+            ))}
           </div>
         </div>
         {proposal.votes.some((v) => v.reason) && (
-          <ul className="mt-2 space-y-1 text-[11px] text-mute">
+          <ul className="mt-3 space-y-1 text-label text-ink-2">
             {proposal.votes
               .filter((v) => v.reason)
               .map((v) => (
-                <li key={v.username}>
-                  {v.emoji} {v.username}: “{v.reason}”
+                <li key={v.username} className="flex items-center gap-2">
+                  <Monogram id={v.userId ?? v.username} name={v.username} size={20} />
+                  {v.username}: &ldquo;{v.reason}&rdquo;
                 </li>
               ))}
           </ul>
         )}
         {isParticipant && (
           <>
-            {proposal.myVote !== "CONFIRM" && proposal.myVote !== "DISPUTE" && (
+            {proposal.myVote == null && (
               <input
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 maxLength={200}
                 placeholder="Reason if you dispute (optional)"
-                className="mt-3 w-full rounded-xl border border-line bg-black/40 px-3 py-2 text-sm outline-none focus:border-yes"
+                className="mt-3 h-11 w-full rounded-[6px] border border-line bg-surface-2 px-3 text-body outline-none placeholder:text-ink-3 focus:border-line-strong"
               />
             )}
             <div className="mt-3 flex gap-2">
-              {voidBtn}
-              <button
-                disabled={pending || proposal.myVote === "DISPUTE"}
-                onClick={() => run(() => voteAction({ proposalId: proposal.id, vote: "DISPUTE", reason }))}
-                className="flex-1 rounded-xl border border-no/50 py-3 text-xs font-black uppercase tracking-wider text-no disabled:opacity-40"
-              >
+              <button type="button" disabled={pending || proposal.myVote === "DISPUTE"} onClick={() => run(() => voteAction({ proposalId: proposal.id, vote: "DISPUTE", reason }))} className={cn(btnSecondary, "flex-1")}>
                 {proposal.myVote === "DISPUTE" ? "Disputed" : "Dispute"}
               </button>
-              <button
-                disabled={pending || proposal.myVote === "CONFIRM"}
-                onClick={() => run(() => voteAction({ proposalId: proposal.id, vote: "CONFIRM" }))}
-                className="flex-1 rounded-xl bg-yes py-3 text-xs font-black uppercase tracking-wider text-black disabled:opacity-40"
-              >
-                {proposal.myVote === "CONFIRM" ? "Confirmed ✓" : "Confirm"}
+              <button type="button" disabled={pending || proposal.myVote === "CONFIRM"} onClick={() => run(() => voteAction({ proposalId: proposal.id, vote: "CONFIRM" }))} className={cn(btnPrimary, "flex-1")}>
+                {proposal.myVote === "CONFIRM" ? "Confirmed" : "Confirm"}
               </button>
             </div>
           </>
         )}
-        {err}
+        {isCreator && (
+          <button type="button" onClick={() => setConfirmVoid(true)} className={cn(btnText, "mt-2")}>
+            Void bet
+          </button>
+        )}
+        {error && <p className="mt-2 text-label text-no">Vote didn&apos;t save. {error}</p>}
+        {voidSheet}
       </div>
     );
   }
@@ -243,38 +301,52 @@ export function SettlePanel({
   const canAct = vote ? isParticipant : isCreator;
   if (!canAct)
     return (
-      <p className="text-center text-xs text-mute">
-        {vote ? "Settles by group vote: anyone with a pick can propose the result." : "The creator settles this one."}
-        {disputed && <span className="ml-1 font-semibold text-no">· Last vote was disputed</span>}
+      <p className="text-label text-ink-3">
+        {vote ? "Settles by group vote. Anyone with a pick can propose the result." : "The creator settles this one."}
+        {disputed && <span className="ml-1 text-gold">Last vote didn&apos;t pass.</span>}
       </p>
     );
 
-  if (!open)
-    return (
-      <div className="space-y-2">
-        {disputed && <p className="text-center text-xs font-semibold text-no">⚠️ The last proposed result was voted down. Propose again.</p>}
-        <button onClick={() => setOpen(true)} className="w-full rounded-xl border border-gold/40 bg-gold/10 py-3 text-sm font-bold text-gold active:scale-[0.99]">
-          {vote ? "🗳 Propose the result" : "⚖️ Settle this bet"}
-        </button>
-      </div>
-    );
-
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="rounded-2xl border border-gold/40 bg-panel p-4">
-      <p className="text-sm font-bold text-gold">What happened?</p>
-      {vote && <p className="mt-0.5 text-xs text-mute">A majority of everyone with a pick has to confirm before it pays out.</p>}
-      <ResultPicker markets={markets} results={results} setResults={setResults} />
-      {err}
-      <div className="mt-4 flex gap-2">
-        {voidBtn}
-        <button
-          onClick={() => run(() => (vote ? proposeSettlementAction(betId, results) : settleAction(betId, results)))}
-          disabled={!ready || pending}
-          className="flex-1 rounded-xl bg-gold py-3 text-sm font-black uppercase tracking-wider text-black disabled:opacity-40"
-        >
-          {pending ? "Sending…" : vote ? "Put it to a vote" : "Settle & pay out"}
+    <div>
+      {disputed && <p className="mb-2 text-label text-ink-2">Vote didn&apos;t pass · propose again.</p>}
+      <div className="flex items-center gap-4">
+        <button type="button" onClick={() => setSheet(true)} className={cn(btnSecondary, "flex flex-1 items-center justify-center gap-2")}>
+          <ScalesIcon size={20} aria-hidden />
+          {vote ? "Propose result" : "Settle bet"}
         </button>
+        {isCreator && (
+          <button type="button" onClick={() => setConfirmVoid(true)} className={btnText}>
+            Void bet
+          </button>
+        )}
       </div>
-    </motion.div>
+      <Sheet
+        open={sheet}
+        onClose={() => setSheet(false)}
+        title={vote ? "Propose the result" : "Settle this bet"}
+        footer={
+          <div>
+            {ready && (
+              <p className="mb-3 text-label text-ink-2">
+                {vote ? "A majority of everyone with a pick has to confirm." : "Everyone in the bet will see this."}
+              </p>
+            )}
+            {err}
+            <button
+              type="button"
+              onClick={() => run(() => (vote ? proposeSettlementAction(betId, results) : settleAction(betId, results)), () => setSheet(false))}
+              disabled={!ready || pending}
+              className={cn(btnPrimary, "mt-1 w-full")}
+            >
+              {pending ? "Saving…" : vote ? "Propose" : "Confirm result"}
+            </button>
+          </div>
+        }
+      >
+        <ResultPicker markets={markets} results={results} setResults={setResults} />
+      </Sheet>
+      {voidSheet}
+    </div>
   );
 }

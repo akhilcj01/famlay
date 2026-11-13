@@ -1,16 +1,21 @@
 "use client";
 
-import { AnimatePresence, motion } from "framer-motion";
+import { animate, motion, useMotionValue, useReducedMotion, useTransform } from "framer-motion";
 import { useEffect, useState } from "react";
-import { claimCelebration, winConfetti } from "./confetti";
-import { StakeNumber } from "./StakeNumber";
+import { minus } from "@/lib/market-view";
+import { DUR, EASE_OUT } from "@/lib/motion";
+import { IOU_DISCLAIMER, formatStake, isIouStake } from "@/lib/stakes";
+import { cn } from "@/lib/util";
+import { claimCelebration, resultBurst } from "./confetti";
 
 /** Wins older than this never celebrate (e.g. opening an old bet on a new device). */
 const FRESH_MS = 3 * 24 * 60 * 60 * 1000;
 
 /**
- * Fires once per viewer per settlement when they won. Keyed by user + bet + settledAt, so a
- * reload or revisit stays quiet, but a reopened-and-resettled bet can celebrate again.
+ * Your result on a settled bet (§4.5): "You called it" / "Tough one", the net in num-hero, and
+ * your record on this bet. The count-up and one 24-particle burst play once per viewer per
+ * settlement (localStorage seen flag); revisits and reduced motion get the static block.
+ * It sits in the page flow, never over the header.
  */
 export function Celebrate({
   betId,
@@ -19,6 +24,8 @@ export function Celebrate({
   net,
   stakeType,
   won,
+  record,
+  children,
 }: {
   betId: string;
   userId: string | null;
@@ -26,34 +33,38 @@ export function Celebrate({
   net: number;
   stakeType: string;
   won: boolean;
+  record: string;
+  children?: React.ReactNode;
 }) {
-  const [show, setShow] = useState(false);
+  const reduce = useReducedMotion();
+  const [play, setPlay] = useState(false);
+  const mv = useMotionValue(net);
+  const text = useTransform(mv, (v) => minus(formatStake(Math.abs(v) < 0.005 ? 0 : v, stakeType, true)));
+
   useEffect(() => {
-    if (!won || !userId || !settledAt) return;
+    if (!userId || !settledAt) return;
     if (Date.now() - new Date(settledAt).getTime() > FRESH_MS) return;
     if (!claimCelebration(`win:${userId}:${betId}:${settledAt}`)) return;
-    setShow(true);
-    winConfetti();
-  }, [betId, userId, settledAt, won]);
-  useEffect(() => {
-    if (!show) return;
-    const t = setTimeout(() => setShow(false), 3200);
-    return () => clearTimeout(t);
-  }, [show]);
+    if (reduce) return;
+    setPlay(true);
+    mv.set(0);
+    const c = animate(mv, net, { duration: DUR[5], ease: EASE_OUT });
+    if (won) resultBurst();
+    return () => c.stop();
+  }, [betId, userId, settledAt, won, net, mv, reduce]);
+
+  const headline = won ? "You called it" : net < -0.004 ? "Tough one" : "Push";
   return (
-    <AnimatePresence>
-      {show && (
-        <motion.div
-          initial={{ y: -80, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          exit={{ y: -80, opacity: 0 }}
-          transition={{ type: "spring", stiffness: 300, damping: 22 }}
-          className="fixed inset-x-0 top-3 z-[70] mx-auto w-fit rounded-2xl border border-yes/50 bg-panel-2/95 px-5 py-3 text-center shadow-[0_0_60px_-10px_#00f08a] backdrop-blur"
-        >
-          <p className="text-xs font-bold uppercase tracking-widest text-yes">You called it</p>
-          {net !== 0 && <StakeNumber amount={net} type={stakeType} className="text-2xl font-black" />}
-        </motion.div>
-      )}
-    </AnimatePresence>
+    <section className="rounded-[14px] border border-line bg-surface-1 p-4" aria-label="Your result">
+      <p className="text-label text-ink-2">{headline}</p>
+      <motion.p className={cn("num-hero mt-1", net > 0.004 ? "text-yes" : net < -0.004 ? "text-no" : "text-ink")} initial={false} animate={play ? { scale: [0.98, 1] } : undefined} transition={{ duration: DUR[3] }}>
+        {text}
+      </motion.p>
+      <p className="mt-2 text-label text-ink-2">
+        <span className="num">{record}</span>
+        {isIouStake(stakeType) && <span className="text-ink-3"> · {IOU_DISCLAIMER}</span>}
+      </p>
+      {children}
+    </section>
   );
 }

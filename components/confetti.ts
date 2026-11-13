@@ -35,3 +35,18 @@ export function claimCelebration(key: string): boolean {
   }
   return true;
 }
+
+/** The single, short win burst from DIRECTION.md §2.5: 24 particles in yes / ink / gold. */
+export function resultBurst() {
+  confetti({
+    particleCount: 24,
+    spread: 60,
+    startVelocity: 32,
+    ticks: 120,
+    gravity: 1.1,
+    scalar: 0.8,
+    origin: { y: 0.35 },
+    colors: ["#1fd69a", "#f2f4f7", "#f2b544"],
+    disableForReducedMotion: true,
+  });
+}

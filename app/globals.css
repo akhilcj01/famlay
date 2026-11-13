@@ -1,20 +1,64 @@
 @import "tailwindcss";
 
+/*
+ * Callit design tokens (team/design/DIRECTION.md §2.1-2.5).
+ * Every color has one job. Green/red only mean yes/no, up/down, win/loss; gold only means
+ * streaks and badges; the brand and primary CTA are ink.
+ * Legacy names (panel, panel-2, mute, draw, yes-dim, no-dim) alias the new tokens so screens
+ * outside D2 stay coherent until their own pass.
+ */
 @theme {
-  --color-bg: #07080a;
-  --color-panel: #0e1014;
-  --color-panel-2: #14171c;
-  --color-line: #1d2129;
-  --color-mute: #7c8595;
-  --color-ink: #f3f5f8;
-  --color-yes: #00f08a;
-  --color-yes-dim: #00f08a1f;
-  --color-no: #ff3d63;
-  --color-no-dim: #ff3d631f;
-  --color-draw: #b9c1cf;
-  --color-gold: #ffc940;
-  --font-sans: ui-sans-serif, -apple-system, "SF Pro Display", "Inter", "Segoe UI", system-ui, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", "Roboto Mono", Menlo, monospace;
+  /* surfaces */
+  --color-bg: #0a0b0d;
+  --color-surface-1: #111316;
+  --color-surface-2: #171a1e;
+  --color-surface-3: #1f2328;
+  --color-line: #24282e;
+  --color-line-strong: #343a42;
+
+  /* text */
+  --color-ink: #f2f4f7;
+  --color-ink-2: #a9b0ba;
+  --color-ink-3: #6b727d;
+
+  /* meaning */
+  --color-yes: #1fd69a;
+  --color-yes-ink: #04130d;
+  --color-yes-tint: rgb(31 214 154 / 0.12);
+  --color-no: #ff4d5e;
+  --color-no-ink: #1a0507;
+  --color-no-tint: rgb(255 77 94 / 0.12);
+  --color-flat: #8a929e;
+  --color-gold: #f2b544;
+  --color-focus: #7cc4ff;
+
+  /* legacy aliases */
+  --color-panel: #111316;
+  --color-panel-2: #171a1e;
+  --color-mute: #a9b0ba;
+  --color-draw: #8a929e;
+  --color-yes-dim: rgb(31 214 154 / 0.12);
+  --color-no-dim: rgb(255 77 94 / 0.12);
+
+  /* type */
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, Menlo, monospace;
+  --font-score: var(--font-archivo), var(--font-geist-sans), ui-sans-serif, sans-serif;
+
+  /* shape */
+  --radius-chip: 6px;
+  --radius-tile: 10px;
+  --radius-card: 14px;
+
+  /* motion (§2.5) */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-in: cubic-bezier(0.5, 0, 0.75, 0);
+  --dur-1: 120ms;
+  --dur-2: 180ms;
+  --dur-3: 240ms;
+  --dur-4: 400ms;
+  --dur-5: 600ms;
 }
 
 html,
@@ -26,31 +70,153 @@ body {
 }
 
 body {
-  background-image:
-    radial-gradient(60rem 30rem at 50% -10rem, #00f08a0d, transparent 60%),
-    radial-gradient(40rem 20rem at 110% 10%, #ff3d630a, transparent 60%);
-  background-attachment: fixed;
   min-height: 100dvh;
 }
 
-.num {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
+:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
 }
 
-.glow-yes {
-  box-shadow: 0 0 0 1px var(--color-yes), 0 0 24px -4px #00f08a80;
+/* Inline numbers: Geist Sans, tabular, slashed zero. Odds read as prices, not code. */
+.num {
+  font-variant-numeric: tabular-nums slashed-zero;
+  font-feature-settings: "tnum", "zero";
 }
-.glow-no {
-  box-shadow: 0 0 0 1px var(--color-no), 0 0 24px -4px #ff3d6380;
+
+/* Dense numeric columns only (ladder decimals, timestamps, table columns). Never prose or stakes. */
+@utility num-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums slashed-zero;
+  font-feature-settings: "tnum", "zero";
 }
-.glow-draw {
-  box-shadow: 0 0 0 1px var(--color-draw), 0 0 24px -6px #b9c1cf60;
+
+/* Type scale (§2.1). Archivo wdth 75 only for scoreboard numerals >= 28px. */
+@utility num-hero {
+  font-family: var(--font-score);
+  font-size: 64px;
+  line-height: 0.95;
+  font-weight: 800;
+  font-stretch: 75%;
+  font-variation-settings: "wdth" 75;
+  font-variant-numeric: tabular-nums;
 }
+@utility num-xl {
+  font-family: var(--font-score);
+  font-size: 40px;
+  line-height: 1;
+  font-weight: 700;
+  font-stretch: 75%;
+  font-variation-settings: "wdth" 75;
+  font-variant-numeric: tabular-nums;
+}
+@utility num-lg {
+  font-family: var(--font-score);
+  font-size: 28px;
+  line-height: 1;
+  font-weight: 700;
+  font-stretch: 75%;
+  font-variation-settings: "wdth" 75;
+  font-variant-numeric: tabular-nums;
+}
+@utility num-md {
+  font-size: 17px;
+  line-height: 1.1;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums slashed-zero;
+  font-feature-settings: "tnum", "zero";
+}
+@utility num-sm {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.2;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums slashed-zero;
+  font-feature-settings: "tnum", "zero";
+}
+@utility title-lg {
+  font-size: 26px;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+@utility title-md {
+  font-size: 19px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+@utility text-body {
+  font-size: 15px;
+  line-height: 1.45;
+}
+@utility text-label {
+  font-size: 13px;
+  line-height: 1.3;
+  font-weight: 500;
+}
+@utility text-micro {
+  font-size: 11px;
+  line-height: 1.2;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+/* One allowed highlight on raised surfaces. */
+@utility raised {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
+}
+
+/* Press feedback for every button (§2.5 Press). */
+@utility press {
+  transition: transform var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out), opacity var(--dur-1) var(--ease-out);
+  &:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+}
+
+/* Break out of the 448px shell column on desktop (bet page two-pane layout, §4.7). */
+@utility bleed-desktop {
+  @media (width >= 64rem) {
+    width: min(1040px, calc(100vw - 48px));
+    margin-left: calc((100% - min(1040px, calc(100vw - 48px))) / 2);
+  }
+}
+
+/* LIVE dot: the only looping decoration allowed (1.6s opacity pulse). */
+@keyframes live-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+.live-dot {
+  animation: live-pulse 1.6s ease-in-out infinite;
+}
+
+/* Skeleton shimmer is opacity only. */
+@keyframes skeleton {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 0.9; }
+}
+.skeleton {
+  background: var(--color-surface-2);
+  border-radius: 6px;
+  animation: skeleton 1.4s ease-in-out infinite;
+}
+
+/* Price change flash (§2.5). */
+@keyframes flash-yes {
+  from { background-color: var(--color-yes-tint); }
+  to { background-color: transparent; }
+}
+@keyframes flash-no {
+  from { background-color: var(--color-no-tint); }
+  to { background-color: transparent; }
+}
+.flash-yes { animation: flash-yes var(--dur-5) var(--ease-out); }
+.flash-no { animation: flash-no var(--dur-5) var(--ease-out); }
 
 input[type="range"] {
-  accent-color: var(--color-yes);
+  accent-color: var(--color-ink);
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -75,5 +241,6 @@ input[type="range"] {
 
 @media (prefers-reduced-motion: reduce) {
   .animate-ticker { animation: none; }
+  .live-dot, .skeleton { animation: none; }
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }

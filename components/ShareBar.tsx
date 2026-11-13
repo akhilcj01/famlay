@@ -1,7 +1,10 @@
 "use client";
 
+import { CheckIcon, CopyIcon, ExportIcon } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "framer-motion";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { DUR, EASE_OUT } from "@/lib/motion";
+import { Sheet } from "./market/Sheet";
 
 type Toast = { text: string; id: number } | null;
 
@@ -37,11 +40,10 @@ const isAbort = (e: unknown) => e instanceof DOMException && e.name === "AbortEr
  * tap handler would spend the user activation Safari requires. Falls back to URL-only share,
  * then to copying the link with a toast. A cancelled share sheet (AbortError) is silent.
  */
-export function ShareBar({ url, title, imageUrl, highlight = false }: { url: string; title: string; imageUrl?: string; highlight?: boolean }) {
+export function useShareLink(url: string, title: string, imageUrl?: string) {
   const [copied, setCopied] = useState(false);
   const [toast, setToast] = useState<Toast>(null);
   const file = useRef<File | null>(null);
-  const display = url.replace(/^https?:\/\//, "");
   const text = `Pick a side: ${title}`;
 
   useEffect(() => {
@@ -70,16 +72,19 @@ export function ShareBar({ url, title, imageUrl, highlight = false }: { url: str
     return () => window.clearTimeout(t);
   }, [toast]);
 
-  async function copy(viaFallback = false) {
-    const ok = await writeClipboard(url);
-    if (ok) {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    }
-    if (viaFallback || !ok) setToast({ text: ok ? "Link copied. Paste it in the group chat." : "Couldn't copy. Long-press the link to copy it.", id: Date.now() });
-  }
+  const copy = useCallback(
+    async (viaFallback = false) => {
+      const ok = await writeClipboard(url);
+      if (ok) {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1600);
+      }
+      if (viaFallback || !ok) setToast({ text: ok ? "Link copied. Paste it in the group chat." : "Couldn't copy. Long-press the link to copy it.", id: Date.now() });
+    },
+    [url],
+  );
 
-  async function share() {
+  const share = useCallback(async () => {
     if (typeof navigator.share !== "function") return copy(true);
     const f = file.current;
     if (f) {
@@ -97,42 +102,91 @@ export function ShareBar({ url, title, imageUrl, highlight = false }: { url: str
       if (isAbort(e)) return;
       await copy(true);
     }
-  }
+  }, [copy, title, text, url]);
 
+  return { copy, share, copied, toast };
+}
+
+function ShareToast({ toast }: { toast: Toast }) {
   return (
-    <motion.div
-      initial={false}
-      animate={{ scale: 1, opacity: 1 }}
-      className={`relative rounded-2xl border p-3 ${highlight ? "border-yes/50 bg-yes-dim" : "border-line bg-panel"}`}
-    >
-      {highlight && <p className="mb-2 text-sm font-semibold text-yes">Bet&apos;s live. Send it to the group chat.</p>}
-      <div className="flex items-center gap-2">
-        <div className="num min-w-0 flex-1 select-all truncate rounded-lg bg-black/40 px-3 py-2 text-xs text-mute">{display}</div>
-        <button onClick={() => copy()} className="relative w-24 rounded-lg bg-ink px-3 py-2 text-xs font-bold text-black active:scale-95">
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.span key={copied ? "y" : "n"} initial={{ y: 6, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -6, opacity: 0 }} className="block">
-              {copied ? "Copied ✓" : "Copy link"}
-            </motion.span>
-          </AnimatePresence>
+    <AnimatePresence>
+      {toast && (
+        <motion.p
+          key={toast.id}
+          role="status"
+          initial={{ y: 6, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          exit={{ y: 6, opacity: 0 }}
+          transition={{ duration: DUR[2], ease: EASE_OUT }}
+          className="mt-3 rounded-[10px] bg-surface-3 px-3 py-2 text-center text-label"
+        >
+          {toast.text}
+        </motion.p>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/** Copy link + Share as two buttons (no raw URL field). Used by the group invite and the bet share sheet. */
+export function ShareActions({ url, title, imageUrl }: { url: string; title: string; imageUrl?: string }) {
+  const { copy, share, copied, toast } = useShareLink(url, title, imageUrl);
+  return (
+    <div>
+      <div className="flex gap-2">
+        <button type="button" onClick={() => copy()} className="press flex h-11 flex-1 items-center justify-center gap-2 rounded-[10px] border border-line-strong text-label font-semibold hover:bg-surface-3">
+          {copied ? <CheckIcon size={18} weight="bold" aria-hidden /> : <CopyIcon size={18} aria-hidden />}
+          {copied ? "Copied" : "Copy link"}
         </button>
-        <button onClick={share} className="rounded-lg border border-line px-3 py-2 text-xs font-bold active:scale-95" aria-label="Share">
+        <button type="button" onClick={share} className="press flex h-11 flex-1 items-center justify-center gap-2 rounded-[10px] bg-ink text-label font-semibold text-bg">
+          <ExportIcon size={18} weight="bold" aria-hidden />
           Share
         </button>
       </div>
-      <AnimatePresence>
-        {toast && (
-          <motion.p
-            key={toast.id}
-            role="status"
-            initial={{ y: 6, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 6, opacity: 0 }}
-            className="absolute inset-x-3 -bottom-10 z-10 rounded-lg bg-ink px-3 py-2 text-center text-xs font-semibold text-black shadow-lg"
-          >
-            {toast.text}
-          </motion.p>
+      <ShareToast toast={toast} />
+    </div>
+  );
+}
+
+/** Inline share block (group invite page). */
+export function ShareBar({ url, title, imageUrl, highlight = false }: { url: string; title: string; imageUrl?: string; highlight?: boolean }) {
+  return (
+    <div className="rounded-[14px] border border-line bg-surface-1 p-3">
+      {highlight && <p className="mb-2 text-label text-ink">Share this with the group chat.</p>}
+      <ShareActions url={url} title={title} imageUrl={imageUrl} />
+    </div>
+  );
+}
+
+/**
+ * Bet page share: an icon button in the header that opens a sheet with the card preview,
+ * Copy link and native Share. `defaultOpen` right after a bet is posted from the composer.
+ */
+export function ShareButton({ url, title, imageUrl, defaultOpen = false }: { url: string; title: string; imageUrl?: string; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
+  useEffect(() => {
+    // Drop ?new=1 so a reload doesn't reopen the sheet.
+    if (!defaultOpen) return;
+    const u = new URL(window.location.href);
+    if (u.searchParams.has("new")) {
+      u.searchParams.delete("new");
+      window.history.replaceState(window.history.state, "", u.pathname + (u.search ? u.search : "") + u.hash);
+    }
+  }, [defaultOpen]);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className="press grid h-11 w-11 place-items-center rounded-[10px] text-ink-2 hover:bg-surface-2 hover:text-ink" aria-label="Share this bet">
+        <ExportIcon size={20} />
+      </button>
+      <Sheet open={open} onClose={() => setOpen(false)} title={defaultOpen ? "Your line is up" : "Share this bet"}>
+        <p className="text-label text-ink-2">{defaultOpen ? "Get it in front of the group. Friends pick a side from the link." : "Friends pick a side from the link."}</p>
+        {imageUrl && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={imageUrl} alt={`Share card: ${title}`} className="mt-4 aspect-[1200/630] w-full rounded-[10px] border border-line bg-surface-2 object-cover" />
         )}
-      </AnimatePresence>
-    </motion.div>
+        <div className="mt-4">
+          <ShareActions url={url} title={title} imageUrl={imageUrl} />
+        </div>
+      </Sheet>
+    </>
   );
 }

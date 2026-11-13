@@ -1,0 +1,273 @@
+/**
+ * Pure view helpers for the market UI (bet page, composer preview, pick slip, settle up).
+ * No React, no DB. Formatting rules follow team/design/DIRECTION.md §2.1 and §4.
+ */
+import { americanToProb, formatAmerican, profitMultiplier } from "./odds/american";
+import { CATEGORIES, isCategory } from "./categories";
+import { formatStake } from "./stakes";
+
+const MINUS = "−";
+
+/** Real minus sign (U+2212) for display. */
+export const minus = (s: string) => s.replace(/-/g, MINUS);
+
+/** American odds for buttons: "+148", "−149", "EVEN". */
+export function fmtOdds(odds: number): string {
+  return minus(formatAmerican(odds));
+}
+
+/** Implied probability as a whole percent: 0.462 -> "46%". Clamped to 1..99 so a price never reads 0% or 100%. */
+export function fmtImplied(prob: number): string {
+  if (!Number.isFinite(prob)) return "–";
+  return `${Math.min(99, Math.max(1, Math.round(prob * 100)))}%`;
+}
+
+/** Novig-style price: implied probability of the American odds as a decimal, "0.40". */
+export function fmtPriceDecimal(odds: number): string {
+  return americanToProb(odds).toFixed(2);
+}
+
+// ---------- Source tag ----------
+
+/** Short provenance tag under the odds (§4 brief): Live, AI line, Model line, Set by {name}. */
+export function sourceTagLabel(source: string | null | undefined, setBy?: string | null): string {
+  switch (source) {
+    case "live":
+      return "Live";
+    case "ai":
+      return "AI line";
+    case "user":
+      return setBy ? `Set by ${setBy}` : "Set by a friend";
+    default:
+      return "Model line";
+  }
+}
+
+/** Bet-level "why this line" source chip, from Bet.source (math | research+math | ai | ai+web). */
+export function whySourceLabel(source: string | null | undefined): string {
+  switch (source) {
+    case "ai":
+      return "AI line";
+    case "ai+web":
+    case "research+math":
+      return "AI + web";
+    default:
+      return "Model line";
+  }
+}
+
+// ---------- Movement ----------
+
+export type Move = { dir: "up" | "down" | "flat"; points: number };
+
+/**
+ * Movement of an outcome since its opening price, from real price history (OddsTick probs,
+ * oldest first). Returns null when there's no history to compare (fewer than 2 distinct
+ * points), so the UI hides the Delta and sparkline instead of inventing one.
+ */
+export function moveFromHistory(history: number[], current?: number): Move | null {
+  if (!hasMovement(history)) return null;
+  const open = history[0];
+  const now = current ?? history[history.length - 1];
+  const points = Math.round((now - open) * 100);
+  return { dir: points > 0 ? "up" : points < 0 ? "down" : "flat", points: Math.abs(points) };
+}
+
+/** True when a price history has at least two distinct values (something to draw). */
+export function hasMovement(history: number[]): boolean {
+  if (history.length < 2) return false;
+  const first = history[0];
+  return history.some((v) => Math.abs(v - first) > 1e-6);
+}
+
+// ---------- Market shape and color ----------
+
+/**
+ * Yes/no color is only for truly binary yes/no or over/under markets (§2.2). Head-to-head and
+ * 1X2 stay neutral, no matter the position of the outcome.
+ */
+export function outcomeTone(outcomeKeys: string[], key: string): "yes" | "no" | "neutral" {
+  const keys = outcomeKeys.map((k) => k.toLowerCase());
+  const binary = keys.length === 2 && ((keys.includes("yes") && keys.includes("no")) || (keys.includes("over") && keys.includes("under")));
+  if (!binary) return "neutral";
+  const k = key.toLowerCase();
+  return k === "yes" || k === "over" ? "yes" : "no";
+}
+
+/** Index of the leading outcome (highest probability; first wins ties). */
+export function leadingIndex(probs: number[]): number {
+  let best = 0;
+  probs.forEach((p, i) => {
+    if (p > probs[best]) best = i;
+  });
+  return best;
+}
+
+// ---------- Settlement rule ----------
+
+export type RuleMarket = { kind: string; line?: number | null; unit?: string | null; outcomes: { key: string; label: string }[] };
+
+/** One line: "Settles on: ... Creator confirms." (§4.2 item 4). */
+export function settleRuleText(m: RuleMarket, settleMode: string, creator?: string | null): string {
+  const keys = m.outcomes.map((o) => o.key.toLowerCase());
+  let what: string;
+  if (m.kind === "total" || (keys.includes("over") && keys.includes("under"))) {
+    what = m.line != null ? `the final ${m.unit || "count"}, over or under ${m.line}` : `the final ${m.unit || "count"}`;
+  } else if (keys.length === 2 && keys.includes("yes") && keys.includes("no")) {
+    what = "whether it happens, yes or no";
+  } else if (keys.includes("draw")) {
+    what = "the final result, a draw is its own side";
+  } else {
+    what = "who wins";
+  }
+  const who = settleMode === "VOTE" ? "Majority vote confirms." : creator ? `${creator} confirms.` : "Creator confirms.";
+  return `Settles on: ${what}. ${who}`;
+}
+
+export const SETTLE_RULE_DETAIL =
+  "The creator records the result after it happens. If it's called off or can't be decided, it's a push and nothing changes hands. Anyone in the bet can flag a result they disagree with.";
+
+// ---------- Pick slip ----------
+
+/** "If you win: +14.80 pts · If you lose: −10 pts", from the bet's stake and the price you lock. */
+export function slipOutcome(stakeAmount: number, odds: number, stakeType: string): { win: string; lose: string } {
+  return {
+    win: minus(formatStake(stakeAmount * profitMultiplier(odds), stakeType, true)),
+    lose: minus(formatStake(-stakeAmount, stakeType, true)),
+  };
+}
+
+// ---------- Make a line: price stepper ----------
+
+/** Step American odds by ±delta, skipping the dead zone between −100 and +100. */
+export function stepAmerican(odds: number, delta: number): number {
+  let next = odds + delta;
+  if (odds >= 100 && next < 100) next = -100 - (100 - next);
+  else if (odds <= -100 && next > -100) next = 100 + (next + 100);
+  if (next > -100 && next < 100) next = delta > 0 ? 100 : -100;
+  // Keep inside what a proposal can carry (2%..98%).
+  return Math.max(-4900, Math.min(4900, next));
+}
+
+/** Snap a total line onto .5 steps ("Pick a line ending in .5"). */
+export function snapHalf(line: number): number {
+  return Math.max(0.5, Math.floor(line) + 0.5);
+}
+
+// ---------- Settle up ----------
+
+/** "Nov 13" */
+export function shortDate(d: Date | string): string {
+  return new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+/**
+ * Countdown for "Not settled?" (undo of mark-paid): "23h left", "14m left", or null once the
+ * window has closed. Hours round down so the label never promises more time than is left.
+ */
+export function undoLeft(paidAt: Date | string, now: Date | number = Date.now(), windowMs = 24 * 60 * 60 * 1000): string | null {
+  const end = new Date(paidAt).getTime() + windowMs;
+  const left = end - (typeof now === "number" ? now : now.getTime());
+  if (left <= 0) return null;
+  const mins = Math.floor(left / 60000);
+  if (mins >= 60) return `${Math.floor(mins / 60)}h left`;
+  return `${Math.max(1, mins)}m left`;
+}
+
+// ---------- Streaks ----------
+
+/** Typographic streak, "W-3" / "L-1" (§2.1). */
+export function streakText(s: { kind: "W" | "L"; count: number }): string {
+  return `${s.kind}-${s.count}`;
+}
+
+// ---------- Monograms ----------
+
+export const IDENTITY_COLORS = ["#7A8CFF", "#FF9F5A", "#4FD1C5", "#E879F9", "#F6D365", "#94A3B8", "#60A5FA", "#F87171"] as const;
+
+/** Deterministic identity color for a player or group id. Never used for meaning. */
+export function identityColor(id: string): string {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+  return IDENTITY_COLORS[h % IDENTITY_COLORS.length];
+}
+
+/** 1-2 letter monogram: "Akhil" -> "A", "Sunday Run Club" -> "SR", "tj_23" -> "T". */
+export function monogram(name: string, letters = 1): string {
+  const words = name
+    .replace(/[^\p{L}\p{N}\s_-]/gu, "")
+    .split(/[\s_-]+/)
+    .filter(Boolean);
+  if (!words.length) return "?";
+  if (letters === 1 || words.length === 1) return words[0].slice(0, letters).toUpperCase();
+  return (words[0][0] + words[1][0]).toUpperCase();
+}
+
+// ---------- Friends price ladder ----------
+
+export type LadderPick = { outcomeId: string; odds: number; user: { id: string; username: string } };
+export type LadderRow = {
+  id: string;
+  outcomeId: string;
+  /** market the row would lock into (a friend's offered line can live on another market) */
+  marketId: string;
+  side: string;
+  odds: number;
+  who: { id: string; username: string }[];
+  /** current posted price: can be taken */
+  current: boolean;
+  offeredBy?: string | null;
+};
+
+/**
+ * Friends' prices on one market (§4.2a), from real data only: the current posted price per
+ * outcome, friends' ACTIVE lines that match it, then the distinct odds friends locked at.
+ * Rows are grouped by side; within a side the best price for the taker (highest payout) comes
+ * first, and current rows lead older ones at a tie.
+ */
+export function ladderRows(
+  market: { id: string; outcomes: { id: string; label: string; odds: number }[]; picks: LadderPick[] },
+  offered: { marketId: string; offeredBy: string; outcomes: { id: string; label: string; odds: number }[]; picks: LadderPick[] }[] = [],
+): LadderRow[] {
+  const rows: LadderRow[] = [];
+  for (const o of market.outcomes) {
+    const at = market.picks.filter((p) => p.outcomeId === o.id && p.odds === o.odds).map((p) => p.user);
+    rows.push({ id: `cur:${o.id}`, outcomeId: o.id, marketId: market.id, side: o.label, odds: o.odds, who: at, current: true });
+  }
+  for (const f of offered) {
+    for (const o of f.outcomes) {
+      if (!market.outcomes.some((mo) => mo.label.trim().toLowerCase() === o.label.trim().toLowerCase())) continue;
+      const at = f.picks.filter((p) => p.outcomeId === o.id).map((p) => p.user);
+      rows.push({ id: `off:${o.id}`, outcomeId: o.id, marketId: f.marketId, side: o.label, odds: o.odds, who: at, current: true, offeredBy: f.offeredBy });
+    }
+  }
+  const older = new Map<string, LadderRow>();
+  for (const p of market.picks) {
+    const o = market.outcomes.find((x) => x.id === p.outcomeId);
+    if (!o || p.odds === o.odds) continue;
+    const k = `${p.outcomeId}:${p.odds}`;
+    const row = older.get(k) ?? { id: `old:${k}`, outcomeId: p.outcomeId, marketId: market.id, side: o.label, odds: p.odds, who: [], current: false };
+    row.who.push(p.user);
+    older.set(k, row);
+  }
+  rows.push(...older.values());
+  const sideIndex = (r: LadderRow) => market.outcomes.findIndex((o) => o.label.trim().toLowerCase() === r.side.trim().toLowerCase());
+  // Grouped by side in market order; within a side, best price for the taker (highest payout) first.
+  return rows.sort((a, b) => sideIndex(a) - sideIndex(b) || b.odds - a.odds || Number(b.current) - Number(a.current));
+}
+
+// ---------- Stake chip ----------
+
+const STAKE_NAME: Record<string, string> = { MONEY: "Money", MEALS: "Meals", CENTS: "Cents" };
+
+/** Stake chip copy (§4.2 item 2): "For bragging rights", "Meals · 1 meal per pick". Amounts only for participants. */
+export function stakeSummary(stakeType: string, stakeAmount: number, showAmount = true): string {
+  if (!STAKE_NAME[stakeType]) return "For bragging rights";
+  if (!showAmount) return "Stakes private";
+  return `${STAKE_NAME[stakeType]} · ${formatStake(stakeAmount, stakeType)} per pick`;
+}
+
+/** Category as a typographic chip label, no pictograms: "Sports", "Video games". */
+export function categoryText(c: string): string {
+  return isCategory(c) ? CATEGORIES[c].label : "Custom";
+}

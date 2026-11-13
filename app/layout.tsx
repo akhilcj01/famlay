@@ -1,15 +1,28 @@
+import { MedalIcon } from "@phosphor-icons/react/ssr";
+import { GeistMono } from "geist/font/mono";
+import { GeistSans } from "geist/font/sans";
 import type { Metadata, Viewport } from "next";
+import localFont from "next/font/local";
 import Link from "next/link";
 import "./globals.css";
 import { BadgeToast } from "@/components/BadgeToast";
 import { BottomNav } from "@/components/BottomNav";
 import { ServiceWorker } from "@/components/ServiceWorker";
-import { Avatar } from "@/components/ui";
+import { Monogram } from "@/components/market/Monogram";
 import { getCurrentUser } from "@/lib/auth";
 import { BADGE_BY_ID } from "@/lib/badges";
 import { APP } from "@/lib/config";
 import { prisma } from "@/lib/db";
 import { appUrl } from "@/lib/url";
+
+/** Archivo (wdth axis), subset to scoreboard glyphs only: digits, + − % . , – : W L T. */
+const archivo = localFont({
+  src: "./fonts/archivo-numerals.woff2",
+  variable: "--font-archivo",
+  weight: "100 900",
+  display: "swap",
+  declarations: [{ prop: "font-stretch", value: "62% 125%" }],
+});
 
 export async function generateMetadata(): Promise<Metadata> {
   return {
@@ -26,7 +39,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export const viewport: Viewport = {
-  themeColor: "#07080a",
+  themeColor: "#0a0b0d",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
@@ -41,32 +54,28 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     return d ? [{ id: d.id, name: d.name, icon: d.icon, desc: d.desc }] : [];
   });
   return (
-    <html lang="en" className="dark">
+    <html lang="en" className={`dark ${GeistSans.variable} ${GeistMono.variable} ${archivo.variable}`}>
       <body className="font-sans">
-        <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[90] focus:rounded-lg focus:bg-ink focus:px-3 focus:py-2 focus:text-black">
+        <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[90] focus:rounded-[10px] focus:bg-ink focus:px-3 focus:py-2 focus:text-bg">
           Skip to content
         </a>
-        <header className="sticky top-0 z-30 border-b border-line/60 bg-bg/80 backdrop-blur-xl">
-          <div className="mx-auto flex h-14 max-w-md items-center justify-between px-4">
-            <Link href="/" className="flex items-center gap-2" aria-label={`${APP.name} home`}>
-              <span className="grid h-7 w-7 place-items-center rounded-lg bg-yes text-sm font-black text-black">{APP.name[0]}</span>
-              <span className="text-lg font-black tracking-tight">{APP.name}</span>
-              <span className="ml-1 flex items-center gap-1 rounded-full border border-yes/30 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-widest text-yes">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-yes" /> Live
-              </span>
+        <header className="sticky top-0 z-30 border-b border-line bg-bg/90 backdrop-blur-md">
+          <div className="mx-auto flex h-[52px] max-w-md items-center justify-between px-4 lg:max-w-[1040px]">
+            <Link href="/" className="flex h-11 items-center text-[19px] font-bold tracking-[-0.02em]" aria-label={`${APP.name} home`}>
+              {APP.name}
             </Link>
             {user ? (
-              <div className="flex items-center gap-3">
-                <Link href="/badges" className="text-lg" aria-label="Badges">
-                  🏅
+              <div className="flex items-center gap-1">
+                <Link href="/badges" className="grid h-11 w-11 place-items-center rounded-[10px] text-ink-2 hover:text-ink" aria-label="Badges">
+                  <MedalIcon size={20} />
                 </Link>
-                <Link href={`/u/${encodeURIComponent(user.username)}`} className="flex items-center gap-2 text-sm font-semibold">
-                  <span className="hidden text-mute min-[380px]:inline">{user.username}</span>
-                  <Avatar emoji={user.emoji} size="sm" />
+                <Link href={`/u/${encodeURIComponent(user.username)}`} className="flex h-11 items-center gap-2 text-label font-semibold">
+                  <span className="hidden text-ink-2 min-[380px]:inline">{user.username}</span>
+                  <Monogram id={user.id} name={user.username} size={32} />
                 </Link>
               </div>
             ) : (
-              <Link href="/welcome" className="rounded-lg bg-ink px-3 py-1.5 text-xs font-bold text-black">
+              <Link href="/welcome" className="press flex h-9 items-center rounded-[10px] bg-ink px-3 text-label font-semibold text-bg">
                 Join
               </Link>
             )}

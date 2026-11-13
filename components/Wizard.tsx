@@ -1,30 +1,36 @@
 "use client";
 
-import { AnimatePresence, motion } from "framer-motion";
+import { ArrowCounterClockwiseIcon, CaretRightIcon, KeyboardIcon, LinkIcon, MinusIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { createBetAction } from "@/app/actions";
-import { CATEGORIES, type Category } from "@/lib/categories";
+import type { Category } from "@/lib/categories";
 import { formatAmerican, priceOutcomes } from "@/lib/odds/american";
 import { repriceTotal } from "@/lib/odds/models";
 import { TEAMS } from "@/lib/odds/teams";
 import { defaultTitle } from "@/lib/odds";
-import type { ParseResult } from "@/lib/ai/behavior";
-import { oddsSourceLabel } from "@/lib/odds/source";
+import { CRISIS_HELP, PARSE_ERROR_COPY, type ParseResult } from "@/lib/ai/behavior";
+import { fmtImplied, fmtOdds, outcomeTone, settleRuleText, sourceTagLabel, stakeSummary, whySourceLabel } from "@/lib/market-view";
+import { DUR, EASE_OUT } from "@/lib/motion";
 import type { BetInput, Market, OddsResult, Template } from "@/lib/odds/types";
 import type { Suggestion } from "@/lib/personalize";
 import { IOU_DISCLAIMER, STAKES, STAKE_TYPES, defaultStake, isStakeType, type StakeType } from "@/lib/stakes";
 import { parseResultSchema } from "@/lib/validation";
 import { cn } from "@/lib/util";
-import { toneFor } from "./OddsTile";
+import { MarketTile } from "./market/MarketTile";
+import { Monogram } from "./market/Monogram";
+import { SourceTag } from "./market/SourceTag";
+import type { MarketView } from "./market/types";
 
 type FormTemplate = Exclude<Template, "ANY">;
 
-const TEMPLATES: { id: FormTemplate; icon: string; title: string; blurb: string }[] = [
-  { id: "VIDEO_GAME", icon: "🎮", title: "FC match", blurb: "Team vs team, goals, props" },
-  { id: "SHOOTING", icon: "🏀", title: "Shooting", blurb: "8/20 vs 12/20, O/U makes" },
-  { id: "H2H", icon: "🥊", title: "Head-to-head", blurb: "Won 7 of last 10" },
-  { id: "CUSTOM", icon: "✨", title: "Yes / no", blurb: "Gut-call slider" },
+const TEMPLATES: { id: FormTemplate; title: string; blurb: string }[] = [
+  { id: "VIDEO_GAME", title: "FC match", blurb: "Team vs team, goals, props" },
+  { id: "SHOOTING", title: "Shooting", blurb: "8/20 vs 12/20, O/U makes" },
+  { id: "H2H", title: "Head-to-head", blurb: "Won 7 of last 10" },
+  { id: "CUSTOM", title: "Yes / no", blurb: "Gut-call slider" },
 ];
 
 /** Example prompts across categories. {me} and {f} get swapped for real names. */
@@ -56,13 +62,6 @@ function defaults(t: FormTemplate, me: string, friend: string): BetInput {
 }
 
 const STEPS = ["Describe", "Lines", "Stakes"];
-
-const SOURCE_LABEL: Record<string, string> = {
-  math: "🧮 Math model",
-  "research+math": "🔎 AI research + math",
-  ai: "✨ AI lines",
-  "ai+web": "🔎 AI + web reference odds",
-};
 
 export function Wizard({
   me,
@@ -105,6 +104,10 @@ export function Wizard({
   const [lineMode, setLineMode] = useState<"OPEN" | "APPROVAL">("APPROVAL");
   const [error, setError] = useState<string | null>(null);
   const [sending, start] = useTransition();
+  /** The parsed bet is showing as an editable preview tile (§4.11 "Bet"). */
+  const [preview, setPreview] = useState(false);
+  const [moreStakes, setMoreStakes] = useState(false);
+  const textRef = useRef<HTMLTextAreaElement>(null);
 
   const examples = useMemo(() => EXAMPLES.map((e) => ({ ...e, text: e.text.replaceAll("{me}", me).replaceAll("{f}", friend) })), [me, friend]);
   const [placeholder, setPlaceholder] = useState(0);
@@ -123,7 +126,7 @@ export function Wizard({
   async function call<T>(url: string, body: unknown): Promise<T> {
     const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const data = (await res.json().catch(() => ({ error: "Couldn't reach the server" }))) as T & { error?: string };
-    if (!res.ok || data.error) throw new Error(data.error ?? "Couldn't generate lines");
+    if (!res.ok || data.error) throw new Error(data.error ?? PARSE_ERROR_COPY);
     return data;
   }
 
@@ -132,32 +135,36 @@ export function Wizard({
    * render under the box (no markets, no skeletons), and the typed text is always kept.
    * `answer` is the reply to a clarifying question; the server appends it to the original text.
    */
-  async function generateFromText(answer?: string) {
-    if (text.trim().length < 3) {
+  async function generateFromText(answer?: string, override?: string) {
+    const prompt = override ?? text;
+    if (prompt.trim().length < 3) {
       setError("Describe the bet in a few words.");
       return;
     }
     setError(null);
     setReply(null);
+    setPreview(false);
     setParsing(true);
     try {
       const res = await fetch("/api/parse", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text, vig, useAi: useAi && aiEnabled, ...(answer ? { answer } : {}) }),
+        body: JSON.stringify({ text: prompt, vig, useAi: useAi && aiEnabled, ...(answer ? { answer } : {}) }),
       });
       const body: unknown = await res.json().catch(() => null);
       const parsed = parseResultSchema.safeParse(body);
       if (!parsed.success) {
-        // Validation / auth / rate-limit errors come back as { error }.
+        // Validation / auth / rate-limit errors come back as { error }. Never fall back into a bet.
         const msg = body && typeof body === "object" && "error" in body && typeof body.error === "string" ? body.error : null;
-        setReply({ result: { behavior: "error", error: msg ?? "Couldn't price this. Retry, pick a template, or rephrase.", retryable: true }, answer });
+        setReply({ result: { behavior: "error", error: msg ?? PARSE_ERROR_COPY, retryable: true }, answer });
         return;
       }
       const data = parsed.data as ParseResult;
       if (data.behavior !== "bet") {
         setReply({ result: data, answer });
         setAnswerText("");
+        // Self-harm: supportive line only, and the composer goes back to idle.
+        if (data.behavior === "refuse" && data.category === "self_harm") setText("");
         return;
       }
       setInput(data.input);
@@ -165,9 +172,9 @@ export function Wizard({
       setMarkets(data.markets);
       setTitle(data.title);
       setCategory(data.category);
-      go(1);
+      setPreview(true);
     } catch {
-      setReply({ result: { behavior: "error", error: "Couldn't reach the server. Retry, pick a template, or rephrase.", retryable: true }, answer });
+      setReply({ result: { behavior: "error", error: PARSE_ERROR_COPY, retryable: true }, answer });
     } finally {
       setParsing(false);
     }
@@ -189,7 +196,7 @@ export function Wizard({
       setTitle(defaultTitle(input));
       setCategory("other");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't generate lines");
+      setError(e instanceof Error ? e.message : PARSE_ERROR_COPY);
     } finally {
       setLoading(false);
     }
@@ -236,25 +243,25 @@ export function Wizard({
   }
 
   const aiToggle = aiEnabled && (
-    <label className="mt-4 flex items-center justify-between rounded-xl border border-line bg-panel px-4 py-3 text-sm">
+    <label className="mt-4 flex min-h-11 items-center justify-between gap-4 border-t border-line pt-3 text-label">
       <span>
-        <span className="font-semibold">✨ AI odds</span>
-        <span className="block text-xs text-mute">Reads your bet, checks real-world odds when teams or players are involved</span>
+        <span className="font-semibold">Check real-world odds</span>
+        <span className="block text-ink-3">For pro games and named players. Takes a few seconds longer.</span>
       </span>
-      <input type="checkbox" checked={useAi} onChange={(e) => setUseAi(e.target.checked)} className="h-5 w-5 accent-[#00f08a]" />
+      <input type="checkbox" checked={useAi} onChange={(e) => setUseAi(e.target.checked)} className="h-5 w-5 accent-[var(--color-ink)]" />
     </label>
   );
 
   return (
     <div>
-      {/* Progress */}
-      <div className="mb-5 flex items-center gap-1.5">
+      {/* Progress: only on the secondary "edit lines and stakes" path */}
+      <div className={cn("mb-5 flex items-center gap-1.5", step === 0 && "hidden")}>
         {STEPS.map((s, i) => (
           <button key={s} disabled={i > step || (i === 2 && !odds)} onClick={() => go(i)} className="flex-1 text-left">
-            <div className="h-1 overflow-hidden rounded-full bg-line">
-              <motion.div className="h-full bg-yes" initial={false} animate={{ width: i <= step ? "100%" : "0%" }} transition={{ duration: 0.35 }} />
+            <div className="h-0.5 overflow-hidden rounded-full bg-line-strong">
+              <motion.div className="h-full bg-ink" initial={false} animate={{ width: i <= step ? "100%" : "0%" }} transition={{ duration: DUR[3], ease: EASE_OUT }} />
             </div>
-            <span className={cn("mt-1 block text-[10px] font-semibold uppercase tracking-widest", i === step ? "text-ink" : "text-mute")}>{s}</span>
+            <span className={cn("mt-1.5 block text-micro", i === step ? "text-ink" : "text-ink-3")}>{s}</span>
           </button>
         ))}
       </div>
@@ -270,41 +277,51 @@ export function Wizard({
         >
           {step === 0 && !template && (
             <div>
-              <h1 className="text-2xl font-black tracking-tight">Bet on anything</h1>
-              <p className="mt-1 text-sm text-mute">Say it like you&apos;d text it. We&apos;ll find the sides, set the lines and price the odds.</p>
+              <h1 className="title-lg">What&apos;s the line today?</h1>
+              <p className="mt-1 text-body text-ink-2">Say it like you&apos;d text it. Sides, lines and odds come back in seconds.</p>
               <div className="relative mt-4">
                 <textarea
                   id="bet-text"
+                  ref={textRef}
                   value={text}
                   onChange={(e) => setText(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) generate();
+                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      if (!parsing) generate();
+                    }
                   }}
                   rows={3}
                   maxLength={280}
-                  aria-label="Describe your bet"
+                  aria-label="What's the line today?"
                   placeholder={examples[placeholder]?.text}
-                  className="w-full resize-none rounded-2xl border border-line bg-black/40 px-4 py-3.5 text-[17px] font-semibold leading-snug outline-none placeholder:text-mute/60 focus:border-yes"
+                  className="w-full resize-none rounded-[10px] border border-line bg-surface-2 px-4 py-3.5 text-[17px] font-medium leading-snug outline-none placeholder:text-ink-3 focus:border-line-strong"
                 />
-                <span className="num pointer-events-none absolute bottom-2.5 right-3 text-[10px] text-mute">{text.length}/280</span>
+                <span className="num pointer-events-none absolute bottom-2.5 right-3 text-[10px] text-ink-3">{text.length}/280</span>
               </div>
 
-              <div className="no-scrollbar -mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1">
-                {examples.map((e) => (
-                  <button
-                    key={e.text}
-                    onClick={() => {
-                      setText(e.text);
-                      setReply(null);
-                    }}
-                    className="shrink-0 rounded-full border border-line bg-panel px-3 py-1.5 text-xs font-semibold text-ink/80 hover:border-yes/50"
-                  >
-                    {CATEGORIES[e.category].icon} {e.text.length > 34 ? `${e.text.slice(0, 33)}…` : e.text}
-                  </button>
-                ))}
-              </div>
+              {!preview && (
+                <div className="no-scrollbar -mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1">
+                  {examples.map((e) => (
+                    <button
+                      key={e.text}
+                      type="button"
+                      onClick={() => {
+                        setText(e.text);
+                        setReply(null);
+                        textRef.current?.focus();
+                      }}
+                      className="press h-9 shrink-0 rounded-[6px] bg-surface-2 px-3 text-label text-ink-2 hover:text-ink"
+                    >
+                      {e.text.length > 34 ? `${e.text.slice(0, 33)}…` : e.text}
+                    </button>
+                  ))}
+                </div>
+              )}
 
-              {reply && (
+              {parsing && <GettingTheLine />}
+
+              {!parsing && reply && (
                 <ComposerReply
                   reply={reply.result}
                   busy={parsing}
@@ -314,71 +331,110 @@ export function Wizard({
                   onRetry={() => generateFromText(reply.answer)}
                   onTryInstead={(t) => {
                     setText(t);
-                    setReply(null);
+                    generateFromText(undefined, t);
                   }}
                 />
               )}
 
-              {aiToggle}
-              {error && <p className="mt-3 text-sm text-no" role="alert">{error}</p>}
-              <motion.button
-                whileTap={{ scale: 0.98 }}
-                onClick={() => (template ? generateFromTemplate() : generateFromText())}
-                disabled={text.trim().length < 3 || parsing}
-                aria-busy={parsing}
-                className="mt-4 w-full rounded-xl bg-yes py-3.5 text-sm font-black uppercase tracking-wider text-black disabled:opacity-40"
-              >
-                {parsing ? "Setting the lines…" : "Set the lines"}
-              </motion.button>
+              {!parsing && preview && odds && (
+                <BetPreview
+                  caption={text}
+                  title={title}
+                  setTitle={setTitle}
+                  markets={markets}
+                  me={me}
+                  vig={vig}
+                  settleMode={settleMode}
+                  setMarket={(key, nm) => setMarkets((ms) => ms.map((x) => (x.key === key ? withEditSource(x, nm) : x)))}
+                  stakeType={stakeType}
+                  stakeAmount={stakeAmount}
+                  moreStakes={moreStakes}
+                  setMoreStakes={setMoreStakes}
+                  pickStake={(t) => {
+                    setStakeType(t);
+                    setStakeAmount(STAKES[t].defaultAmount);
+                  }}
+                  groups={groups}
+                  groupId={groupId}
+                  setGroupId={setGroupId}
+                  sending={sending}
+                  error={error}
+                  onEditText={() => {
+                    setPreview(false);
+                    textRef.current?.focus();
+                  }}
+                  onEditLines={() => go(1)}
+                  onSend={send}
+                />
+              )}
 
-              {suggestions.length > 0 && (
+              {!preview && (
                 <>
-                  <p className="mb-2 mt-7 text-[11px] font-semibold uppercase tracking-[0.18em] text-mute">Suggested for you</p>
-                  <div className="space-y-2">
-                    {suggestions.map((s) => (
+                  {aiToggle}
+                  {error && !reply && (
+                    <p className="mt-3 text-label text-no" role="alert">
+                      {error}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => generateFromText()}
+                    disabled={text.trim().length < 3 || parsing}
+                    aria-busy={parsing}
+                    className="press mt-4 h-[52px] w-full rounded-[10px] bg-ink text-body font-semibold text-bg disabled:opacity-40"
+                  >
+                    {parsing ? "Getting the line…" : "Set the lines"}
+                  </button>
+                </>
+              )}
+
+              {!preview && !parsing && suggestions.length > 0 && (
+                <>
+                  <h2 className="mb-2 mt-8 title-md">Suggested for you</h2>
+                  <div className="divide-y divide-line rounded-[14px] border border-line bg-surface-1">
+                    {suggestions.map((sg) => (
                       <button
-                        key={s.id}
-                        onClick={() => applySuggestion(s)}
-                        className={cn("flex w-full items-center gap-3 rounded-xl border bg-panel px-3.5 py-3 text-left", text === s.prompt ? "border-yes" : "border-line hover:border-mute/40")}
+                        key={sg.id}
+                        type="button"
+                        onClick={() => applySuggestion(sg)}
+                        className={cn("flex min-h-11 w-full flex-col px-4 py-3 text-left hover:bg-surface-2", text === sg.prompt && "bg-surface-2")}
                       >
-                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-panel-2 text-lg">{CATEGORIES[s.category].icon}</span>
-                        <span className="min-w-0">
-                          <span className="block truncate text-sm font-semibold">{s.title}</span>
-                          <span className="block truncate text-[11px] text-mute">{s.reason}</span>
-                        </span>
+                        <span className="block truncate text-body font-semibold">{sg.title}</span>
+                        <span className="block truncate text-label text-ink-2">{sg.reason}</span>
                       </button>
                     ))}
                   </div>
                 </>
               )}
 
-              <p className="mb-2 mt-7 text-[11px] font-semibold uppercase tracking-[0.18em] text-mute">Or start from a template</p>
-              <div className="grid grid-cols-2 gap-2">
-                {TEMPLATES.map((t) => (
-                  <motion.button
-                    key={t.id}
-                    whileTap={{ scale: 0.97 }}
-                    onClick={() => {
-                      setTemplate(t.id);
-                      setInput(input?.template === t.id ? input : defaults(t.id, me, friend));
-                      setError(null);
-                    }}
-                    className="flex items-center gap-2.5 rounded-xl border border-line bg-panel p-3 text-left hover:border-yes/50"
-                  >
-                    <span className="text-xl">{t.icon}</span>
-                    <span className="min-w-0">
-                      <span className="block text-sm font-bold">{t.title}</span>
-                      <span className="block truncate text-[11px] text-mute">{t.blurb}</span>
-                    </span>
-                  </motion.button>
-                ))}
-              </div>
+              {!preview && !parsing && (
+                <>
+                  <h2 className="mb-2 mt-8 title-md">Or start from a template</h2>
+                  <div className="grid grid-cols-2 gap-2">
+                    {TEMPLATES.map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => {
+                          setTemplate(t.id);
+                          setInput(input?.template === t.id ? input : defaults(t.id, me, friend));
+                          setError(null);
+                        }}
+                        className="press rounded-[10px] border border-line bg-surface-1 p-3 text-left hover:bg-surface-2"
+                      >
+                        <span className="block text-body font-semibold">{t.title}</span>
+                        <span className="block truncate text-label text-ink-2">{t.blurb}</span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
           )}
 
           {step === 0 && template && input && input.template !== "ANY" && (
             <div>
-              <h1 className="text-2xl font-black tracking-tight">{TEMPLATES.find((t) => t.id === input.template)?.title}</h1>
+              <h1 className="title-lg">{TEMPLATES.find((t) => t.id === input.template)?.title}</h1>
               <datalist id="friends">
                 {friends.map((f) => (
                   <option key={f} value={f} />
@@ -390,26 +446,26 @@ export function Wizard({
               {input.template !== "H2H" && aiToggle}
               {error && <p className="mt-3 text-sm text-no" role="alert">{error}</p>}
               <div className="mt-6 flex gap-2">
-                <button onClick={() => setTemplate(null)} className="rounded-xl border border-line px-4 py-3.5 text-sm font-semibold text-mute">
+                <button type="button" onClick={() => setTemplate(null)} className="press h-[52px] rounded-[10px] border border-line-strong px-4 text-body font-semibold text-ink-2">
                   Back
                 </button>
-                <motion.button whileTap={{ scale: 0.98 }} onClick={generate} className="flex-1 rounded-xl bg-yes py-3.5 text-sm font-black uppercase tracking-wider text-black">
-                  ⚡ Generate lines
-                </motion.button>
+                <button type="button" onClick={generate} className="press h-[52px] flex-1 rounded-[10px] bg-ink text-body font-semibold text-bg">
+                  Get the lines
+                </button>
               </div>
             </div>
           )}
 
           {step === 1 && (
             <div>
-              <h1 className="text-2xl font-black tracking-tight">The lines</h1>
-              <p className="mt-1 text-sm text-mute">Tweak anything before you send it. Odds reprice live.</p>
+              <h1 className="title-lg">The lines</h1>
+              <p className="mt-1 text-body text-ink-2">Tweak anything before you post. Odds reprice live.</p>
               {loading ? (
                 <LoadingLines ai={useAi && aiEnabled && input?.template !== "H2H"} />
               ) : error ? (
-                <div className="mt-6 rounded-xl border border-no/40 bg-no-dim p-4 text-sm text-no">
-                  {error}{" "}
-                  <button className="underline" onClick={generate}>
+                <div className="mt-6 flex items-center justify-between gap-3 rounded-[14px] border border-line bg-surface-1 p-4 text-body" role="alert">
+                  <span>{error}</span>
+                  <button type="button" className="press h-11 shrink-0 rounded-[10px] bg-ink px-4 text-label font-semibold text-bg" onClick={generate}>
                     Retry
                   </button>
                 </div>
@@ -417,8 +473,8 @@ export function Wizard({
                 odds && (
                   <>
                     <label className="mt-4 block">
-                      <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-mute">Title</span>
-                      <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} className="mt-1.5 w-full rounded-xl border border-line bg-black/40 px-4 py-3 font-semibold outline-none focus:border-yes" />
+                      <span className="text-label text-ink-2">Title</span>
+                      <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} className="mt-1.5 h-11 w-full rounded-[6px] border border-line bg-surface-2 px-3 text-body font-semibold outline-none focus:border-line-strong" />
                     </label>
                     <div className="mt-3 space-y-3">
                       <AnimatePresence initial={false}>
@@ -454,19 +510,20 @@ export function Wizard({
                           ),
                         ])
                       }
-                      className="mt-3 w-full rounded-xl border border-dashed border-line py-3 text-sm font-semibold text-mute hover:text-ink"
+                      className="press mt-3 flex h-11 w-full items-center justify-center gap-1.5 rounded-[10px] border border-dashed border-line-strong text-label font-semibold text-ink-2 hover:text-ink"
                     >
-                      + Add a prop
+                      <PlusIcon size={16} weight="bold" aria-hidden />
+                      Add a line
                     </button>
 
-                    <div className="mt-4 flex items-center justify-between rounded-xl border border-line bg-panel px-4 py-3 text-sm">
+                    <div className="mt-4 flex items-center justify-between gap-3 rounded-[14px] border border-line bg-surface-1 px-4 py-3 text-label">
                       <span>
                         <span className="font-semibold">House vig</span>
-                        <span className="block text-xs text-mute">Off = fair odds. On = sportsbook-style juice.</span>
+                        <span className="block text-ink-3">Off = fair odds. On = sportsbook-style margin.</span>
                       </span>
-                      <div className="flex gap-1 rounded-lg bg-black/40 p-1">
+                      <div className="flex gap-1 rounded-[10px] bg-surface-2 p-1">
                         {[0, 0.045].map((v) => (
-                          <button key={v} onClick={() => setVigAll(v)} className={cn("rounded-md px-3 py-1.5 text-xs font-bold", vig === v ? "bg-ink text-black" : "text-mute")}>
+                          <button key={v} type="button" onClick={() => setVigAll(v)} className={cn("press h-9 rounded-[6px] px-3 text-[12px] font-semibold", vig === v ? "bg-ink text-bg" : "text-ink-2")}>
                             {v === 0 ? "Fair" : "4.5%"}
                           </button>
                         ))}
@@ -476,12 +533,13 @@ export function Wizard({
                     <WhyBox odds={odds} />
 
                     <div className="mt-6 flex gap-2">
-                      <button onClick={() => go(0)} className="rounded-xl border border-line px-4 py-3.5 text-sm font-semibold text-mute">
+                      <button type="button" onClick={() => go(0)} className="press h-[52px] rounded-[10px] border border-line-strong px-4 text-body font-semibold text-ink-2">
                         Back
                       </button>
-                      <motion.button whileTap={{ scale: 0.98 }} onClick={() => go(2)} className="flex-1 rounded-xl bg-yes py-3.5 text-sm font-black uppercase tracking-wider text-black">
-                        Looks good →
-                      </motion.button>
+                      <button type="button" onClick={() => go(2)} className="press flex h-[52px] flex-1 items-center justify-center gap-1.5 rounded-[10px] bg-ink text-body font-semibold text-bg">
+                        Next: stakes
+                        <CaretRightIcon size={18} weight="bold" aria-hidden />
+                      </button>
                     </div>
                   </>
                 )
@@ -491,31 +549,32 @@ export function Wizard({
 
           {step === 2 && (
             <div>
-              <h1 className="text-2xl font-black tracking-tight">What&apos;s on the line?</h1>
+              <h1 className="title-lg">What&apos;s on the line?</h1>
 
-              <p className="mt-4 text-[11px] font-semibold uppercase tracking-[0.18em] text-mute">Stakes</p>
-              <div className="mt-1.5 grid grid-cols-2 gap-2">
+              <h2 className="mt-5 text-label text-ink-2">Stake</h2>
+              <div role="radiogroup" aria-label="Stake" className="mt-2 grid grid-cols-2 gap-2">
                 {STAKE_TYPES.map((t) => (
-                  <motion.button
+                  <button
                     key={t}
-                    whileTap={{ scale: 0.97 }}
+                    type="button"
+                    role="radio"
+                    aria-checked={stakeType === t}
                     onClick={() => {
                       setStakeType(t);
                       setStakeAmount(STAKES[t].defaultAmount);
                     }}
-                    className={cn("rounded-xl border p-3 text-left", stakeType === t ? "border-yes bg-yes-dim" : "border-line bg-panel")}
+                    className={cn("press rounded-[10px] p-3 text-left", stakeType === t ? "bg-surface-3 shadow-[inset_0_0_0_1.5px_var(--color-ink)]" : "bg-surface-2 hover:bg-surface-3")}
                   >
-                    <span className="text-xl">{STAKES[t].emoji}</span>
-                    <span className="mt-1 block text-sm font-bold">{STAKES[t].label}</span>
-                    <span className="block text-[11px] text-mute">{STAKES[t].hint}</span>
-                  </motion.button>
+                    <span className="block text-body font-semibold">{STAKE_NAMES[t]}</span>
+                    <span className="block text-label text-ink-2">{STAKES[t].hint}</span>
+                  </button>
                 ))}
               </div>
               <label className="mt-4 block">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-mute">Per pick</span>
+                <span className="text-label text-ink-2">Per pick</span>
                 <div className="mt-1.5 flex items-center gap-2">
-                  <button aria-label="Less" onClick={() => setStakeAmount((a) => Math.max(1, a - (stakeType === "MEALS" ? 1 : stakeType === "MONEY" ? 5 : 25)))} className="h-12 w-12 rounded-xl border border-line text-xl">
-                    −
+                  <button type="button" aria-label="Less" onClick={() => setStakeAmount((a) => Math.max(1, a - (stakeType === "MEALS" ? 1 : stakeType === "MONEY" ? 5 : 25)))} className="press grid h-12 w-12 place-items-center rounded-[10px] border border-line-strong">
+                    <MinusIcon size={18} weight="bold" />
                   </button>
                   <input
                     type="number"
@@ -524,28 +583,19 @@ export function Wizard({
                     max={100000}
                     value={stakeAmount}
                     onChange={(e) => setStakeAmount(Math.min(100000, Math.max(0, Number(e.target.value))))}
-                    className="num h-12 flex-1 rounded-xl border border-line bg-black/40 text-center text-xl font-bold outline-none focus:border-yes"
+                    className="num-md h-12 min-w-0 flex-1 rounded-[10px] border border-line bg-surface-2 text-center outline-none focus:border-line-strong"
                   />
-                  <button aria-label="More" onClick={() => setStakeAmount((a) => a + (stakeType === "MEALS" ? 1 : stakeType === "MONEY" ? 5 : 25))} className="h-12 w-12 rounded-xl border border-line text-xl">
-                    +
+                  <button type="button" aria-label="More" onClick={() => setStakeAmount((a) => a + (stakeType === "MEALS" ? 1 : stakeType === "MONEY" ? 5 : 25))} className="press grid h-12 w-12 place-items-center rounded-[10px] border border-line-strong">
+                    <PlusIcon size={18} weight="bold" />
                   </button>
                 </div>
-                {STAKES[stakeType].iou && <span className="mt-1 block text-[11px] text-mute">{IOU_DISCLAIMER}. Callit never holds or moves money.</span>}
+                {STAKES[stakeType].iou && <span className="mt-1.5 block text-label text-ink-3">{IOU_DISCLAIMER}. Callit never holds or moves money.</span>}
               </label>
 
-              <p className="mt-5 text-[11px] font-semibold uppercase tracking-[0.18em] text-mute">Send to</p>
-              <div className="no-scrollbar mt-1.5 flex gap-2 overflow-x-auto pb-1">
-                <button onClick={() => setGroupId(null)} className={cn("shrink-0 rounded-full border px-3.5 py-2 text-sm font-semibold", !groupId ? "border-yes bg-yes-dim text-yes" : "border-line")}>
-                  🔗 Link only
-                </button>
-                {groups.map((g) => (
-                  <button key={g.id} onClick={() => setGroupId(g.id)} className={cn("shrink-0 rounded-full border px-3.5 py-2 text-sm font-semibold", groupId === g.id ? "border-yes bg-yes-dim text-yes" : "border-line")}>
-                    {g.emoji} {g.name}
-                  </button>
-                ))}
-              </div>
+              <h2 className="mt-5 text-label text-ink-2">Visible to</h2>
+              <Audience groups={groups} groupId={groupId} setGroupId={setGroupId} />
 
-              <p className="mt-5 text-[11px] font-semibold uppercase tracking-[0.18em] text-mute">Rules</p>
+              <h2 className="mt-5 text-label text-ink-2">Rules</h2>
               <div className="mt-1.5 space-y-2">
                 <Toggle
                   label="Who settles?"
@@ -569,21 +619,20 @@ export function Wizard({
                 />
               </div>
 
-              {error && <p className="mt-3 text-sm text-no" role="alert">{error}</p>}
+              {error && (
+                <p className="mt-3 text-label text-no" role="alert">
+                  {error}
+                </p>
+              )}
               <div className="mt-6 flex gap-2">
-                <button onClick={() => go(1)} className="rounded-xl border border-line px-4 py-3.5 text-sm font-semibold text-mute">
+                <button type="button" onClick={() => go(1)} className="press h-[52px] rounded-[10px] border border-line-strong px-4 text-body font-semibold text-ink-2">
                   Back
                 </button>
-                <motion.button
-                  whileTap={{ scale: 0.98 }}
-                  disabled={sending || !(stakeAmount > 0)}
-                  onClick={send}
-                  className="flex-1 rounded-xl bg-yes py-3.5 text-sm font-black uppercase tracking-wider text-black disabled:opacity-50"
-                >
-                  {sending ? "Sending…" : "📣 Send it"}
-                </motion.button>
+                <button type="button" disabled={sending || !(stakeAmount > 0)} onClick={send} className="press h-[52px] flex-1 rounded-[10px] bg-ink text-body font-semibold text-bg disabled:opacity-50">
+                  {sending ? "Posting…" : groupId ? "Send to group" : "Post the line"}
+                </button>
               </div>
-              <p className="mt-3 text-center text-[11px] text-mute">For fun and IOU tracking only. Not real-money gambling.</p>
+              <p className="mt-3 text-center text-label text-ink-3">For fun and IOU tracking only. Not real-money gambling.</p>
             </div>
           )}
         </motion.div>
@@ -594,18 +643,18 @@ export function Wizard({
 
 function Toggle<T extends string>({ label, value, onChange, options, hint }: { label: string; value: T; onChange: (v: T) => void; options: [T, string][]; hint: string }) {
   return (
-    <div className="rounded-xl border border-line bg-panel px-4 py-3">
+    <div className="rounded-[14px] border border-line bg-surface-1 px-4 py-3">
       <div className="flex items-center justify-between gap-3">
-        <span className="text-sm font-semibold">{label}</span>
-        <div className="flex gap-1 rounded-lg bg-black/40 p-1">
+        <span className="text-body font-semibold">{label}</span>
+        <div className="flex gap-1 rounded-[10px] bg-surface-2 p-1">
           {options.map(([v, l]) => (
-            <button key={v} onClick={() => onChange(v)} className={cn("rounded-md px-3 py-1.5 text-xs font-bold", value === v ? "bg-ink text-black" : "text-mute")}>
+            <button key={v} type="button" onClick={() => onChange(v)} className={cn("press h-9 rounded-[6px] px-3 text-[12px] font-semibold", value === v ? "bg-ink text-bg" : "text-ink-2")}>
               {l}
             </button>
           ))}
         </div>
       </div>
-      <p className="mt-1 text-[11px] text-mute">{hint}</p>
+      <p className="mt-1 text-label text-ink-3">{hint}</p>
     </div>
   );
 }
@@ -626,8 +675,8 @@ function reprice(m: Market, vig: number): Market {
 
 // ---------- Details forms ----------
 
-const field = "mt-1.5 w-full rounded-xl border border-line bg-black/40 px-3.5 py-3 text-[15px] font-semibold outline-none focus:border-yes";
-const lab = "text-[11px] font-semibold uppercase tracking-[0.18em] text-mute";
+const field = "mt-1.5 w-full rounded-[6px] border border-line bg-surface-2 px-3.5 py-3 text-[15px] font-medium outline-none focus:border-line-strong";
+const lab = "text-label text-ink-2";
 
 function Text({ label, value, onChange, placeholder, list }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string; list?: string }) {
   return (
@@ -660,10 +709,10 @@ function SkillSlider({ value, onChange, a, b }: { value: number; onChange: (v: n
     <div>
       <div className="flex items-center justify-between">
         <span className={lab}>How much better?</span>
-        <span className="num text-xs font-bold text-yes">{value === 0 ? "Even" : value > 0 ? `${a} +${value}` : `${b} +${-value}`}</span>
+        <span className="num text-label font-semibold">{value === 0 ? "Even" : value > 0 ? `${a} +${value}` : `${b} +${-value}`}</span>
       </div>
       <input type="range" min={-5} max={5} step={1} value={value} onChange={(e) => onChange(Number(e.target.value))} className="mt-2 w-full" />
-      <div className="flex justify-between text-[10px] text-mute">
+      <div className="flex justify-between text-micro text-ink-3">
         <span>{b || "B"} way better</span>
         <span>{a || "A"} way better</span>
       </div>
@@ -723,14 +772,14 @@ function DetailsForm({ input, setInput }: { input: Exclude<BetInput, { template:
       return (
         <>
           <Text label="Shot" value={input.shotType} onChange={(shotType) => set({ shotType })} placeholder="threes, free throws…" />
-          <div className="rounded-xl border border-line bg-panel p-3">
+          <div className="rounded-[14px] border border-line bg-surface-1 p-3">
             <Text label="Shooter A" value={input.playerA} onChange={(playerA) => set({ playerA })} list="friends" />
             <div className="mt-2 flex gap-2">
               <Num label="Made" value={input.aMade} onChange={(aMade) => set({ aMade: Math.min(aMade, input.aAttempts) })} />
               <Num label="Of" value={input.aAttempts} onChange={(aAttempts) => set({ aAttempts, aMade: Math.min(input.aMade, aAttempts) })} />
             </div>
           </div>
-          <div className="rounded-xl border border-line bg-panel p-3">
+          <div className="rounded-[14px] border border-line bg-surface-1 p-3">
             <Text label="Shooter B" value={input.playerB} onChange={(playerB) => set({ playerB })} list="friends" />
             <div className="mt-2 flex gap-2">
               <Num label="Made" value={input.bMade} onChange={(bMade) => set({ bMade: Math.min(bMade, input.bAttempts) })} />
@@ -738,7 +787,7 @@ function DetailsForm({ input, setInput }: { input: Exclude<BetInput, { template:
             </div>
           </div>
           <Num label="Shots each in the challenge" value={input.shotsEach} onChange={(shotsEach) => set({ shotsEach: Math.max(1, shotsEach) })} min={1} max={100} />
-          <p className="text-xs text-mute">Combined out of {input.shotsEach * 2}. Historical makes are blended with a typical base rate so small samples don&apos;t dominate.</p>
+          <p className="text-label text-ink-3">Combined out of {input.shotsEach * 2}. Historical makes are blended with a typical base rate so small samples don&apos;t dominate.</p>
         </>
       );
     case "H2H":
@@ -758,7 +807,7 @@ function DetailsForm({ input, setInput }: { input: Exclude<BetInput, { template:
             <span className={lab}>Format</span>
             <div className="mt-1.5 flex gap-1.5">
               {[1, 3, 5, 7].map((n) => (
-                <button key={n} type="button" onClick={() => set({ bestOf: n })} className={cn("flex-1 rounded-lg border py-2.5 text-sm font-bold", input.bestOf === n ? "border-yes bg-yes-dim text-yes" : "border-line")}>
+                <button key={n} type="button" onClick={() => set({ bestOf: n })} className={cn("press h-11 flex-1 rounded-[10px] text-label font-semibold", input.bestOf === n ? "bg-surface-3 shadow-[inset_0_0_0_1.5px_var(--color-ink)]" : "bg-surface-2 text-ink-2")}>
                   {n === 1 ? "1 game" : `Bo${n}`}
                 </button>
               ))}
@@ -787,7 +836,7 @@ function DetailsForm({ input, setInput }: { input: Exclude<BetInput, { template:
           <div>
             <div className="flex items-center justify-between">
               <span className={lab}>Your gut: chance of “{input.sideA || "A"}”</span>
-              <span className="num text-sm font-bold text-yes">{input.gut}%</span>
+              <span className="num text-label font-semibold">{input.gut}%</span>
             </div>
             <input type="range" min={2} max={98} value={input.gut} onChange={(e) => set({ gut: Number(e.target.value) })} className="mt-2 w-full" />
           </div>
@@ -814,57 +863,43 @@ function MarketEditor({
   onRemove?: () => void;
 }) {
   const twoWay = market.outcomes.length === 2 && !market.dist;
+  const keys = market.outcomes.map((o) => o.key);
   return (
     <motion.div
       layout
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0, transition: { delay: index * 0.05 } }}
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0, transition: { delay: index * 0.04, duration: DUR[3], ease: EASE_OUT } }}
       exit={{ opacity: 0, height: 0, marginTop: 0 }}
-      className="overflow-hidden rounded-2xl border border-line bg-panel p-3"
+      className="overflow-hidden rounded-[14px] border border-line bg-surface-1 p-3"
     >
       <div className="mb-2 flex items-center gap-2">
         <input
           value={market.label}
           onChange={(e) => onChange({ ...market, label: e.target.value })}
-          className="min-w-0 flex-1 rounded-md bg-transparent px-1 py-0.5 text-[13px] font-semibold outline-none focus:bg-black/40"
+          aria-label="Line name"
+          className="min-w-0 flex-1 rounded-[6px] bg-transparent px-1 py-1 text-body font-semibold outline-none focus:bg-surface-2"
         />
-        <span className="shrink-0 text-[10px] text-mute">{oddsSourceLabel(market.oddsSource, market.oddsSource === "user" ? me : null)}</span>
-        {market.dist && (
-          <div className="flex items-center gap-1">
-            <button onClick={() => onChange(repriceTotal(market, Math.max(0.5, (market.line ?? 0.5) - 1), vig))} className="h-7 w-7 rounded-md border border-line text-sm">
-              −
-            </button>
-            <span className="num w-10 text-center text-sm font-bold">{market.line}</span>
-            <button onClick={() => onChange(repriceTotal(market, Math.min((market.dist?.length ?? 2) - 1.5, (market.line ?? 0.5) + 1), vig))} className="h-7 w-7 rounded-md border border-line text-sm">
-              +
-            </button>
-          </div>
-        )}
+        <SourceTag label={sourceTagLabel(market.oddsSource, market.oddsSource === "user" ? me : null)} className="shrink-0" />
+        {market.dist && <LineStepper market={market} vig={vig} onChange={onChange} />}
         {onRemove && (
-          <button onClick={onRemove} className="grid h-7 w-7 place-items-center rounded-md text-mute hover:bg-no-dim hover:text-no" aria-label="Remove market">
-            ✕
+          <button type="button" onClick={onRemove} className="press grid h-9 w-9 place-items-center rounded-[6px] text-ink-3 hover:text-ink" aria-label="Remove line">
+            <XIcon size={16} />
           </button>
         )}
       </div>
       <div className={market.outcomes.length > 3 ? "grid grid-cols-2 gap-2" : "flex gap-2"}>
-        {market.outcomes.map((o, i) => {
-          const tone = toneFor(i, market.outcomes.length, o.key);
+        {market.outcomes.map((o) => {
+          const tone = outcomeTone(keys, o.key);
           return (
-            <div key={o.key} className="min-w-0 flex-1 rounded-xl bg-panel-2 p-2.5">
+            <div key={o.key} className="min-w-0 flex-1 rounded-[10px] bg-surface-2 p-2.5">
               <input
                 value={o.label}
                 onChange={(e) => onChange({ ...market, outcomes: market.outcomes.map((x) => (x.key === o.key ? { ...x, label: e.target.value } : x)) })}
-                className="w-full truncate rounded bg-transparent text-[12px] font-medium text-ink/85 outline-none focus:bg-black/40"
+                aria-label="Side name"
+                className="w-full truncate rounded-[4px] bg-transparent text-label text-ink-2 outline-none focus:bg-surface-3"
               />
-              <motion.p
-                key={o.odds}
-                initial={{ y: -6, opacity: 0.3 }}
-                animate={{ y: 0, opacity: 1 }}
-                className={cn("num mt-1 text-xl font-bold", tone === "yes" ? "text-yes" : tone === "no" ? "text-no" : "text-draw")}
-              >
-                {formatAmerican(o.odds)}
-              </motion.p>
-              <p className="num text-[11px] text-mute">{Math.round(o.prob * 100)}%</p>
+              <p className={cn("num-md mt-1", tone === "yes" ? "text-yes" : tone === "no" ? "text-no" : "text-ink")}>{fmtOdds(o.odds)}</p>
+              <p className="num text-label text-ink-3">{fmtImplied(o.prob)}</p>
             </div>
           );
         })}
@@ -887,76 +922,278 @@ function MarketEditor({
   );
 }
 
-function LoadingLines({ ai }: { ai: boolean }) {
-  const msgs = useMemo(
-    () => (ai ? ["Reading your bet…", "Finding the sides…", "Checking reference odds…", "Setting the lines…"] : ["Finding the sides…", "Running the model…", "Setting the lines…"]),
-    [ai],
-  );
+/** ± stepper for a total's line; reprices from the stored distribution. */
+function LineStepper({ market, vig, onChange }: { market: Market; vig: number; onChange: (m: Market) => void }) {
   return (
-    <div className="mt-6 space-y-3">
-      {[0, 1, 2].map((i) => (
-        <motion.div
-          key={i}
-          className="h-24 rounded-2xl border border-line bg-panel"
-          animate={{ opacity: [0.4, 0.9, 0.4] }}
-          transition={{ duration: 1.4, repeat: Infinity, delay: i * 0.15 }}
-        />
-      ))}
-      <CyclingText msgs={msgs} />
+    <div className="flex items-center gap-1">
+      <button type="button" onClick={() => onChange(repriceTotal(market, Math.max(0.5, (market.line ?? 0.5) - 1), vig))} className="press grid h-9 w-9 place-items-center rounded-[6px] border border-line-strong" aria-label="Lower the line">
+        <MinusIcon size={14} weight="bold" />
+      </button>
+      <span className="num-md w-12 text-center" aria-live="polite">
+        {market.line}
+      </span>
+      <button type="button" onClick={() => onChange(repriceTotal(market, Math.min((market.dist?.length ?? 2) - 1.5, (market.line ?? 0.5) + 1), vig))} className="press grid h-9 w-9 place-items-center rounded-[6px] border border-line-strong" aria-label="Raise the line">
+        <PlusIcon size={14} weight="bold" />
+      </button>
     </div>
   );
 }
 
-function CyclingText({ msgs }: { msgs: string[] }) {
-  const [i, setI] = useState(0);
-  useEffect(() => {
-    const id = setInterval(() => setI((x) => Math.min(x + 1, msgs.length - 1)), 2200);
-    return () => clearInterval(id);
-  }, [msgs]);
+/** Template path loading: skeleton tiles in the final market shape. */
+function LoadingLines({ ai: _ai }: { ai: boolean }) {
   return (
-    <AnimatePresence mode="wait">
-      <motion.p key={i} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} className="text-center text-sm text-mute">
-        {msgs[i]}
-      </motion.p>
-    </AnimatePresence>
+    <div className="mt-6" aria-busy="true">
+      <p className="text-label text-ink-2">Getting the line…</p>
+      <TileSkeleton />
+    </div>
+  );
+}
+
+function TileSkeleton() {
+  return (
+    <div className="mt-3 divide-y divide-line rounded-[14px] border border-line bg-surface-1" aria-hidden>
+      {[2, 2].map((rows, i) => (
+        <div key={i} className="px-4 py-4">
+          <div className="skeleton h-5 w-40" />
+          {Array.from({ length: rows }).map((_, j) => (
+            <div key={j} className="mt-4 flex items-center gap-3">
+              <div className="skeleton h-5 flex-1" />
+              <div className="skeleton h-7 w-12" />
+              <div className="skeleton h-11 w-24 rounded-[10px]" />
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** §4.11 loading: one honest label plus skeletons in the final tile shape. No cycling copy, no spinner. */
+function GettingTheLine() {
+  return (
+    <div className="mt-5" aria-live="polite" aria-busy="true">
+      <p className="flex items-center gap-2 text-label text-ink-2">
+        <span className="h-px w-6 bg-line-strong" aria-hidden />
+        Getting the line…
+      </p>
+      <TileSkeleton />
+    </div>
   );
 }
 
 function WhyBox({ odds }: { odds: OddsResult }) {
+  if (!odds.why.length) return null;
   return (
-    <div className="mt-4 rounded-2xl border border-line bg-panel p-4">
-      <div className="flex items-center justify-between">
-        <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-mute">Why these odds</span>
-        <span className={cn("text-[11px] font-semibold", odds.source === "math" ? "text-mute" : "text-yes")}>{SOURCE_LABEL[odds.source] ?? "🧮 Math model"}</span>
+    <section className="mt-4 rounded-[14px] border border-line bg-surface-1 p-4">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-body font-semibold">Why this line</h2>
+        <SourceTag label={whySourceLabel(odds.source)} />
       </div>
-      <ul className="mt-2 space-y-1.5 text-[13px] leading-relaxed text-ink/85">
+      <ul className="mt-2 space-y-1.5 text-label text-ink-2">
         {odds.why.map((w, i) => (
-          <li key={i} className="flex gap-2">
-            <span className="text-yes">›</span>
-            {w}
-          </li>
+          <li key={i}>{w}</li>
         ))}
       </ul>
       {odds.research?.sources?.length ? (
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {odds.research.sources.map((s) => (
-            <a key={s.url} href={s.url} target="_blank" rel="noreferrer" className="max-w-full truncate rounded-md bg-panel-2 px-2 py-1 text-[11px] text-mute">
-              ↗ {s.title || s.url}
-            </a>
+        <ul className="mt-2 space-y-1">
+          {odds.research.sources.map((src) => (
+            <li key={src.url}>
+              <a href={src.url} target="_blank" rel="noreferrer" className="block truncate text-label text-ink-3 underline decoration-line-strong underline-offset-2 hover:text-ink">
+                {src.title || src.url}
+              </a>
+            </li>
           ))}
-        </div>
+        </ul>
       ) : null}
+    </section>
+  );
+}
+
+const STAKE_NAMES: Record<StakeType, string> = { POINTS: "Bragging rights", MONEY: "Money", MEALS: "Meals", CENTS: "Cents" };
+
+/** "Visible to" (Venmo-style audience): a group, or anyone with the link. Monograms, no emoji. */
+function Audience({ groups, groupId, setGroupId }: { groups: { id: string; name: string }[]; groupId: string | null; setGroupId: (id: string | null) => void }) {
+  const chip = (on: boolean) => cn("press flex h-11 shrink-0 items-center gap-2 rounded-[10px] px-3 text-label font-semibold", on ? "bg-surface-3 shadow-[inset_0_0_0_1.5px_var(--color-ink)]" : "bg-surface-2 text-ink-2 hover:text-ink");
+  return (
+    <div role="radiogroup" aria-label="Visible to" className="no-scrollbar -mx-4 mt-2 flex gap-2 overflow-x-auto px-4 pb-1">
+      {groups.map((g) => (
+        <button key={g.id} type="button" role="radio" aria-checked={groupId === g.id} onClick={() => setGroupId(g.id)} className={chip(groupId === g.id)}>
+          <Monogram id={g.id} name={g.name} size={24} letters={2} />
+          {g.name}
+        </button>
+      ))}
+      <button type="button" role="radio" aria-checked={!groupId} onClick={() => setGroupId(null)} className={chip(!groupId)}>
+        <LinkIcon size={18} aria-hidden />
+        Anyone with the link
+      </button>
     </div>
   );
 }
 
+/** A parsed draft market as a preview MarketTile. Nothing is priced from history: it's not posted yet. */
+function previewView(m: Market, me: string, settleMode: string): MarketView {
+  return {
+    id: m.key,
+    label: m.label,
+    kind: m.kind,
+    line: m.line ?? null,
+    result: null,
+    sourceTag: sourceTagLabel(m.oddsSource ?? "math", m.oddsSource === "user" ? me : null),
+    offeredBy: null,
+    rule: settleRuleText({ kind: m.kind, line: m.line, unit: m.unit, outcomes: m.outcomes }, settleMode, null),
+    outcomes: m.outcomes.map((o) => ({ id: `${m.key}:${o.key}`, key: o.key, label: o.label, prob: o.prob, odds: o.odds, history: [], pickers: [] })),
+    myOutcomeId: null,
+    myOdds: null,
+    picks: [],
+  };
+}
+
 /**
- * What the composer shows when the parse is not a bet (DIRECTION.md 4.11). Minimal markup; Design
- * restyles later. No markets, odds or skeletons are ever rendered here.
- *  - clarify: one question, 2-4 answer chips, plus a typed answer. Either re-parses original + answer.
- *  - refuse: one calm line and "See the guidelines". Self-harm: a supportive line and the 988
- *    Lifeline, never a "Try instead". Other categories: a "Try instead" chip that fills the box.
- *  - error: the text stays in the box; Retry repeats the same request.
+ * §4.11 "Bet": the result is the product. An editable preview tile (sides, American odds,
+ * implied %, source tag), bragging rights preselected, the audience, and one primary action:
+ * "Send to group" creates the bet and lands on its share sheet. Math-fallback drafts show as
+ * "Model line" and post only on that tap.
+ */
+function BetPreview({
+  caption,
+  title,
+  setTitle,
+  markets,
+  me,
+  vig,
+  settleMode,
+  setMarket,
+  stakeType,
+  stakeAmount,
+  moreStakes,
+  setMoreStakes,
+  pickStake,
+  groups,
+  groupId,
+  setGroupId,
+  sending,
+  error,
+  onEditText,
+  onEditLines,
+  onSend,
+}: {
+  caption: string;
+  title: string;
+  setTitle: (t: string) => void;
+  markets: Market[];
+  me: string;
+  vig: number;
+  settleMode: string;
+  setMarket: (key: string, m: Market) => void;
+  stakeType: StakeType;
+  stakeAmount: number;
+  moreStakes: boolean;
+  setMoreStakes: (b: boolean) => void;
+  pickStake: (t: StakeType) => void;
+  groups: { id: string; name: string }[];
+  groupId: string | null;
+  setGroupId: (id: string | null) => void;
+  sending: boolean;
+  error: string | null;
+  onEditText: () => void;
+  onEditLines: () => void;
+  onSend: () => void;
+}) {
+  const reduce = useReducedMotion();
+  return (
+    <section className="mt-5" aria-live="polite" aria-label="Your line">
+      <button type="button" onClick={onEditText} className="flex w-full items-start gap-2 text-left text-label text-ink-3 hover:text-ink-2">
+        <span className="min-w-0 flex-1 truncate">&ldquo;{caption}&rdquo;</span>
+        <span className="shrink-0 font-semibold text-ink-2">Edit text</span>
+      </button>
+      <textarea
+        value={title}
+        onChange={(e) => setTitle(e.target.value.replace(/\n/g, " "))}
+        maxLength={120}
+        rows={2}
+        aria-label="Bet question"
+        className="mt-3 w-full resize-none rounded-[6px] bg-transparent py-1 title-md outline-none focus:bg-surface-2"
+      />
+      <div className="raised mt-2 divide-y divide-line rounded-[14px] border border-line bg-surface-1">
+        {markets.map((m, i) => (
+          <motion.div
+            key={m.key}
+            initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: DUR[3], ease: EASE_OUT, delay: reduce ? 0 : i * 0.04 }}
+          >
+            <MarketTile market={previewView(m, me, settleMode)} open={false}>
+              {m.dist && (
+                <div className="mt-3 flex items-center justify-between border-t border-line pt-3">
+                  <span className="text-label text-ink-2">Line</span>
+                  <LineStepper market={m} vig={vig} onChange={(nm) => setMarket(m.key, nm)} />
+                </div>
+              )}
+            </MarketTile>
+          </motion.div>
+        ))}
+      </div>
+      <div className="mt-2 flex items-center justify-end gap-3">
+        <button type="button" onClick={onEditLines} className="flex h-11 items-center gap-1 text-label font-semibold text-ink-2 hover:text-ink">
+          Edit lines and stakes
+          <CaretRightIcon size={14} weight="bold" aria-hidden />
+        </button>
+      </div>
+
+      <div className="mt-3 border-t border-line pt-4">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-label">{stakeSummary(stakeType, stakeAmount)}</span>
+          <button type="button" onClick={() => setMoreStakes(!moreStakes)} aria-expanded={moreStakes} className="h-11 text-label font-semibold text-ink-2 hover:text-ink">
+            {moreStakes ? "Done" : "More stakes"}
+          </button>
+        </div>
+        <AnimatePresence initial={false}>
+          {moreStakes && (
+            <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} transition={{ duration: DUR[3], ease: EASE_OUT }} className="overflow-hidden">
+              <div role="radiogroup" aria-label="Stake" className="flex flex-wrap gap-2 pt-1">
+                {STAKE_TYPES.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    role="radio"
+                    aria-checked={stakeType === t}
+                    onClick={() => pickStake(t)}
+                    className={cn("press h-9 rounded-[6px] px-3 text-label font-semibold", stakeType === t ? "bg-surface-3 shadow-[inset_0_0_0_1.5px_var(--color-ink)]" : "bg-surface-2 text-ink-2")}
+                  >
+                    {STAKE_NAMES[t]}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-2 text-label text-ink-3">Money, meals and cents are tracked as an {IOU_DISCLAIMER.toLowerCase()}. Callit never holds or moves money.</p>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      <div className="mt-3">
+        <span className="text-label text-ink-2">Visible to</span>
+        <Audience groups={groups} groupId={groupId} setGroupId={setGroupId} />
+      </div>
+
+      {error && (
+        <p className="mt-3 text-label text-no" role="alert">
+          {error}
+        </p>
+      )}
+      <button type="button" onClick={onSend} disabled={sending || !(stakeAmount > 0)} aria-busy={sending} className="press mt-4 h-[52px] w-full rounded-[10px] bg-ink text-body font-semibold text-bg disabled:opacity-50">
+        {sending ? "Posting…" : groupId ? "Send to group" : "Post the line"}
+      </button>
+    </section>
+  );
+}
+
+/**
+ * What the composer shows when the parse is not a bet (DIRECTION.md §4.11). No markets, odds or
+ * skeletons are ever rendered here.
+ *  - clarify: exactly one question, the backend's 2-4 answer chips, plus "Type it". A chip is a full answer.
+ *  - refuse: one plain line (no warning styling) and "See the guidelines". Self-harm: the supportive
+ *    line and the 988 Lifeline, never "Try instead". Otherwise "Try instead" only when the backend sends one.
+ *  - error: the text stays in the box; Retry repeats the same request. Never a bet.
  */
 function ComposerReply({
   reply,
@@ -975,61 +1212,83 @@ function ComposerReply({
   onRetry: () => void;
   onTryInstead: (text: string) => void;
 }) {
-  const chip = "rounded-full border border-line bg-panel px-3 py-1.5 text-xs font-semibold text-ink/90 hover:border-ink/40 disabled:opacity-50";
+  const [typing, setTyping] = useState(false);
+  const answerRef = useRef<HTMLInputElement>(null);
+  const reduce = useReducedMotion();
+  useEffect(() => {
+    if (typing) answerRef.current?.focus();
+  }, [typing]);
+  const chip = "press flex h-11 items-center gap-1.5 rounded-[10px] bg-surface-2 px-3.5 text-label font-semibold text-ink hover:bg-surface-3 disabled:opacity-50";
+  const enter = { initial: reduce ? { opacity: 0 } : { opacity: 0, y: 6 }, animate: { opacity: 1, y: 0 }, transition: { duration: DUR[3], ease: EASE_OUT } };
+
   switch (reply.behavior) {
-    case "clarify":
+    case "clarify": {
+      const options = reply.options.slice(0, 4);
+      const showField = typing || options.length === 0;
       return (
-        <div className="mt-3 rounded-2xl border border-line bg-panel p-4" aria-live="polite">
-          <p className="text-[15px] font-semibold">{reply.question}</p>
+        <motion.div {...enter} className="mt-4" aria-live="polite">
+          <p className="title-md">{reply.question}</p>
           <div className="mt-3 flex flex-wrap gap-2">
-            {reply.options.map((o) => (
+            {options.map((o) => (
               <button key={o} type="button" disabled={busy} onClick={() => onAnswer(o)} className={chip}>
                 {o}
               </button>
             ))}
+            {!showField && (
+              <button type="button" onClick={() => setTyping(true)} className={cn(chip, "text-ink-2")}>
+                <KeyboardIcon size={20} aria-hidden />
+                Type it
+              </button>
+            )}
           </div>
-          <form
-            className="mt-3 flex gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (answerText.trim()) onAnswer(answerText.trim());
-            }}
-          >
-            <input
-              value={answerText}
-              onChange={(e) => setAnswerText(e.target.value)}
-              maxLength={120}
-              placeholder="Type it"
-              aria-label="Answer the question"
-              className="min-w-0 flex-1 rounded-xl border border-line bg-black/40 px-3 py-2 text-sm outline-none focus:border-yes"
-            />
-            <button type="submit" disabled={busy || !answerText.trim()} className="rounded-xl border border-line px-3 py-2 text-sm font-semibold disabled:opacity-50">
-              Answer
-            </button>
-          </form>
-        </div>
+          {showField && (
+            <form
+              className="mt-3 flex gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (answerText.trim()) onAnswer(answerText.trim());
+              }}
+            >
+              <input
+                ref={answerRef}
+                autoFocus={options.length === 0}
+                value={answerText}
+                onChange={(e) => setAnswerText(e.target.value)}
+                maxLength={120}
+                placeholder="Type your answer"
+                aria-label={reply.question}
+                className="h-11 min-w-0 flex-1 rounded-[6px] border border-line bg-surface-2 px-3 text-body outline-none placeholder:text-ink-3 focus:border-line-strong"
+              />
+              <button type="submit" disabled={busy || !answerText.trim()} className="press h-11 rounded-[10px] bg-ink px-4 text-label font-semibold text-bg disabled:opacity-40">
+                Answer
+              </button>
+            </form>
+          )}
+        </motion.div>
       );
-    case "refuse":
+    }
+    case "refuse": {
+      const help = reply.category === "self_harm" ? (reply.help ?? CRISIS_HELP) : null;
       return (
-        <div className="mt-3 rounded-2xl bg-panel-2 p-4 text-sm text-ink" aria-live="polite">
+        <motion.div {...enter} className="mt-4 rounded-[14px] bg-surface-2 p-4 text-body text-ink" aria-live="polite">
           <p>{reply.reason}</p>
-          {reply.category === "self_harm" ? (
+          {help ? (
             <p className="mt-2">
-              <a href="https://988lifeline.org" target="_blank" rel="noreferrer" className="font-semibold underline">
-                988 Suicide &amp; Crisis Lifeline
+              <a href={help.url} target="_blank" rel="noreferrer" className="font-semibold underline underline-offset-2">
+                {help.label}
               </a>
-              <span className="text-mute"> · Call or text 988 (US)</span>
+              <span className="text-ink-2"> · {help.detail}</span>
             </p>
           ) : (
             <>
-              <a href="/terms" className="mt-1 inline-block text-xs text-mute underline">
+              <Link href="/terms" className="mt-2 inline-block text-label text-ink-2 underline underline-offset-2 hover:text-ink">
                 See the guidelines
-              </a>
+              </Link>
               {reply.tryInstead && (
-                <div className="mt-3">
-                  <span className="text-[11px] font-semibold text-mute">Try instead</span>
-                  <div className="mt-1.5">
-                    <button type="button" onClick={() => onTryInstead(reply.tryInstead!)} className={cn(chip, "text-left")}>
+                <div className="mt-4">
+                  <span className="text-label text-ink-2">Try instead</span>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button type="button" disabled={busy} onClick={() => onTryInstead(reply.tryInstead!)} className={cn(chip, "bg-surface-3 text-left")}>
                       {reply.tryInstead}
                     </button>
                   </div>
@@ -1037,16 +1296,21 @@ function ComposerReply({
               )}
             </>
           )}
-        </div>
+        </motion.div>
       );
+    }
     case "error":
       return (
-        <div className="mt-3 flex items-center justify-between gap-3 rounded-2xl border border-line bg-panel p-4 text-sm" role="alert">
-          <span>{reply.error}</span>
-          <button type="button" disabled={busy} onClick={onRetry} className="shrink-0 rounded-xl bg-ink px-3.5 py-2 text-xs font-bold text-black disabled:opacity-50">
+        <motion.div {...enter} className="mt-4 flex items-center justify-between gap-3 rounded-[14px] border border-line bg-surface-1 p-4" role="alert">
+          <span className="text-body">
+            {PARSE_ERROR_COPY}
+            {reply.error && reply.error !== PARSE_ERROR_COPY && <span className="mt-1 block text-label text-ink-2">{reply.error}</span>}
+          </span>
+          <button type="button" disabled={busy} onClick={onRetry} className="press flex h-11 shrink-0 items-center gap-1.5 rounded-[10px] bg-ink px-4 text-label font-semibold text-bg disabled:opacity-50">
+            <ArrowCounterClockwiseIcon size={16} weight="bold" aria-hidden />
             Retry
           </button>
-        </div>
+        </motion.div>
       );
   }
 }
