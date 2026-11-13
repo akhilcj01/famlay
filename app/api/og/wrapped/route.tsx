@@ -1,4 +1,5 @@
 import { ImageResponse } from "next/og";
+import { withSafeRoute } from "@/lib/api";
 import { APP } from "@/lib/config";
 import { groupStory, parsePeriod, parseSlide, userStory } from "@/lib/wrapped-data";
 import type { Slide } from "@/lib/wrapped-slides";
@@ -8,7 +9,7 @@ export const runtime = "nodejs";
 const color: Record<Slide["tone"], string> = { yes: "#00f08a", no: "#ff3d63", gold: "#ffc940", ink: "#f3f5f8" };
 
 /** GET /api/og/wrapped?u=<username>|g=<groupId>&period=&slide= -> 1200x630 share card for one slide. */
-export async function GET(req: Request) {
+export const GET = withSafeRoute("GET /api/og/wrapped", async function get(req: Request) {
   const q = new URL(req.url).searchParams;
   const period = parsePeriod(q.get("period"));
   const u = q.get("u");
@@ -45,4 +46,4 @@ export async function GET(req: Request) {
     ),
     { width: 1200, height: 630, headers: { "cache-control": "public, max-age=600, s-maxage=600" } },
   );
-}
+});

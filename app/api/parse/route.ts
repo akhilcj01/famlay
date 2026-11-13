@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { parseBet } from "@/lib/ai/parse";
-import { guardedJson } from "@/lib/api";
+import { guardedJson, withSafeRoute } from "@/lib/api";
 import { prisma } from "@/lib/db";
 import { aiEnabled } from "@/lib/env";
 import { parseRequestSchema, withAnswer } from "@/lib/validation";
@@ -15,9 +15,9 @@ export const maxDuration = 90;
  * "Model line" draft, which posts nothing until the user taps Send.
  * `answer` is the reply to a clarifying question; it is appended to the original text.
  */
-export async function POST(req: Request) {
+export const POST = withSafeRoute("POST /api/parse", async function post(req: Request) {
   const g = await guardedJson(req, parseRequestSchema);
-  if ("res" in g) return g.res;
+  if (g.res) return g.res;
   const mates = await prisma.groupMember.findMany({
     where: { group: { members: { some: { userId: g.user.id } } }, userId: { not: g.user.id } },
     select: { user: { select: { username: true } } },
@@ -33,4 +33,4 @@ export async function POST(req: Request) {
     clarified: Boolean(g.data.answer),
   });
   return NextResponse.json(result, { status: result.behavior === "error" ? 503 : 200 });
-}
+});

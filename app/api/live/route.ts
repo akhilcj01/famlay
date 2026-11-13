@@ -1,4 +1,5 @@
 import { getCurrentUser } from "@/lib/auth";
+import { withSafeRoute } from "@/lib/api";
 import { prisma } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -41,7 +42,7 @@ async function version(topic: string, userId: string | null): Promise<string | n
   return null;
 }
 
-export async function GET(req: Request) {
+export const GET = withSafeRoute("GET /api/live", async function get(req: Request) {
   const topic = new URL(req.url).searchParams.get("topic") ?? "";
   if (!/^(bet:[a-z0-9]{3,16}|group:[a-zA-Z0-9_-]{1,40}|feed)$/.test(topic)) return new Response("bad topic", { status: 400 });
   const user = await getCurrentUser();
@@ -93,4 +94,4 @@ export async function GET(req: Request) {
       "x-accel-buffering": "no",
     },
   });
-}
+});

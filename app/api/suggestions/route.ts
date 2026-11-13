@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { withSafeRoute } from "@/lib/api";
 import { phraseSuggestions } from "@/lib/ai/phrase";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -9,7 +10,7 @@ import { RateLimitError, enforce } from "@/lib/ratelimit";
 export const runtime = "nodejs";
 
 /** GET -> { suggestions } phrased by the cheap model (cached per user per day) when AI is on. */
-export async function GET() {
+export const GET = withSafeRoute("GET /api/suggestions", async function get() {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in first" }, { status: 401 });
   try {
@@ -21,4 +22,4 @@ export async function GET() {
   const { suggestions } = await loadSuggestions(prisma, user);
   const phrased = aiEnabled() ? await phraseSuggestions(suggestions, user.id) : suggestions;
   return NextResponse.json({ suggestions: phrased }, { headers: { "cache-control": "private, max-age=300" } });
-}
+});

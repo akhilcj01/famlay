@@ -1,4 +1,5 @@
 import { ImageResponse } from "next/og";
+import { withSafeRoute } from "@/lib/api";
 import { APP } from "@/lib/config";
 import { prisma } from "@/lib/db";
 import { formatAmerican } from "@/lib/odds/american";
@@ -18,7 +19,7 @@ const C = { bg: "#07080a", panel: "#0e1014", line: "#1d2129", ink: "#f3f5f8", mu
 const tone = (i: number, n: number, key: string) => (key === "draw" ? C.draw : i === 0 ? C.yes : i === n - 1 ? C.no : C.draw);
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
-export async function GET(_req: Request, { params }: { params: Promise<{ slug: string }> }) {
+export const GET = withSafeRoute("GET /b/[slug]/og", async function get(_req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const bet = /^[a-zA-Z0-9_-]{1,40}$/.test(slug)
     ? await prisma.bet.findUnique({
@@ -88,4 +89,4 @@ export async function GET(_req: Request, { params }: { params: Promise<{ slug: s
       headers: { "Cache-Control": "public, max-age=60, s-maxage=60, stale-while-revalidate=300", "X-Robots-Tag": "noindex, nofollow" },
     },
   );
-}
+});

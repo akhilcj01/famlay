@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { burnPasswordCheck, createSession, destroySession, getCurrentUser, hashPassword, verifyPassword } from "@/lib/auth";
+import { safeActionError } from "@/lib/api";
 import { awardBadges } from "@/lib/badges";
 import {
   BetError,
@@ -48,13 +49,13 @@ import {
 } from "@/lib/validation";
 import type { BetInput, Market } from "@/lib/odds/types";
 
-export type ActionResult = { error?: string; ok?: boolean } | undefined;
+export type ActionResult = { error?: string; ok?: boolean; /** support ref for an unexpected error */ ref?: string } | undefined;
 
-function fail(e: unknown): { error: string } {
+/** Expected errors carry user-facing copy; anything else is logged server-side and answered generically (+ ref). */
+function fail(e: unknown, action = "unknown"): { error: string; ref?: string } {
   if (e instanceof BetError || e instanceof RateLimitError || e instanceof CsrfError) return { error: e.message };
   if (e instanceof z.ZodError) return { error: firstError(e) };
-  console.error(e);
-  return { error: "Something went wrong. Try again." };
+  return safeActionError(e, action);
 }
 
 async function requireUser() {
@@ -88,7 +89,7 @@ export async function signUpAction(_prev: ActionResult, fd: FormData): Promise<A
     await prisma.activity.create({ data: { type: "JOINED", text: "joined", userId: user.id } });
     await createSession(user.id);
   } catch (e) {
-    return fail(e);
+    return fail(e, "signUpAction");
   }
   redirect(next);
 }
@@ -105,7 +106,7 @@ export async function signInAction(_prev: ActionResult, fd: FormData): Promise<A
     if (!user || !ok) return { error: "Wrong email or password." };
     await createSession(user.id);
   } catch (e) {
-    return fail(e);
+    return fail(e, "signInAction");
   }
   redirect(next);
 }
@@ -148,7 +149,7 @@ export async function createBetAction(payload: CreateBetPayload): Promise<{ erro
     revalidatePath("/");
     return { slug: bet.slug };
   } catch (e) {
-    return fail(e);
+    return fail(e, "createBetAction");
   }
 }
 
@@ -160,7 +161,7 @@ export async function pickAction(payload: { outcomeId: string; localHour?: numbe
     await placePick(prisma, { userId: user.id, outcomeId: d.outcomeId, localHour: d.localHour });
     revalidatePath("/", "layout");
   } catch (e) {
-    return fail(e);
+    return fail(e, "pickAction");
   }
 }
 
@@ -173,7 +174,7 @@ export async function proposeLineAction(payload: z.input<typeof proposeLineSchem
     revalidatePath("/", "layout");
     return { ok: true, status: m.status };
   } catch (e) {
-    return fail(e);
+    return fail(e, "proposeLineAction");
   }
 }
 
@@ -184,7 +185,7 @@ export async function reviewLineAction(marketId: string, approve: boolean): Prom
     await reviewLine(prisma, { userId: user.id, marketId: zId.parse(marketId), approve: Boolean(approve) });
     revalidatePath("/", "layout");
   } catch (e) {
-    return fail(e);
+    return fail(e, "reviewLineAction");
   }
 }
 
@@ -196,7 +197,7 @@ export async function withdrawLineAction(marketId: string): Promise<ActionResult
     revalidatePath("/", "layout");
     return { ok: true };
   } catch (e) {
-    return fail(e);
+    return fail(e, "withdrawLineAction");
   }
 }
 
@@ -209,7 +210,7 @@ export async function counterLineAction(payload: z.input<typeof counterLineSchem
     revalidatePath("/", "layout");
     return { ok: true, status: m.status };
   } catch (e) {
-    return fail(e);
+    return fail(e, "counterLineAction");
   }
 }
 
@@ -221,7 +222,7 @@ export async function settleAction(betId: string, results: Record<string, string
     await settleBet(prisma, { userId: user.id, ...d });
     revalidatePath("/", "layout");
   } catch (e) {
-    return fail(e);
+    return fail(e, "settleAction");
   }
 }
 
@@ -234,7 +235,7 @@ export async function proposeSettlementAction(betId: string, results: Record<str
     revalidatePath("/", "layout");
     return { ok: true, status };
   } catch (e) {
-    return fail(e);
+    return fail(e, "proposeSettlementAction");
   }
 }
 
@@ -247,7 +248,7 @@ export async function voteAction(payload: z.input<typeof voteSchema>): Promise<A
     revalidatePath("/", "layout");
     return { ok: true, status };
   } catch (e) {
-    return fail(e);
+    return fail(e, "voteAction");
   }
 }
 
@@ -259,7 +260,7 @@ export async function disputeAction(payload: z.input<typeof disputeSchema>): Pro
     await flagDispute(prisma, { userId: user.id, ...d });
     revalidatePath("/", "layout");
   } catch (e) {
-    return fail(e);
+    return fail(e, "disputeAction");
   }
 }
 
@@ -269,7 +270,7 @@ export async function clearDisputeAction(betId: string): Promise<ActionResult> {
     await clearDispute(prisma, { userId: user.id, betId: zId.parse(betId) });
     revalidatePath("/", "layout");
   } catch (e) {
-    return fail(e);
+    return fail(e, "clearDisputeAction");
   }
 }
 
@@ -280,7 +281,7 @@ export async function reopenAction(betId: string): Promise<ActionResult> {
     await reopenBet(prisma, { userId: user.id, betId: zId.parse(betId) });
     revalidatePath("/", "layout");
   } catch (e) {
-    return fail(e);
+    return fail(e, "reopenAction");
   }
 }
 
@@ -290,7 +291,7 @@ export async function voidAction(betId: string): Promise<ActionResult> {
     await voidBet(prisma, { userId: user.id, betId: zId.parse(betId) });
     revalidatePath("/", "layout");
   } catch (e) {
-    return fail(e);
+    return fail(e, "voidAction");
   }
 }
 
@@ -303,7 +304,7 @@ export async function markPaidAction(transferIds: string[]): Promise<ActionResul
     revalidatePath("/", "layout");
     return { ok: true, count };
   } catch (e) {
-    return fail(e);
+    return fail(e, "markPaidAction");
   }
 }
 
@@ -316,7 +317,7 @@ export async function unmarkPaidAction(transferIds: string[]): Promise<ActionRes
     revalidatePath("/", "layout");
     return { ok: true, count };
   } catch (e) {
-    return fail(e);
+    return fail(e, "unmarkPaidAction");
   }
 }
 
