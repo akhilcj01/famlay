@@ -7,6 +7,7 @@
     "build": "node scripts/db.mjs generate && next build",
     "start": "next start",
     "test": "vitest run",
+    "eval": "tsx --conditions=react-server scripts/eval.ts",
     "lint": "tsc --noEmit",
     "seed": "tsx prisma/seed.ts",
     "db:push": "node scripts/db.mjs db push",

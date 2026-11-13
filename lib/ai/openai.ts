@@ -35,7 +35,23 @@ export function cacheKey(parts: (string | undefined | null | boolean)[]): string
 
 export type Source = { title: string; url: string };
 
-export type AiCall<T> = {
+/** Token usage of one OpenAI response (reasoning tokens are included in outputTokens). */
+export type AiUsage = { inputTokens: number; outputTokens: number; webSearch: boolean };
+
+/**
+ * Per-call knobs for offline tooling (scripts/eval.ts). Production callers leave these unset,
+ * which keeps the default behavior: DB cache on, per-user daily cap on.
+ */
+export type AiOptions = {
+  /** Skip the DB response cache (no read, no write). */
+  noCache?: boolean;
+  /** Skip the per-user daily cap. */
+  noDailyCap?: boolean;
+  /** Called once per OpenAI response with its token usage. */
+  onUsage?: (u: AiUsage) => void;
+};
+
+export type AiCall<T> = AiOptions & {
   kind: string;
   instructions: string;
   input: string;
@@ -60,18 +76,20 @@ export async function aiJson<T>(c: AiCall<T>): Promise<AiResult<T> | null> {
   // Instructions + schema are part of the key so prompt changes never serve stale answers.
   const key = cacheKey([c.kind, model, c.webSearch, c.schemaName, cacheKey([c.instructions, JSON.stringify(c.schema)]), normalizePrompt(c.input), c.cacheExtra]);
 
-  try {
-    const hit = await prisma.aiCache.findUnique({ where: { key } });
-    if (hit && hit.expiresAt > new Date()) {
-      const data = JSON.parse(hit.value) as Cached<unknown>;
-      const value = c.parse(data.value);
-      if (value) return { value, cached: true, webSearch: data.webSearch, sources: data.sources ?? [] };
+  if (!c.noCache) {
+    try {
+      const hit = await prisma.aiCache.findUnique({ where: { key } });
+      if (hit && hit.expiresAt > new Date()) {
+        const data = JSON.parse(hit.value) as Cached<unknown>;
+        const value = c.parse(data.value);
+        if (value) return { value, cached: true, webSearch: data.webSearch, sources: data.sources ?? [] };
+      }
+    } catch (e) {
+      console.warn("[ai] cache read failed:", e instanceof Error ? e.message : e);
     }
-  } catch (e) {
-    console.warn("[ai] cache read failed:", e instanceof Error ? e.message : e);
   }
 
-  if (c.userId) {
+  if (c.userId && !c.noDailyCap) {
     const rl = await rateLimit(`ai:${c.userId}`, env().AI_DAILY_LIMIT, DAY_MS);
     if (!rl.ok) {
       console.info(`[ai] daily limit reached for ${c.userId}; using math fallback`);
@@ -94,6 +112,7 @@ export async function aiJson<T>(c: AiCall<T>): Promise<AiResult<T> | null> {
       },
       { timeout: web ? 60_000 : 30_000 },
     );
+    if (c.onUsage && res.usage) c.onUsage({ inputTokens: res.usage.input_tokens ?? 0, outputTokens: res.usage.output_tokens ?? 0, webSearch: web });
     if (res.status === "incomplete") throw new Error(`incomplete: ${res.incomplete_details?.reason ?? "unknown"}`);
     const sources: Source[] = [];
     for (const item of res.output) {
@@ -128,6 +147,7 @@ export async function aiJson<T>(c: AiCall<T>): Promise<AiResult<T> | null> {
     }
     const sources = out.sources.slice(0, 4);
     const payload: Cached<unknown> = { value, webSearch: usedWeb, sources };
+    if (c.noCache) return { value, cached: false, webSearch: usedWeb, sources };
     await prisma.aiCache
       .upsert({
         where: { key },

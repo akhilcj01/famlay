@@ -5,7 +5,7 @@ import { needsWebSearch, parseBetText, type ParseCtx } from "../nl/parse";
 import { buildMarket } from "../odds/models";
 import { videoGameOdds } from "../odds/models";
 import type { Market, ParsedBet } from "../odds/types";
-import { aiJson } from "./openai";
+import { aiJson, type AiOptions } from "./openai";
 import { research } from "./research";
 
 /**
@@ -117,13 +117,13 @@ export function marketsFromAi(ai: AiParsed, vig: number): Market[] {
   });
 }
 
-export async function parseBet(text: string, ctx: ParseCtx & { userId: string | null; useAi: boolean }): Promise<ParsedBet> {
+export async function parseBet(text: string, ctx: ParseCtx & { userId: string | null; useAi: boolean; ai?: AiOptions }): Promise<ParsedBet> {
   const fallback = parseBetText(text, ctx);
   const vig = ctx.vig ?? 0;
   if (!ctx.useAi) return fallback;
 
   if (fallback.input.template === "VIDEO_GAME") {
-    const r = await research(fallback.input, ctx.userId);
+    const r = await research(fallback.input, ctx.userId, ctx.ai);
     if (!r) return fallback;
     const priced = videoGameOdds(fallback.input, vig, r);
     // keep any user-stated line the rules parser inserted
@@ -147,6 +147,7 @@ export async function parseBet(text: string, ctx: ParseCtx & { userId: string | 
     userId: ctx.userId,
     cacheExtra: `${ctx.me}|${(ctx.friends ?? []).slice(0, 12).join(",")}`,
     maxOutputTokens: web ? 3500 : 2000,
+    ...ctx.ai,
   });
   if (!r) return fallback;
 

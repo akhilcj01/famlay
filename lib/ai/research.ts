@@ -3,7 +3,7 @@ import { z } from "zod";
 import { needsWebSearch } from "../nl/parse";
 import { findTeam } from "../odds/teams";
 import type { BetInput, Research } from "../odds/types";
-import { aiJson } from "./openai";
+import { aiJson, type AiOptions } from "./openai";
 
 /**
  * Template research step (FC ratings, shooting base rates, custom-question probability).
@@ -79,7 +79,7 @@ function plan(input: BetInput): Plan | null {
   }
 }
 
-export async function research(input: BetInput, userId: string | null): Promise<Research | null> {
+export async function research(input: BetInput, userId: string | null, opts: AiOptions = {}): Promise<Research | null> {
   const p = plan(input);
   if (!p) return null;
   const r = await aiJson({
@@ -92,6 +92,7 @@ export async function research(input: BetInput, userId: string | null): Promise<
     parse: p.parse,
     webSearch: p.web,
     userId,
+    ...opts,
   });
   if (!r) return null;
   const sources = [...r.sources, ...r.value.sources].filter((s, i, xs) => xs.findIndex((x) => x.url === s.url) === i).slice(0, 4);
