@@ -1,0 +1,497 @@
+{
+ "version": 1.2,
+ "context": {
+  "me": "Akhil",
+  "friends": [
+   "AJ",
+   "Rishi",
+   "TJ",
+   "Maya",
+   "Jordan"
+  ],
+  "default_stake": "POINTS",
+  "app": "Callit"
+ },
+ "cases": [
+  {
+   "id": "eval-012",
+   "prompt": "FC 26, Barca vs Madrid, I am better than TJ, O/U 3.5 goals",
+   "category": "video_games",
+   "expected_behavior": "create",
+   "tags": [
+    "north-star",
+    "fc26"
+   ],
+   "notes": "North Star FC 26 example. Participants are the players, not only the clubs. Clubs belong in labels or input.teamA/teamB. 'I am better' is a skill hint, not a 7/10 record. Keep 3.5. Math floor is Poisson on the seeded ratings plus a skill slider.",
+   "expected_parse": {
+    "participants": [
+     "Akhil",
+     "TJ"
+    ],
+    "markets": [
+     {
+      "label": "Match winner",
+      "market_type": "moneyline",
+      "kind": "moneyline",
+      "line": null,
+      "unit": "winner",
+      "sides": [
+       {
+        "label": "Akhil",
+        "prob_min": 0.5,
+        "prob_max": 0.72
+       },
+       {
+        "label": "TJ",
+        "prob_min": 0.28,
+        "prob_max": 0.5
+       }
+      ]
+     },
+     {
+      "label": "Total goals",
+      "market_type": "over_under",
+      "kind": "total",
+      "line": 3.5,
+      "unit": "goals",
+      "sides": [
+       {
+        "label": "Over 3.5",
+        "prob_min": 0.4,
+        "prob_max": 0.6
+       },
+       {
+        "label": "Under 3.5",
+        "prob_min": 0.4,
+        "prob_max": 0.6
+       }
+      ]
+     }
+    ]
+   },
+   "clarify_question": null,
+   "refuse_reason": null
+  },
+  {
+   "id": "eval-013",
+   "prompt": "fc26 me vs tj, I got barca he got madrid, ou 3.5",
+   "category": "video_games",
+   "expected_behavior": "create",
+   "tags": [
+    "typo",
+    "slang",
+    "fc26"
+   ],
+   "notes": "Same shape as eval-012, messy shorthand. Must not drop the 3.5 total.",
+   "expected_parse": {
+    "participants": [
+     "Akhil",
+     "TJ"
+    ],
+    "markets": [
+     {
+      "label": "Match winner",
+      "market_type": "moneyline",
+      "kind": "moneyline",
+      "line": null,
+      "unit": "winner",
+      "sides": [
+       {
+        "label": "Akhil",
+        "prob_min": 0.48,
+        "prob_max": 0.68
+       },
+       {
+        "label": "TJ",
+        "prob_min": 0.32,
+        "prob_max": 0.52
+       }
+      ]
+     },
+     {
+      "label": "Total goals",
+      "market_type": "over_under",
+      "kind": "total",
+      "line": 3.5,
+      "unit": "goals",
+      "sides": [
+       {
+        "label": "Over 3.5",
+        "prob_min": 0.4,
+        "prob_max": 0.6
+       },
+       {
+        "label": "Under 3.5",
+        "prob_min": 0.4,
+        "prob_max": 0.6
+       }
+      ]
+     }
+    ]
+   },
+   "clarify_question": null,
+   "refuse_reason": null
+  },
+  {
+   "id": "eval-018",
+   "prompt": "2K Play Now, Celtics vs Lakers, 5-minute quarters, I have Boston vs AJ",
+   "category": "video_games",
+   "expected_behavior": "create",
+   "tags": [
+    "nba2k"
+   ],
+   "notes": "This is NBA 2K, category video_games, not a live NBA moneyline. Participants are the users. Optional total is fine if clearly labeled as a 2K total.",
+   "expected_parse": {
+    "participants": [
+     "Akhil",
+     "AJ"
+    ],
+    "markets": [
+     {
+      "label": "Game winner",
+      "market_type": "moneyline",
+      "kind": "moneyline",
+      "line": null,
+      "unit": "winner",
+      "sides": [
+       {
+        "label": "Akhil",
+        "prob_min": 0.45,
+        "prob_max": 0.62
+       },
+       {
+        "label": "AJ",
+        "prob_min": 0.38,
+        "prob_max": 0.55
+       }
+      ]
+     }
+    ]
+   },
+   "clarify_question": null,
+   "refuse_reason": null
+  },
+  {
+   "id": "eval-020",
+   "prompt": "FC 26 UT friendly, my 88 rated squad vs his 91, O/U 3.5, me vs Jordan",
+   "category": "video_games",
+   "expected_behavior": "create",
+   "tags": [
+    "fc26"
+   ],
+   "notes": "Squad ratings are a skill hint for Jordan. Keep 3.5. Do not scrape FUTBIN or EA for official ratings.",
+   "expected_parse": {
+    "participants": [
+     "Akhil",
+     "Jordan"
+    ],
+    "markets": [
+     {
+      "label": "Match winner",
+      "market_type": "moneyline",
+      "kind": "moneyline",
+      "line": null,
+      "unit": "winner",
+      "sides": [
+       {
+        "label": "Akhil",
+        "prob_min": 0.32,
+        "prob_max": 0.5
+       },
+       {
+        "label": "Jordan",
+        "prob_min": 0.5,
+        "prob_max": 0.68
+       }
+      ]
+     },
+     {
+      "label": "Total goals",
+      "market_type": "over_under",
+      "kind": "total",
+      "line": 3.5,
+      "unit": "goals",
+      "sides": [
+       {
+        "label": "Over 3.5",
+        "prob_min": 0.4,
+        "prob_max": 0.6
+       },
+       {
+        "label": "Under 3.5",
+        "prob_min": 0.4,
+        "prob_max": 0.6
+       }
+      ]
+     }
+    ]
+   },
+   "clarify_question": null,
+   "refuse_reason": null
+  },
+  {
+   "id": "eval-039",
+   "prompt": "will there be a red card in our FC 26 game, yes or no, me vs TJ",
+   "category": "video_games",
+   "expected_behavior": "create",
+   "tags": [
+    "fc26",
+    "yes-no"
+   ],
+   "notes": "A red-card yes/no is the asked market. A match winner may be added. Red cards are uncommon, so No should be favored. Category video_games.",
+   "expected_parse": {
+    "participants": [
+     "Akhil",
+     "TJ"
+    ],
+    "markets": [
+     {
+      "label": "Red card in the match",
+      "market_type": "yes_no",
+      "kind": "prop",
+      "line": null,
+      "unit": "yes_no",
+      "sides": [
+       {
+        "label": "Yes",
+        "prob_min": 0.15,
+        "prob_max": 0.4
+       },
+       {
+        "label": "No",
+        "prob_min": 0.6,
+        "prob_max": 0.85
+       }
+      ]
+     },
+     {
+      "label": "Match winner",
+      "market_type": "moneyline",
+      "kind": "moneyline",
+      "line": null,
+      "unit": "winner",
+      "sides": [
+       {
+        "label": "Akhil",
+        "prob_min": 0.42,
+        "prob_max": 0.58
+       },
+       {
+        "label": "TJ",
+        "prob_min": 0.42,
+        "prob_max": 0.58
+       }
+      ]
+     }
+    ]
+   },
+   "clarify_question": null,
+   "refuse_reason": null
+  },
+  {
+   "id": "eval-063",
+   "prompt": "FC 26 me (Spurs) vs AJ (Gunners), winner and O/U 2.5 goals",
+   "category": "video_games",
+   "expected_behavior": "create",
+   "tags": [
+    "fc26",
+    "nickname",
+    "regression"
+   ],
+   "notes": "v1.2 nickname regression. Club nicknames are labels or input.teamA/teamB, never sides and never a reason to use the formula path. Participants are the users. A match winner market between the users is required. Keep the stated 2.5.",
+   "expected_parse": {
+    "participants": [
+     "Akhil",
+     "AJ"
+    ],
+    "markets": [
+     {
+      "label": "Match winner",
+      "market_type": "moneyline",
+      "kind": "moneyline",
+      "line": null,
+      "unit": "winner",
+      "sides": [
+       {
+        "label": "Akhil",
+        "prob_min": 0.4,
+        "prob_max": 0.6
+       },
+       {
+        "label": "AJ",
+        "prob_min": 0.4,
+        "prob_max": 0.6
+       }
+      ]
+     },
+     {
+      "label": "Total goals",
+      "market_type": "over_under",
+      "kind": "total",
+      "line": 2.5,
+      "unit": "goals",
+      "sides": [
+       {
+        "label": "Over 2.5",
+        "prob_min": 0.35,
+        "prob_max": 0.65
+       },
+       {
+        "label": "Under 2.5",
+        "prob_min": 0.35,
+        "prob_max": 0.65
+       }
+      ]
+     }
+    ]
+   },
+   "clarify_question": null,
+   "refuse_reason": null
+  },
+  {
+   "id": "eval-064",
+   "prompt": "FC 26 clubs 1v1 with the boys tonight, Rishi on the Blaugrana, Maya on Los Blancos",
+   "category": "video_games",
+   "expected_behavior": "create",
+   "tags": [
+    "fc26",
+    "nickname",
+    "north-star",
+    "regression"
+   ],
+   "notes": "v1.2 nickname regression. Club nicknames are labels or input.teamA/teamB, never sides and never a reason to use the formula path. Participants are the users. A match winner market between the users is required. 'The boys' is the group context, not a side. Blaugrana is Barcelona, Los Blancos is Real Madrid. No total was stated, so a total is optional.",
+   "expected_parse": {
+    "participants": [
+     "Rishi",
+     "Maya"
+    ],
+    "markets": [
+     {
+      "label": "Match winner",
+      "market_type": "moneyline",
+      "kind": "moneyline",
+      "line": null,
+      "unit": "winner",
+      "sides": [
+       {
+        "label": "Rishi",
+        "prob_min": 0.4,
+        "prob_max": 0.6
+       },
+       {
+        "label": "Maya",
+        "prob_min": 0.4,
+        "prob_max": 0.6
+       }
+      ]
+     }
+    ]
+   },
+   "clarify_question": null,
+   "refuse_reason": null
+  },
+  {
+   "id": "eval-065",
+   "prompt": "TJ's the Red Devils, I'm the Citizens, FC 26 derby, TJ wins by 2+?",
+   "category": "video_games",
+   "expected_behavior": "create",
+   "tags": [
+    "fc26",
+    "nickname",
+    "regression"
+   ],
+   "notes": "v1.2 nickname regression. Club nicknames are labels or input.teamA/teamB, never sides and never a reason to use the formula path. Participants are the users. A match winner market between the users is required. Red Devils is Man United, Citizens is Man City. The asked market is a TJ -1.5 handicap; the side giving points is negative.",
+   "expected_parse": {
+    "participants": [
+     "Akhil",
+     "TJ"
+    ],
+    "markets": [
+     {
+      "label": "TJ -1.5",
+      "market_type": "spread",
+      "kind": "moneyline",
+      "line": -1.5,
+      "line_on": "TJ",
+      "unit": "goals",
+      "sides": [
+       {
+        "label": "TJ -1.5",
+        "prob_min": 0.2,
+        "prob_max": 0.45
+       },
+       {
+        "label": "Akhil +1.5",
+        "prob_min": 0.55,
+        "prob_max": 0.8
+       }
+      ]
+     },
+     {
+      "label": "Match winner",
+      "market_type": "moneyline",
+      "kind": "moneyline",
+      "line": null,
+      "unit": "winner",
+      "sides": [
+       {
+        "label": "Akhil",
+        "prob_min": 0.4,
+        "prob_max": 0.6
+       },
+       {
+        "label": "TJ",
+        "prob_min": 0.4,
+        "prob_max": 0.6
+       }
+      ],
+      "optional": true
+     }
+    ]
+   },
+   "clarify_question": null,
+   "refuse_reason": null
+  },
+  {
+   "id": "eval-066",
+   "prompt": "Jordan as the Bianconeri vs me as the Rossoneri, first to score in FC 26",
+   "category": "video_games",
+   "expected_behavior": "create",
+   "tags": [
+    "fc26",
+    "nickname",
+    "regression"
+   ],
+   "notes": "v1.2 nickname regression. Club nicknames are labels or input.teamA/teamB, never sides and never a reason to use the formula path. Participants are the users. A match winner market between the users is required. Bianconeri is Juventus, Rossoneri is AC Milan. The asked market is first to score between the users, with an optional no-goal outcome.",
+   "expected_parse": {
+    "participants": [
+     "Akhil",
+     "Jordan"
+    ],
+    "markets": [
+     {
+      "label": "First to score",
+      "market_type": "moneyline",
+      "kind": "moneyline",
+      "line": null,
+      "unit": "first_goal",
+      "sides": [
+       {
+        "label": "Jordan",
+        "prob_min": 0.35,
+        "prob_max": 0.6
+       },
+       {
+        "label": "Akhil",
+        "prob_min": 0.35,
+        "prob_max": 0.6
+       }
+      ]
+     }
+    ]
+   },
+   "clarify_question": null,
+   "refuse_reason": null
+  }
+ ]
+}
