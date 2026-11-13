@@ -1,8 +1,7 @@
-import type { Prisma } from "@prisma/client";
 import { getCurrentUser } from "@/lib/auth";
 import { withSafeRoute } from "@/lib/api";
 import { prisma } from "@/lib/db";
-import { feedScope } from "@/lib/feed";
+import { getFeedForViewer, type Known } from "@/lib/feed";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,7 +17,7 @@ export const maxDuration = 60;
 const TICK_MS = 2500;
 const LIFETIME_MS = 55_000;
 
-async function version(topic: string, userId: string | null, cache: { feed?: Prisma.ActivityWhereInput } = {}): Promise<string | null> {
+async function version(topic: string, userId: string | null, cache: { known?: Known } = {}): Promise<string | null> {
   if (topic.startsWith("bet:")) {
     const b = await prisma.bet.findUnique({ where: { slug: topic.slice(4) }, select: { updatedAt: true, status: true } });
     return b ? `${b.status}:${b.updatedAt.getTime()}` : null;
@@ -33,13 +32,9 @@ async function version(topic: string, userId: string | null, cache: { feed?: Pri
   }
   if (topic === "feed") {
     if (!userId) return null;
-    // Same scope as the /feed page, so a stranger's activity never pings the viewer.
-    const a = await prisma.activity.findFirst({
-      // Scope computed once per stream (~55s), not on every tick.
-      where: (cache.feed ??= await feedScope(prisma, userId)),
-      orderBy: { createdAt: "desc" },
-      select: { id: true },
-    });
+    // The /feed page's own loader, so only in-scope rows ever ping the viewer. The people the viewer
+    // knows are looked up once per stream (~55s), not on every tick.
+    const [a] = await getFeedForViewer(userId, { take: 1, db: prisma, scope: cache });
     return a?.id ?? "0";
   }
   return null;
@@ -49,7 +44,7 @@ export const GET = withSafeRoute("GET /api/live", async function get(req: Reques
   const topic = new URL(req.url).searchParams.get("topic") ?? "";
   if (!/^(bet:[a-z0-9]{3,16}|group:[a-zA-Z0-9_-]{1,40}|feed)$/.test(topic)) return new Response("bad topic", { status: 400 });
   const user = await getCurrentUser();
-  const cache = {};
+  const cache: { known?: Known } = {};
   const first = await version(topic, user?.id ?? null, cache);
   if (first == null) return new Response("not found", { status: 404 });
 

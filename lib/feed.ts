@@ -1,4 +1,4 @@
-import type { Prisma, PrismaClient } from "@prisma/client";
+import type { PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { hideAmounts } from "@/lib/ledger-view";
 import { canSeeAmounts } from "@/lib/market-view";
@@ -17,7 +17,7 @@ export const activityInclude = {
  *
  * Three indexed reads (GroupMember.groupId, Pick.userId / Pick.betId, Bet.creatorId), no N+1.
  */
-export async function knownPeople(db: PrismaClient, viewerId: string): Promise<{ groupIds: string[]; userIds: string[] }> {
+export async function knownPeople(db: PrismaClient, viewerId: string): Promise<Known> {
   const myGroups = await db.groupMember.findMany({ where: { userId: viewerId }, select: { groupId: true } });
   const groupIds = myGroups.map((g) => g.groupId);
   const [mates, coPickers, creators] = await Promise.all([
@@ -36,25 +36,6 @@ export async function knownPeople(db: PrismaClient, viewerId: string): Promise<{
   for (const p of coPickers) userIds.add(p.userId);
   for (const b of creators) userIds.add(b.creatorId);
   return { groupIds, userIds: [...userIds] };
-}
-
-/**
- * Feed scope, applied in the query: everything in the viewer's groups (group members only), plus
- * non-group events by the viewer or people they know. Strangers' events, including their
- * "joined Callit" rows, never match; group-scoped events from groups the viewer isn't in never
- * match either, even when a friend made them.
- */
-export function feedWhere(viewerId: string, known: { groupIds: string[]; userIds: string[] }): Prisma.ActivityWhereInput {
-  return {
-    OR: [
-      ...(known.groupIds.length ? [{ groupId: { in: known.groupIds } }] : []),
-      { groupId: null, userId: { in: [viewerId, ...known.userIds] } },
-    ],
-  };
-}
-
-export async function feedScope(db: PrismaClient, viewerId: string): Promise<Prisma.ActivityWhereInput> {
-  return feedWhere(viewerId, await knownPeople(db, viewerId));
 }
 
 type BetRef = { slug: string; creatorId: string };
@@ -84,18 +65,30 @@ export async function redactActivity<T extends { text: string; bet?: BetRef | nu
   return items.map((a) => (a.bet && !ok.has(a.bet.slug) ? { ...a, text: hideAmounts(a.text) } : a));
 }
 
+export type Known = { groupIds: string[]; userIds: string[] };
+
 /**
- * The viewer's activity feed: rows matching feedScope, newest first, with the activityInclude
- * shape, amounts redacted on bets the viewer isn't in. `cursor` is the id of the last row already
- * shown (keyset-style "load more").
+ * The viewer's activity feed, the ONE scoping path (the /feed page, home's live activity and the
+ * /api/live `feed` topic all call this): everything in the viewer's groups, plus non-group events by
+ * the viewer or people they know (knownPeople). Strangers' events, including their "joined Callit"
+ * rows, never match; group-scoped events from groups the viewer isn't in never match either, even
+ * when a friend made them. Newest first, activityInclude shape, amounts redacted on bets the viewer
+ * isn't in. `cursor` is the id of the last row already shown (keyset-style "load more"). `scope`
+ * lets a long-lived caller (an SSE stream) keep the knownPeople result between calls.
  */
 export async function getFeedForViewer(
   viewerId: string,
-  opts: { take?: number; cursor?: string; db?: PrismaClient } = {},
+  opts: { take?: number; cursor?: string; db?: PrismaClient; scope?: { known?: Known } } = {},
 ) {
   const db = opts.db ?? prisma;
+  const known = opts.scope ? (opts.scope.known ??= await knownPeople(db, viewerId)) : await knownPeople(db, viewerId);
   const rows = await db.activity.findMany({
-    where: await feedScope(db, viewerId),
+    where: {
+      OR: [
+        ...(known.groupIds.length ? [{ groupId: { in: known.groupIds } }] : []),
+        { groupId: null, userId: { in: [viewerId, ...known.userIds] } },
+      ],
+    },
     include: activityInclude,
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: opts.take ?? 60,

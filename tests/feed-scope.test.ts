@@ -1,7 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createBet, placePick } from "@/lib/bets";
-import { feedScope, getFeedForViewer, knownPeople } from "@/lib/feed";
+import { getFeedForViewer, knownPeople, redactActivity } from "@/lib/feed";
 import { buildMarket } from "@/lib/odds/models";
 import type { AnyInput } from "@/lib/odds/types";
 
@@ -27,8 +27,8 @@ const bet = (creatorId: string, groupId?: string) =>
     stakeAmount: 10,
     groupId,
   });
-const feed = async (viewer: string) =>
-  db.activity.findMany({ where: await feedScope(db, viewer), select: { userId: true, type: true, groupId: true, text: true } });
+/** The one scoping path (lib/feed.ts getFeedForViewer), all rows. */
+const feed = (viewer: string) => getFeedForViewer(viewer, { db, take: 500 });
 
 let me: string, groupMate: string, coBettor: string, betCreator: string, stranger: string, outsiderFriend: string;
 let myGroup: string, otherGroup: string;
@@ -120,5 +120,19 @@ describe("getFeedForViewer (home + /feed)", () => {
     expect(first.map((a) => a.id)).toEqual(all.slice(0, 2).map((a) => a.id));
     const next = await getFeedForViewer(me, { db, take: 2, cursor: first[1].id });
     expect(next.map((a) => a.id)).toEqual(all.slice(2, 4).map((a) => a.id));
+  });
+});
+
+describe("amount redaction (§4.6: only people in the bet)", () => {
+  it("strips stored amounts from rows about bets the viewer isn't in, keeps them for the people in it", async () => {
+    const b = await bet(groupMate, myGroup);
+    const row = { text: `settled “A vs B” · $12.50 changed hands`, bet: { slug: b.slug, creatorId: groupMate } };
+    // me: same group, not on the bet -> no amount. groupMate: created it -> amount stays.
+    expect((await redactActivity(db, me, [row]))[0].text).toBe("settled “A vs B”");
+    expect((await redactActivity(db, groupMate, [row]))[0].text).toContain("$12.50");
+    expect((await redactActivity(db, null, [row]))[0].text).not.toContain("$");
+    // Picking on it puts me in the bet.
+    await placePick(db, { userId: me, outcomeId: b.markets[0].outcomes[0].id });
+    expect((await redactActivity(db, me, [row]))[0].text).toContain("$12.50");
   });
 });
