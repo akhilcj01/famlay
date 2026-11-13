@@ -234,3 +234,30 @@ export async function aiJsonOutcome<T>(call0: AiCall<T>): Promise<AiOutcome<T>> 
     return { ok: false, reason: e instanceof SyntaxError ? "invalid" : "error" };
   }
 }
+
+/** Speech-to-text model for the voice-to-bet upload fallback (browsers without SpeechRecognition). */
+export const TRANSCRIBE_MODEL = "gpt-4o-mini-transcribe";
+
+export type TranscribeOutcome = { ok: true; text: string } | { ok: false; reason: "disabled" | "rate_limited" | "error" };
+
+/**
+ * Transcribe one short clip (the /api/transcribe route caps it at ~60s / 5MB). Counts against the
+ * same per-user daily AI cap as aiJsonOutcome. Never throws; never logs the audio or the key.
+ */
+export async function transcribeAudio(file: File, opts: { userId?: string | null; timeoutMs?: number } = {}): Promise<TranscribeOutcome> {
+  if (!aiEnabled()) return { ok: false, reason: "disabled" };
+  if (opts.userId) {
+    const rl = await rateLimit(`ai:${opts.userId}`, env().AI_DAILY_LIMIT, DAY_MS);
+    if (!rl.ok) return { ok: false, reason: "rate_limited" };
+  }
+  try {
+    const res = await openai().audio.transcriptions.create(
+      { file, model: TRANSCRIBE_MODEL, response_format: "json", language: "en" },
+      { timeout: opts.timeoutMs ?? 30_000, maxRetries: 0 },
+    );
+    return { ok: true, text: (res.text ?? "").trim() };
+  } catch (e) {
+    console.warn("[ai] transcribe failed:", e instanceof Error ? e.message : e);
+    return { ok: false, reason: "error" };
+  }
+}
