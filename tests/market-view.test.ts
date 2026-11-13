@@ -243,6 +243,6 @@ describe("amount visibility (§4.6, pick slip)", () => {
 
   it("labels stake types as text chips", async () => {
     const { stakeTypeLabel } = await import("@/lib/market-view");
-    expect(["POINTS", "MONEY", "MEALS", "CENTS", "???"].map(stakeTypeLabel)).toEqual(["Bragging", "IOU $", "Meals", "Cents", "Bragging"]);
+    expect(["POINTS", "MONEY", "MEALS", "CENTS", "???"].map(stakeTypeLabel)).toEqual(["Bragging", "IOU money", "Meals", "Cents", "Bragging"]);
   });
 });

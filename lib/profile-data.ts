@@ -20,6 +20,8 @@ export async function profileView(db: PrismaClient, username: string, viewerId: 
     db.bet.count({ where: { creatorId: u.id } }),
     db.bet.findMany({
       where: { OR: [{ creatorId: u.id }, { picks: { some: { userId: u.id } } }] },
+      // Cards show the stake type only; the amount column is never read for a profile.
+      omit: { stakeAmount: true },
       include: betCardInclude,
       orderBy: { createdAt: "desc" },
       take: 12,

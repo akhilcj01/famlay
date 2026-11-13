@@ -360,7 +360,7 @@ export function stakeSummary(stakeType: string, stakeAmount: number, showAmount 
 
 /** Stake type as a short text chip for list cards (§2.4): no amounts, no glyphs. */
 export function stakeTypeLabel(stakeType: string): string {
-  return { MONEY: "IOU $", MEALS: "Meals", CENTS: "Cents" }[stakeType] ?? "Bragging";
+  return { MONEY: "IOU money", MEALS: "Meals", CENTS: "Cents" }[stakeType] ?? "Bragging";
 }
 
 /**

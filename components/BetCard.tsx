@@ -10,8 +10,8 @@ export type BetCardData = {
   slug: string;
   title: string;
   status: string;
+  /** The type label only: cards never show the stake amount (they appear on public profiles). */
   stakeType: string;
-  stakeAmount: number;
   category: string;
   disputed?: boolean;
   createdAt: Date;
