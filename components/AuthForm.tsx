@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useActionState, useState } from "react";
 import { signInAction, signUpAction, type ActionResult } from "@/app/actions";
 
-const field = "mt-1.5 w-full rounded-xl border border-line bg-black/40 px-4 py-3 text-base font-semibold outline-none focus:border-yes";
-const lab = "text-[11px] font-semibold uppercase tracking-[0.18em] text-mute";
+const field = "mt-1.5 w-full rounded-xl border border-line bg-black/40 px-4 py-3 text-base font-medium outline-none focus:border-yes";
+const lab = "text-[11px] font-medium uppercase tracking-[0.18em] text-mute";
 
 export function AuthForm({ mode, next }: { mode: "signin" | "signup"; next: string }) {
   const [state, action, pending] = useActionState<ActionResult, FormData>(mode === "signup" ? signUpAction : signInAction, undefined);
@@ -15,9 +15,9 @@ export function AuthForm({ mode, next }: { mode: "signin" | "signup"; next: stri
   const [username, setUsername] = useState("");
   const q = next !== "/" ? `&next=${encodeURIComponent(next)}` : "";
   return (
-    <form action={action} className="space-y-4 rounded-2xl border border-line bg-panel p-4" noValidate={false}>
+    <form action={action} className="space-y-4 rounded-[14px] border border-line bg-panel p-4" noValidate={false}>
       <input type="hidden" name="next" value={next} />
-      <div className="flex gap-1 rounded-xl bg-black/40 p-1 text-sm font-bold">
+      <div className="flex gap-1 rounded-xl bg-black/40 p-1 text-sm font-medium">
         <Link href={`/welcome?mode=signup${q}`} className={`flex-1 rounded-lg py-2 text-center ${mode === "signup" ? "bg-ink text-black" : "text-mute"}`} replace>
           Create account
         </Link>
@@ -68,7 +68,7 @@ export function AuthForm({ mode, next }: { mode: "signin" | "signup"; next: stri
             placeholder={mode === "signup" ? "8+ characters" : ""}
             className={`${field} pr-16`}
           />
-          <button type="button" onClick={() => setShow((s) => !s)} className="absolute right-3 top-1/2 mt-0.5 -translate-y-1/2 text-xs font-semibold text-mute">
+          <button type="button" onClick={() => setShow((s) => !s)} className="absolute right-3 top-1/2 mt-0.5 -translate-y-1/2 text-xs font-medium text-mute">
             {show ? "Hide" : "Show"}
           </button>
         </span>
@@ -78,7 +78,7 @@ export function AuthForm({ mode, next }: { mode: "signin" | "signup"; next: stri
           {state.error}
         </p>
       )}
-      <button disabled={pending} className="w-full rounded-xl bg-yes py-3.5 text-sm font-black uppercase tracking-wider text-black disabled:opacity-60">
+      <button disabled={pending} className="w-full rounded-xl bg-yes py-3.5 text-sm font-medium uppercase tracking-wider text-black disabled:opacity-60">
         {pending ? "One sec…" : mode === "signup" ? "Create account" : "Sign in"}
       </button>
       {mode === "signup" && (

@@ -38,7 +38,7 @@ export default async function SharedGroupWrapped({ params, searchParams }: P) {
   if (!story) notFound();
   return (
     <div>
-      <h1 className="mb-3 flex min-w-0 items-center gap-3 text-2xl font-black tracking-tight">
+      <h1 className="mb-3 flex min-w-0 items-center gap-3 text-2xl font-medium tracking-tight">
         <GroupMark id={story.group.id} iconKey={story.group.iconKey} size={40} />
         <span className="truncate">{story.group.name}</span>
       </h1>

@@ -44,8 +44,8 @@ export function OutcomeRow({
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <span className="truncate text-body font-semibold">{fmtSideLabel(outcome.label)}</span>
-            {state === "won" && <span className="shrink-0 rounded-[4px] border border-yes/60 px-1 text-micro font-semibold text-yes">WON</span>}
+            <span className="truncate text-body font-medium">{fmtSideLabel(outcome.label)}</span>
+            {state === "won" && <span className="shrink-0 rounded-[4px] border border-yes/60 px-1 text-micro font-medium text-yes">WON</span>}
           </div>
           {note && <p className="mt-0.5 truncate text-label text-ink-2">{note}</p>}
           <div className="mt-1 flex h-5 items-center gap-2">

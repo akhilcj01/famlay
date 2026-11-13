@@ -125,7 +125,7 @@ function DebtRow({ t, meId }: { t: Debt; meId: string | null }) {
                     <button type="button" onClick={() => setArm(null)} className="h-11 px-2 text-label text-ink-2 hover:text-ink">
                       Keep it
                     </button>
-                    <button type="button" disabled={busy} onClick={unpay} className="press h-9 rounded-[6px] border border-line-strong px-3 text-label font-semibold disabled:opacity-50">
+                    <button type="button" disabled={busy} onClick={unpay} className="press h-9 rounded-[6px] border border-line-strong px-3 text-label font-medium disabled:opacity-50">
                       {busy ? "Saving…" : "Mark unpaid"}
                     </button>
                   </span>
@@ -147,7 +147,7 @@ function DebtRow({ t, meId }: { t: Debt; meId: string | null }) {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className={cn("press h-11 rounded-[10px] px-4 text-label font-semibold", arm === "pay" ? "bg-ink text-bg" : "border border-line-strong hover:bg-surface-3")}
+              className={cn("press h-11 rounded-[10px] px-4 text-label font-medium", arm === "pay" ? "bg-ink text-bg" : "border border-line-strong hover:bg-surface-3")}
             >
               {busy ? "Saving…" : arm === "pay" ? "Confirm: mark paid" : "Mark paid"}
             </motion.button>
@@ -161,7 +161,7 @@ function DebtRow({ t, meId }: { t: Debt; meId: string | null }) {
         <p className={cn("mt-1 text-right text-label", msg.error ? "text-no" : "text-ink-2")} role={msg.error ? "alert" : "status"}>
           {msg.error ?? msg.info}
           {msg.error && (
-            <button type="button" onClick={pay} className="ml-2 font-semibold text-ink underline underline-offset-2">
+            <button type="button" onClick={pay} className="ml-2 font-medium text-ink underline underline-offset-2">
               Retry
             </button>
           )}
@@ -197,7 +197,7 @@ export function SettleUpAll({ ids, label }: { ids: string[]; label: string }) {
             else router.refresh();
           });
         }}
-        className="press flex h-[52px] w-full items-center justify-center gap-2 rounded-[10px] bg-ink text-body font-semibold text-bg disabled:opacity-50"
+        className="press flex h-[52px] w-full items-center justify-center gap-2 rounded-[10px] bg-ink text-body font-medium text-bg disabled:opacity-50"
       >
         {!busy && !arm && <CheckCircleIcon size={20} aria-hidden />}
         {busy ? "Saving…" : arm ? `Confirm: clear ${ids.length} IOU${ids.length === 1 ? "" : "s"}` : label}

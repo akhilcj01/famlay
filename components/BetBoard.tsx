@@ -197,7 +197,7 @@ export function BetBoard({
         </div>
         {open &&
           (loggedIn ? (
-            <button type="button" onClick={() => makeFrom()} className="press mt-3 flex h-11 w-full items-center justify-center gap-1.5 rounded-[10px] border border-dashed border-line-strong text-label font-semibold text-ink-2 hover:text-ink">
+            <button type="button" onClick={() => makeFrom()} className="press mt-3 flex h-11 w-full items-center justify-center gap-1.5 rounded-[10px] border border-dashed border-line-strong text-label font-medium text-ink-2 hover:text-ink">
               <PlusIcon size={16} weight="bold" aria-hidden />
               Add a line
             </button>
@@ -272,7 +272,7 @@ export function BetBoard({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
             transition={{ duration: DUR[2], ease: EASE_OUT }}
-            className="fixed inset-x-0 bottom-[84px] z-[80] mx-auto w-fit rounded-[10px] bg-ink px-4 py-2.5 text-label font-semibold text-bg"
+            className="fixed inset-x-0 bottom-[84px] z-[80] mx-auto w-fit rounded-[10px] bg-ink px-4 py-2.5 text-label font-medium text-bg"
           >
             {toast}
           </motion.p>
@@ -306,7 +306,7 @@ function Ticket({ text, onShare }: { text: string; onShare: () => void }) {
           You&apos;re in · <span className="num">{text}</span>
         </span>
       </p>
-      <button type="button" onClick={onShare} className="flex h-11 shrink-0 items-center gap-1.5 text-label font-semibold text-ink hover:text-ink-2">
+      <button type="button" onClick={onShare} className="flex h-11 shrink-0 items-center gap-1.5 text-label font-medium text-ink hover:text-ink-2">
         <ExportIcon size={16} aria-hidden />
         Share your pick
       </button>

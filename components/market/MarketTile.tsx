@@ -64,7 +64,7 @@ export function MarketTile({
           )}
         </div>
         {market.result === "PUSH" ? (
-          <span className="mt-1 shrink-0 rounded-[4px] border border-line-strong px-1.5 text-micro font-semibold text-flat">PUSH</span>
+          <span className="mt-1 shrink-0 rounded-[4px] border border-line-strong px-1.5 text-micro font-medium text-flat">PUSH</span>
         ) : everyone.length > 0 ? (
           <span className="mt-1 flex shrink-0 items-center gap-2 text-label text-ink-2">
             <span className="num">{everyone.length} in</span>
@@ -83,7 +83,7 @@ export function MarketTile({
               {" · "}
               {takers.length ? (
                 <span>
-                  <span className="font-semibold text-ink">{takers[0].username}</span>
+                  <span className="font-medium text-ink">{takers[0].username}</span>
                   {takers.length > 1 ? ` and ${takers.length - 1} more took` : " took"} the other side
                 </span>
               ) : (

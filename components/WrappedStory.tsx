@@ -93,7 +93,7 @@ export function WrappedStory({
             key={p.id}
             href={`${basePath}?period=${p.id}`}
             replace
-            className={cn("shrink-0 rounded-full border px-3 py-1.5 text-xs font-semibold", p.id === period ? "border-yes bg-yes-dim text-yes" : "border-line text-mute")}
+            className={cn("shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium", p.id === period ? "border-yes bg-yes-dim text-yes" : "border-line text-mute")}
           >
             {p.label}
           </Link>
@@ -101,7 +101,7 @@ export function WrappedStory({
       </div>
 
       <div
-        className={cn("relative aspect-[9/14] w-full select-none overflow-hidden rounded-3xl border border-line bg-panel", toneGlow[s.tone])}
+        className={cn("relative aspect-[9/14] w-full select-none overflow-hidden rounded-[14px] border border-line bg-panel", toneGlow[s.tone])}
         onPointerDown={() => {
           holdStart.current = Date.now();
           setPaused(true);
@@ -149,7 +149,7 @@ export function WrappedStory({
             transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
             className="absolute inset-0 flex flex-col justify-center px-7"
           >
-            <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-mute">{s.kicker}</p>
+            <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-mute">{s.kicker}</p>
             {s.badges && s.badges.length > 0 && (
               <motion.div initial={hydrated ? { opacity: 0, y: 8 } : false} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, delay: 0.1 }} className="mt-4 flex gap-2">
                 {s.badges.map((b, k) => (
@@ -162,14 +162,14 @@ export function WrappedStory({
               animate={{ scale: 1, opacity: 1 }}
               transition={{ type: "spring", stiffness: 260, damping: 18, delay: 0.15 }}
               className={cn(
-                "num mt-3 break-words font-black leading-[0.95] tracking-tight",
+                "num mt-3 break-words font-medium leading-[0.95] tracking-tight",
                 s.big.length > 12 ? "text-[clamp(36px,11vw,56px)]" : "text-[clamp(44px,15vw,80px)]",
                 toneText[s.tone],
               )}
             >
               {s.big}
             </motion.p>
-            <motion.p initial={hydrated ? { opacity: 0, y: 8 } : false} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="mt-3 text-2xl font-black leading-tight">
+            <motion.p initial={hydrated ? { opacity: 0, y: 8 } : false} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="mt-3 text-2xl font-medium leading-tight">
               {s.headline}
             </motion.p>
             <motion.p initial={hydrated ? { opacity: 0 } : false} animate={{ opacity: 1 }} transition={{ delay: 0.45 }} className="mt-2 text-sm text-ink/70">
@@ -178,7 +178,7 @@ export function WrappedStory({
           </motion.div>
         </AnimatePresence>
 
-        <div className="absolute inset-x-0 bottom-0 flex items-center justify-between px-5 pb-4 text-[11px] font-bold uppercase tracking-[0.2em] text-mute">
+        <div className="absolute inset-x-0 bottom-0 flex items-center justify-between px-5 pb-4 text-[11px] font-medium uppercase tracking-[0.2em] text-mute">
           <span>Callit</span>
           <span className="num">
             {i + 1}/{slides.length}
@@ -187,14 +187,14 @@ export function WrappedStory({
       </div>
 
       <div className="mt-3 flex gap-2">
-        <button onClick={prev} disabled={i === 0} className="rounded-xl border border-line px-4 py-3 text-sm font-semibold text-mute disabled:opacity-30" aria-label="Previous slide">
+        <button onClick={prev} disabled={i === 0} className="rounded-xl border border-line px-4 py-3 text-sm font-medium text-mute disabled:opacity-30" aria-label="Previous slide">
           <CaretLeftIcon size={20} aria-hidden />
         </button>
-        <motion.button whileTap={{ scale: 0.98 }} onClick={share} className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-yes py-3 text-sm font-black uppercase tracking-wider text-black">
+        <motion.button whileTap={{ scale: 0.98 }} onClick={share} className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-yes py-3 text-sm font-medium uppercase tracking-wider text-black">
           {copied ? <CheckIcon size={18} weight="bold" aria-hidden /> : <ExportIcon size={18} weight="bold" aria-hidden />}
           {copied ? "Link copied" : "Share this card"}
         </motion.button>
-        <button onClick={next} disabled={i === slides.length - 1} className="rounded-xl border border-line px-4 py-3 text-sm font-semibold text-mute disabled:opacity-30" aria-label="Next slide">
+        <button onClick={next} disabled={i === slides.length - 1} className="rounded-xl border border-line px-4 py-3 text-sm font-medium text-mute disabled:opacity-30" aria-label="Next slide">
           <CaretRightIcon size={20} aria-hidden />
         </button>
       </div>

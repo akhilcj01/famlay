@@ -61,7 +61,7 @@ export function PriceButton({
         flash === "down" && "flash-no",
       )}
     >
-      <span className={cn(size === "md" ? "num-md" : "num text-[15px] font-semibold")}>{fmtOdds(odds)}</span>
+      <span className={cn(size === "md" ? "num-md" : "num text-[15px] font-medium")}>{fmtOdds(odds)}</span>
       <AnimatePresence initial={false}>
         {locked && (
           <motion.span

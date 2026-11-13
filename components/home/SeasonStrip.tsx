@@ -29,7 +29,7 @@ export function SeasonStrip({ username, rec }: { username: string; rec: Record_ 
           <span className="num-sm text-ink">{s.record}</span>
           {s.streak && <span className={s.streakKind === "W" ? "num-sm text-gold" : "num-sm text-no"}>{s.streak}</span>}
           {s.nets.map((x) => (
-            <StakeNumber key={x.stakeType} amount={x.amount} type={x.stakeType} duration={0.6} className="text-label font-semibold" />
+            <StakeNumber key={x.stakeType} amount={x.amount} type={x.stakeType} duration={0.6} className="text-label font-medium" />
           ))}
         </span>
       )}

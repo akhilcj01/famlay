@@ -35,9 +35,9 @@ export default async function Join({ params }: { params: Promise<{ code: string 
   const already = user && group.members.some((m) => m.userId === user.id);
   return (
     <div className="pt-8 text-center">
-      <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-mute">You&apos;re invited to</p>
+      <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-mute">You&apos;re invited to</p>
       <GroupMark id={group.id} iconKey={group.iconKey} size={96} className="mx-auto mt-4 !grid" />
-      <h1 className="mt-4 text-3xl font-black tracking-tight">{group.name}</h1>
+      <h1 className="mt-4 text-3xl font-medium tracking-tight">{group.name}</h1>
       <div className="mt-4 flex justify-center -space-x-1.5">
         {group.members.slice(0, 8).map((m) => (
           <Avatar key={m.id} id={m.user.id} name={m.user.username} size={32} className="ring-2 ring-bg" />
@@ -59,7 +59,7 @@ export default async function Join({ params }: { params: Promise<{ code: string 
         ) : (
           <form action={joinGroupAction}>
             <input type="hidden" name="code" value={code} />
-            <button className="w-full rounded-xl bg-yes py-4 text-sm font-black uppercase tracking-wider text-black">Join as {user.username}</button>
+            <button className="w-full rounded-xl bg-yes py-4 text-sm font-medium uppercase tracking-wider text-black">Join as {user.username}</button>
           </form>
         )}
       </div>

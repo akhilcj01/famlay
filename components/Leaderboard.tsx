@@ -12,8 +12,8 @@ import { Streak } from "./Streak";
 export function Leaderboard({ rows, meId }: { rows: { user: { id: string; username: string }; rec: Record_ }[]; meId?: string }) {
   const hydrated = useHydrated();
   return (
-    <div className="overflow-hidden rounded-2xl border border-line bg-panel">
-      <div className="grid grid-cols-[28px_1fr_56px_48px] items-center gap-2 border-b border-line px-3.5 py-2 text-[10px] font-semibold uppercase tracking-widest text-mute">
+    <div className="overflow-hidden rounded-[14px] border border-line bg-panel">
+      <div className="grid grid-cols-[28px_1fr_56px_48px] items-center gap-2 border-b border-line px-3.5 py-2 text-[10px] font-medium uppercase tracking-widest text-mute">
         <span>#</span>
         <span>Player</span>
         <span className="text-right">W-L</span>
@@ -29,15 +29,15 @@ export function Leaderboard({ rows, meId }: { rows: { user: { id: string; userna
         >
           <Link href={`/u/${encodeURIComponent(r.user.username)}`} className="grid grid-cols-[28px_1fr_56px_48px] items-center gap-2">
             {/* Rank 1 is a gold numeral, not a crown (§2.4). */}
-            <span className={cn("num-sm font-semibold", i === 0 ? "text-gold" : "text-ink-3")} aria-label={`Rank ${i + 1}`}>
+            <span className={cn("num-sm font-medium", i === 0 ? "text-gold" : "text-ink-3")} aria-label={`Rank ${i + 1}`}>
               {i + 1}
             </span>
             <span className="flex min-w-0 items-center gap-2">
               <Monogram id={r.user.id} name={r.user.username} size={24} />
-              <span className="truncate text-sm font-semibold">{r.user.username}</span>
+              <span className="truncate text-sm font-medium">{r.user.username}</span>
               <Streak count={r.rec.streak.count} type={r.rec.streak.type} />
             </span>
-            <span className="num text-right text-sm font-bold">
+            <span className="num text-right text-sm font-medium">
               {r.rec.wins}-{r.rec.losses}
             </span>
             <span className="num text-right text-sm text-mute">{r.rec.wins + r.rec.losses ? Math.round(r.rec.winPct * 100) : 0}%</span>
@@ -45,7 +45,7 @@ export function Leaderboard({ rows, meId }: { rows: { user: { id: string; userna
           {Object.keys(r.rec.net).length > 0 && (
             <div className="mt-1 flex flex-wrap gap-x-3 pl-[36px] text-xs">
               {Object.entries(r.rec.net).map(([t, v]) => (
-                <StakeNumber key={t} amount={v ?? 0} type={t} className="font-semibold" />
+                <StakeNumber key={t} amount={v ?? 0} type={t} className="font-medium" />
               ))}
             </div>
           )}

@@ -22,10 +22,10 @@ export default function ErrorPage({ error, retry }: { error: unknown; retry: () 
       <p className="mt-2 text-body text-ink-2">Your picks and ledger are safe. Try again in a sec.</p>
       {ref && <p className="num mt-3 text-micro text-ink-3">ref {ref}</p>}
       <div className="mt-6 flex justify-center gap-2">
-        <button type="button" onClick={() => retry()} className="press h-[52px] rounded-[10px] bg-ink px-5 text-body font-semibold text-bg">
+        <button type="button" onClick={() => retry()} className="press h-[52px] rounded-[10px] bg-ink px-5 text-body font-medium text-bg">
           Try again
         </button>
-        <Link href="/" className="press flex h-[52px] items-center rounded-[10px] border border-line-strong px-5 text-body font-semibold text-ink-2 hover:text-ink">
+        <Link href="/" className="press flex h-[52px] items-center rounded-[10px] border border-line-strong px-5 text-body font-medium text-ink-2 hover:text-ink">
           Home
         </Link>
       </div>

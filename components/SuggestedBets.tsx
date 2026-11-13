@@ -44,7 +44,7 @@ export function SuggestedBets({ initial, ai }: { initial: Suggestion[]; ai: bool
           >
             {/* Category as a text chip (§2.4): no pictograms. */}
             <span className="self-start rounded-[6px] bg-surface-2 px-2 py-1 text-micro text-ink-2">{categoryText(s.category)}</span>
-            <span className="mt-2.5 line-clamp-2 text-[15px] font-semibold leading-snug">{stripEmoji(s.title)}</span>
+            <span className="mt-2.5 line-clamp-2 text-[15px] font-medium leading-snug">{stripEmoji(s.title)}</span>
             <span className="mt-auto pt-2 text-label text-ink-3">{stripEmoji(s.reason)}</span>
           </Link>
         </motion.div>

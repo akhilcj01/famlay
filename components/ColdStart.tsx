@@ -74,7 +74,7 @@ export function ColdStart({ username, ideas }: { username: string; ideas: ColdSt
             <MicButton supported={speech.supported} listening={speech.listening} onToggle={() => speech.toggle(text)} />
             <button
               type="submit"
-              className="press grid h-11 w-11 shrink-0 place-items-center rounded-[10px] bg-ink text-bg lg:flex lg:w-auto lg:flex-1 lg:items-center lg:justify-center lg:gap-2 lg:text-label lg:font-semibold"
+              className="press grid h-11 w-11 shrink-0 place-items-center rounded-[10px] bg-ink text-bg lg:flex lg:w-auto lg:flex-1 lg:items-center lg:justify-center lg:gap-2 lg:text-label lg:font-medium"
               aria-label="Get the lines"
             >
               <span className="hidden lg:inline" aria-hidden>
@@ -117,12 +117,12 @@ export function ColdStart({ username, ideas }: { username: string; ideas: ColdSt
           <button
             type="button"
             onClick={() => setGroupSheet(true)}
-            className="press flex h-12 w-full items-center justify-center gap-2 rounded-[10px] border border-line-strong text-body font-semibold hover:bg-surface-2"
+            className="press flex h-12 w-full items-center justify-center gap-2 rounded-[10px] border border-line-strong text-body font-medium hover:bg-surface-2"
           >
             <UsersThreeIcon size={18} aria-hidden />
             Start a group
           </button>
-          <Link href="/new" className="press flex h-12 w-full items-center justify-center gap-2 rounded-[10px] border border-line-strong text-body font-semibold hover:bg-surface-2">
+          <Link href="/new" className="press flex h-12 w-full items-center justify-center gap-2 rounded-[10px] border border-line-strong text-body font-medium hover:bg-surface-2">
             <LinkIcon size={18} aria-hidden />
             Bet a friend by link
           </Link>
@@ -136,7 +136,7 @@ export function ColdStart({ username, ideas }: { username: string; ideas: ColdSt
       <Sheet open={groupSheet} onClose={() => setGroupSheet(false)} title="Start a group" variant="dialog">
         <form action={createGroupAction} className="space-y-4">
           <label className="block" htmlFor="cold-group-name">
-            <span className="text-label font-semibold">Group name</span>
+            <span className="text-label font-medium">Group name</span>
             <input
               id="cold-group-name"
               name="name"
@@ -149,7 +149,7 @@ export function ColdStart({ username, ideas }: { username: string; ideas: ColdSt
             />
           </label>
           <p className="text-label text-ink-2">Not needed for your first bet. A link works on its own.</p>
-          <button className="press h-[52px] w-full rounded-[10px] bg-ink text-body font-semibold text-bg">Create group</button>
+          <button className="press h-[52px] w-full rounded-[10px] bg-ink text-body font-medium text-bg">Create group</button>
         </form>
       </Sheet>
     </div>

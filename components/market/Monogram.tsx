@@ -2,7 +2,7 @@ import { identityColor, monogram } from "@/lib/market-view";
 import { cn } from "@/lib/util";
 
 /** Tile box + radius per size (§2.4: 24/32/40/64/96, plus 20 for dense stacks). Shared with GroupMark. */
-export const TILE = { 20: "h-5 w-5 rounded-[6px]", 24: "h-6 w-6 rounded-[7px]", 32: "h-8 w-8 rounded-[9px]", 40: "h-10 w-10 rounded-[10px]", 64: "h-16 w-16 rounded-[14px]", 96: "h-24 w-24 rounded-[20px]" } as const;
+export const TILE = { 20: "h-5 w-5 rounded-[6px]", 24: "h-6 w-6 rounded-[7px]", 32: "h-8 w-8 rounded-[9px]", 40: "h-10 w-10 rounded-[10px]", 64: "h-16 w-16 rounded-[14px]", 96: "h-24 w-24 rounded-[14px]" } as const;
 export type TileSize = keyof typeof TILE;
 const LETTER: Record<TileSize, string> = { 20: "text-[10px]", 24: "text-[11px]", 32: "text-[13px]", 40: "text-[15px]", 64: "text-[24px]", 96: "text-[36px] tracking-[-0.01em]" };
 
@@ -21,7 +21,7 @@ export function Monogram({ id, name, size = 24, letters = 1, ring = false, class
     <span
       title={name}
       aria-hidden
-      className={cn("inline-grid shrink-0 select-none place-items-center font-semibold leading-none text-ink", TILE[size], LETTER[size], ring && "ring-2 ring-surface-1", className)}
+      className={cn("inline-grid shrink-0 select-none place-items-center font-medium leading-none text-ink", TILE[size], LETTER[size], ring && "ring-2 ring-surface-1", className)}
       style={tileStyle(c)}
     >
       {monogram(name, letters)}

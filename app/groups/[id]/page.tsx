@@ -44,7 +44,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
       <div className="mt-1 flex items-center gap-3">
         <GroupMark id={group.id} iconKey={group.iconKey} size={64} />
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-2xl font-black tracking-tight">{group.name}</h1>
+          <h1 className="truncate text-2xl font-medium tracking-tight">{group.name}</h1>
           <p className="text-label text-ink-3">
             <span className="num-sm">{group.members.length}</span> {group.members.length === 1 ? "member" : "members"}
           </p>
@@ -53,7 +53,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
 
       {/* Edit the group mark (D8). A native disclosure: no JS, any member can change it. */}
       <details className="group/edit mt-3">
-        <summary className="press inline-flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-[10px] border border-line-strong px-3 text-label font-semibold text-ink-2 hover:text-ink [&::-webkit-details-marker]:hidden">
+        <summary className="press inline-flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-[10px] border border-line-strong px-3 text-label font-medium text-ink-2 hover:text-ink [&::-webkit-details-marker]:hidden">
           <PencilSimpleIcon size={16} aria-hidden />
           <span className="group-open/edit:hidden">Edit icon</span>
           <span className="hidden group-open/edit:inline">Close</span>
@@ -61,7 +61,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
         <form action={updateGroupAction} className="raised mt-2 space-y-4 rounded-[14px] border border-line bg-surface-1 p-4">
           <input type="hidden" name="groupId" value={group.id} />
           <GroupIconPicker initial={group.iconKey} legend="Group icon" />
-          <button className="press h-11 w-full rounded-[10px] bg-ink text-[15px] font-semibold text-bg">Save icon</button>
+          <button className="press h-11 w-full rounded-[10px] bg-ink text-[15px] font-medium text-bg">Save icon</button>
         </form>
       </details>
       {error === "rate" && <p className="mt-3 rounded-[10px] bg-no-tint px-3 py-2 text-label text-no">Slow down a sec and try again.</p>}
@@ -69,7 +69,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
       <SectionTitle>Invite link</SectionTitle>
       <ShareBar url={await absoluteUrl(`/join/${group.inviteCode}`)} title={`Join ${group.name}`} highlight={isNew === "1"} />
 
-      <SectionTitle action={<Link href={`/groups/${id}/wrapped`} className="inline-flex items-center gap-0.5 text-xs font-semibold text-ink-2 hover:text-ink">Wrapped <CaretRightIcon size={12} aria-hidden /></Link>}>Leaderboard</SectionTitle>
+      <SectionTitle action={<Link href={`/groups/${id}/wrapped`} className="inline-flex items-center gap-0.5 text-xs font-medium text-ink-2 hover:text-ink">Wrapped <CaretRightIcon size={12} aria-hidden /></Link>}>Leaderboard</SectionTitle>
       <Leaderboard rows={board} meId={user.id} />
 
       <SectionTitle action={<ButtonLink href="/new" className="!px-3 !py-1.5 text-xs">+ New</ButtonLink>}>Open bets</SectionTitle>

@@ -57,7 +57,7 @@ export function PushTypeToggles({ rows }: { rows: Row[] }) {
               >
                 <RowIcon size={20} className="shrink-0 text-ink-2" aria-hidden />
                 <span className="min-w-0 flex-1">
-                  <span id={`${id}-label`} className="block truncate text-label font-semibold text-ink">
+                  <span id={`${id}-label`} className="block truncate text-label font-medium text-ink">
                     {r.label}
                   </span>
                   <span id={`${id}-desc`} className="mt-0.5 line-clamp-2 text-label font-normal text-pretty text-ink-3">

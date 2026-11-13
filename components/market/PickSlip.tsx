@@ -127,7 +127,7 @@ function SlipBody({
     <div>
       <p className="text-label text-ink-2">{market.label}</p>
       <p className="mt-0.5 flex items-baseline justify-between gap-3">
-        <span className="truncate text-body font-semibold">{fmtSideLabel(outcome.label)}</span>
+        <span className="truncate text-body font-medium">{fmtSideLabel(outcome.label)}</span>
         <span className="num-md shrink-0">{fmtOdds(outcome.odds)}</span>
       </p>
 
@@ -152,11 +152,11 @@ function SlipBody({
                 )}
                 <div className="flex items-center justify-between gap-3 px-3 py-2.5">
                   <dt className="text-ink-2">If you win</dt>
-                  <dd className="num font-semibold text-yes">{view.win}</dd>
+                  <dd className="num font-medium text-yes">{view.win}</dd>
                 </div>
                 <div className="flex items-center justify-between gap-3 px-3 py-2.5">
                   <dt className="text-ink-2">If you lose</dt>
-                  <dd className="num font-semibold text-no">{view.lose}</dd>
+                  <dd className="num font-medium text-no">{view.lose}</dd>
                 </div>
               </>
             ) : (
@@ -189,7 +189,7 @@ function SlipBody({
             </p>
           )}
           <div className="mt-4 flex gap-2">
-            <button type="button" onClick={onCancel} className="press h-[52px] rounded-[10px] border border-line-strong px-4 text-body font-semibold text-ink-2 hover:text-ink">
+            <button type="button" onClick={onCancel} className="press h-[52px] rounded-[10px] border border-line-strong px-4 text-body font-medium text-ink-2 hover:text-ink">
               Cancel
             </button>
             {loggedIn ? (
@@ -198,13 +198,13 @@ function SlipBody({
                 onClick={lock}
                 disabled={busy}
                 aria-busy={busy}
-                className={cn("press flex h-[52px] flex-1 items-center justify-center gap-2 rounded-[10px] bg-ink text-body font-semibold text-bg", busy && "opacity-70")}
+                className={cn("press flex h-[52px] flex-1 items-center justify-center gap-2 rounded-[10px] bg-ink text-body font-medium text-bg", busy && "opacity-70")}
               >
                 <LockSimpleIcon size={18} weight="bold" aria-hidden />
                 {busy ? "Locking…" : moved ? `Lock at ${fmtOdds(outcome.odds)}` : "Lock it in"}
               </button>
             ) : (
-              <Link href={`/welcome?next=${encodeURIComponent(next)}`} className="press flex h-[52px] flex-1 items-center justify-center rounded-[10px] bg-ink text-body font-semibold text-bg">
+              <Link href={`/welcome?next=${encodeURIComponent(next)}`} className="press flex h-[52px] flex-1 items-center justify-center rounded-[10px] bg-ink text-body font-medium text-bg">
                 Join to lock this pick
               </Link>
             )}
@@ -228,7 +228,7 @@ export function SwitchToPointsRow({ stakeType, onSwitch, className }: { stakeTyp
       <span>{copy}</span>
       {!onSwitch && <span>The stake is set for this bet, so it rounds to whole {isStakeType(stakeType) ? STAKES[stakeType].label.toLowerCase() : "units"}.</span>}
       {onSwitch && (
-        <button type="button" onClick={onSwitch} className="min-h-11 font-semibold text-ink underline-offset-2 hover:underline">
+        <button type="button" onClick={onSwitch} className="min-h-11 font-medium text-ink underline-offset-2 hover:underline">
           Switch to points
         </button>
       )}

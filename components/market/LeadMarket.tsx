@@ -21,7 +21,7 @@ export function LeadMarket({ market }: { market: MarketView }) {
             <span className="num-xl">{fmtImplied(lead.prob)}</span>
             <Delta move={move} />
           </p>
-          <p className="mt-1 truncate text-body font-semibold">{fmtSideLabel(lead.label)}</p>
+          <p className="mt-1 truncate text-body font-medium">{fmtSideLabel(lead.label)}</p>
         </div>
         {!move && <span className="shrink-0 text-micro text-ink-3">Opening line</span>}
       </div>

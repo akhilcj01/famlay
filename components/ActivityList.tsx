@@ -120,7 +120,7 @@ export async function ActivityList({ items, viewerId, empty = "Nothing on the le
     return (
       <div className="raised rounded-[14px] border border-line bg-surface-1 px-4 py-6">
         <p className="text-body text-ink-2">{empty}</p>
-        <Link href="/new" className="mt-2 inline-flex min-h-11 items-center text-label font-semibold text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink">
+        <Link href="/new" className="mt-2 inline-flex min-h-11 items-center text-label font-medium text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink">
           Call a bet
         </Link>
       </div>

@@ -56,8 +56,8 @@ export function BadgeToast({ badges, userId }: { badges: NewBadge[]; userId: str
               <BadgeIcon icon={b.icon} tier={b.tier} unlocked />
             </motion.span>
             <span className="min-w-0">
-              <span className="block text-micro font-semibold text-gold">Badge unlocked</span>
-              <span className="block truncate text-[17px] font-semibold leading-6 text-ink">{b.name}</span>
+              <span className="block text-micro font-medium text-gold">Badge unlocked</span>
+              <span className="block truncate text-[17px] font-medium leading-6 text-ink">{b.name}</span>
               <span className="block truncate text-label text-ink-2">{b.desc}</span>
             </span>
           </Link>

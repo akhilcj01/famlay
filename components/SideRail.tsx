@@ -27,7 +27,7 @@ export function SideRail() {
   return (
     <aside data-side-rail className="fixed inset-y-0 left-0 z-40 hidden w-[var(--rail-w)] flex-col border-r border-line bg-bg lg:flex">
       <div className="flex h-[52px] shrink-0 items-center border-b border-line px-6">
-        <Link href="/" className="flex h-11 items-center text-[19px] font-bold tracking-[-0.02em]" aria-label={`${APP.name} home`}>
+        <Link href="/" className="flex h-11 items-center text-[17px] font-medium tracking-[-0.02em]" aria-label={`${APP.name} home`}>
           {APP.name}
         </Link>
       </div>
@@ -41,7 +41,7 @@ export function SideRail() {
                 key={it.href}
                 href={it.href}
                 aria-current={active ? "page" : undefined}
-                className="press my-2 flex h-11 items-center gap-3 rounded-[10px] bg-ink px-3 text-label font-semibold text-bg hover:bg-ink/90"
+                className="press my-2 flex h-10 items-center gap-2.5 rounded-[10px] bg-ink px-4 text-label font-medium text-bg hover:bg-ink/90"
               >
                 <Glyph size={20} weight="bold" aria-hidden />
                 {it.label}
@@ -53,11 +53,11 @@ export function SideRail() {
               href={it.href}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "press flex h-11 items-center gap-3 rounded-[10px] px-3 text-body transition-colors duration-[var(--dur-1)]",
-                active ? "bg-surface-2 font-semibold text-ink" : "font-medium text-ink-2 hover:bg-surface-1 hover:text-ink",
+                "press flex h-10 items-center gap-3 rounded-full px-4 text-[14px] transition-colors duration-[var(--dur-1)]",
+                active ? "border border-line bg-surface-2 font-medium text-ink" : "border border-transparent font-normal text-ink-2 hover:bg-surface-1 hover:text-ink",
               )}
             >
-              <Glyph size={20} weight={active ? "fill" : "regular"} aria-hidden />
+              <Glyph size={18} weight={active ? "fill" : "regular"} aria-hidden />
               {it.label}
             </Link>
           );

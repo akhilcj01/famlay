@@ -25,7 +25,7 @@ export function BadgeGrid({ badges }: { badges: BadgeView[] }) {
             title={b.desc}
           >
             <BadgeIcon icon={b.icon} tier={b.tier} unlocked={on} />
-            <span className={cn("mt-2.5 text-[13px] font-semibold leading-tight", on ? "text-ink" : "text-ink-2")}>{b.name}</span>
+            <span className={cn("mt-2.5 text-[13px] font-medium leading-tight", on ? "text-ink" : "text-ink-2")}>{b.name}</span>
             <span className="mt-1 line-clamp-2 text-[11px] leading-snug text-ink-3">{b.desc}</span>
             {!on && target > 1 && (
               <span className="mt-2 flex w-full items-center gap-1.5" aria-label={`${cur} of ${target}`}>

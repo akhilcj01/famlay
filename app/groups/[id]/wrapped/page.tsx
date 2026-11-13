@@ -20,10 +20,10 @@ export default async function GroupWrapped({ params, searchParams }: { params: P
   if (!story) notFound();
   return (
     <div>
-      <Link href={`/groups/${id}`} className="text-xs font-semibold text-mute">
+      <Link href={`/groups/${id}`} className="text-xs font-medium text-mute">
         ← {story.group.name}
       </Link>
-      <h1 className="mb-3 mt-2 text-2xl font-black tracking-tight">Group Wrapped</h1>
+      <h1 className="mb-3 mt-2 text-2xl font-medium tracking-tight">Group Wrapped</h1>
       <WrappedStory slides={story.slides} shareUrl={await absoluteUrl(`/wrapped/g/${id}`)} periods={PERIOD_OPTIONS} period={period} basePath={`/groups/${id}/wrapped`} />
     </div>
   );

@@ -66,7 +66,7 @@ function Mono({ s }: { s: LeadMomentData["me"] }) {
   return (
     <span
       aria-hidden
-      className="grid h-16 w-16 place-items-center rounded-[14px] text-[24px] font-semibold leading-none text-ink"
+      className="grid h-16 w-16 place-items-center rounded-[14px] text-[24px] font-medium leading-none text-ink"
       style={{ backgroundColor: `color-mix(in srgb, ${s.color} 16%, var(--color-surface-2))`, boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${s.color} 28%, transparent)` }}
     >
       {s.initial}
@@ -185,7 +185,7 @@ export function LeadMoment({ data, onClose }: { data: LeadMomentData; onClose: (
           <motion.div {...fade(0)} className="mt-6 grid grid-cols-[1fr_auto_1fr] items-center gap-3" aria-hidden>
             <div className="flex flex-col items-center gap-2">
               <Mono s={data.me} />
-              <span className="text-label font-semibold">You</span>
+              <span className="text-label font-medium">You</span>
             </div>
             <p className="num-hero flex items-center gap-3 text-[88px]! leading-none!">
               <Roll from={data.before.w} to={data.after.w} play={play} delay={ROLL_AT} className={lead >= 0 ? "text-ink" : "text-ink-3"} />
@@ -194,7 +194,7 @@ export function LeadMoment({ data, onClose }: { data: LeadMomentData; onClose: (
             </p>
             <div className="flex min-w-0 flex-col items-center gap-2">
               <Mono s={data.them} />
-              <span className="max-w-full truncate text-label font-semibold">{data.them.name}</span>
+              <span className="max-w-full truncate text-label font-medium">{data.them.name}</span>
             </div>
           </motion.div>
 
@@ -233,12 +233,12 @@ export function LeadMoment({ data, onClose }: { data: LeadMomentData; onClose: (
             onClick={() => void onShare()}
             disabled={busy}
             aria-busy={busy || undefined}
-            className="press flex h-12 items-center justify-center gap-2 rounded-[10px] bg-ink text-body font-semibold text-bg disabled:opacity-70"
+            className="press flex h-12 items-center justify-center gap-2 rounded-[10px] bg-ink text-body font-medium text-bg disabled:opacity-70"
           >
             {copied ? <CheckIcon size={18} weight="bold" aria-hidden /> : <ExportIcon size={18} weight="bold" aria-hidden />}
             {copied ? "Link copied" : status === "Link ready. Tap Share again" ? "Link ready, tap to share" : "Share"}
           </button>
-          <button type="button" onClick={onClose} className="press flex h-12 items-center justify-center rounded-[10px] border border-line-strong text-body font-semibold hover:bg-surface-2">
+          <button type="button" onClick={onClose} className="press flex h-12 items-center justify-center rounded-[10px] border border-line-strong text-body font-medium hover:bg-surface-2">
             Done
           </button>
           <p className="sr-only" aria-live="polite">

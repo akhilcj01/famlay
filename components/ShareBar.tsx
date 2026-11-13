@@ -135,11 +135,11 @@ export function ShareActions({ url, title, imageUrl }: { url: string; title: str
   return (
     <div>
       <div className="flex gap-2">
-        <button type="button" onClick={() => copy()} className="press flex h-11 flex-1 items-center justify-center gap-2 rounded-[10px] border border-line-strong text-label font-semibold hover:bg-surface-3">
+        <button type="button" onClick={() => copy()} className="press flex h-11 flex-1 items-center justify-center gap-2 rounded-[10px] border border-line-strong text-label font-medium hover:bg-surface-3">
           {copied ? <CheckIcon size={18} weight="bold" aria-hidden /> : <CopyIcon size={18} aria-hidden />}
           {copied ? "Copied" : "Copy link"}
         </button>
-        <button type="button" onClick={share} className="press flex h-11 flex-1 items-center justify-center gap-2 rounded-[10px] bg-ink text-label font-semibold text-bg">
+        <button type="button" onClick={share} className="press flex h-11 flex-1 items-center justify-center gap-2 rounded-[10px] bg-ink text-label font-medium text-bg">
           <ExportIcon size={18} weight="bold" aria-hidden />
           Share
         </button>
@@ -245,7 +245,7 @@ export function ShareButton({
                 type="button"
                 onClick={sendToGroup}
                 disabled={busy}
-                className="press flex h-[52px] w-full items-center justify-center gap-2 rounded-[10px] bg-ink text-body font-semibold text-bg disabled:opacity-60"
+                className="press flex h-[52px] w-full items-center justify-center gap-2 rounded-[10px] bg-ink text-body font-medium text-bg disabled:opacity-60"
               >
                 <UsersThreeIcon size={18} weight="bold" aria-hidden />
                 {busy ? "Creating…" : "Create group and send"}
@@ -262,10 +262,10 @@ export function ShareButton({
             {confirmReset ? (
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span>Old links stop working and held picks are cleared.</span>
-                <button type="button" onClick={reset} disabled={busy} className="min-h-11 font-semibold text-no">
+                <button type="button" onClick={reset} disabled={busy} className="min-h-11 font-medium text-no">
                   {busy ? "Resetting…" : "Reset link"}
                 </button>
-                <button type="button" onClick={() => setConfirmReset(false)} className="min-h-11 font-semibold text-ink-2 hover:text-ink">
+                <button type="button" onClick={() => setConfirmReset(false)} className="min-h-11 font-medium text-ink-2 hover:text-ink">
                   Keep it
                 </button>
               </div>

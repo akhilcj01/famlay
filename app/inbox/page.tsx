@@ -83,7 +83,7 @@ export default async function Inbox() {
                     )}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className={cn("block text-[15px] leading-5", isNew ? "font-semibold text-ink" : "font-medium text-ink-2")}>{line.primary}</span>
+                    <span className={cn("block text-[15px] leading-5", isNew ? "font-medium text-ink" : "font-medium text-ink-2")}>{line.primary}</span>
                     {line.secondary && <span className="mt-0.5 block truncate text-label text-ink-2">{line.secondary}</span>}
                   </span>
                   <span className="flex shrink-0 items-center gap-2 pt-0.5">
@@ -103,9 +103,9 @@ export default async function Inbox() {
           <span className="grid h-10 w-10 place-items-center rounded-[10px] bg-surface-2 text-ink-2" aria-hidden>
             <BellIcon size={20} />
           </span>
-          <p className="mt-3 text-[15px] font-semibold">No notifications yet</p>
+          <p className="mt-3 text-[15px] font-medium">No notifications yet</p>
           <p className="mt-1 text-label text-ink-2">Invites, sides taken and friends joining show up here.</p>
-          <Link href="/new" className="press mt-4 inline-flex h-11 items-center gap-2 rounded-[10px] bg-ink px-4 text-label font-semibold text-bg">
+          <Link href="/new" className="press mt-4 inline-flex h-11 items-center gap-2 rounded-[10px] bg-ink px-4 text-label font-medium text-bg">
             <PlusIcon size={16} weight="bold" aria-hidden />
             Call a bet
           </Link>

@@ -118,7 +118,7 @@ export function InviteLanding({
       {/* Top-right "Sign in" sits in the app header slot (the header's Join is hidden on this page). */}
       <div className="pointer-events-none fixed inset-x-0 top-0 z-40">
         <div className="mx-auto flex h-[52px] max-w-md items-center justify-end px-4 lg:max-w-[1040px] lg:px-6">
-          <button type="button" onClick={() => setSheet("signin")} className="pointer-events-auto flex h-11 items-center gap-1.5 text-label font-semibold text-ink hover:text-ink-2">
+          <button type="button" onClick={() => setSheet("signin")} className="pointer-events-auto flex h-11 items-center gap-1.5 text-label font-medium text-ink hover:text-ink-2">
             <SignInIcon size={18} aria-hidden />
             Sign in
           </button>
@@ -167,12 +167,12 @@ export function InviteLanding({
           ) : hold.state === "held" && side ? (
             <motion.div initial={reduce ? { opacity: 0 } : { opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: DUR[3] }}>
               <p className="text-body">
-                Your pick: <span className="font-semibold">{side}</span>. Lock it in with an account.
+                Your pick: <span className="font-medium">{side}</span>. Lock it in with an account.
               </p>
               <p className="mt-0.5 text-label text-ink-2">
                 Your pick is held for 24h · <span className="num">{expiresIn(hold.expiresAt, now)}</span>
               </p>
-              <button type="button" onClick={() => setSheet("signup")} className="press mt-3 h-12 w-full rounded-[10px] bg-ink text-body font-semibold text-bg">
+              <button type="button" onClick={() => setSheet("signup")} className="press mt-3 h-12 w-full rounded-[10px] bg-ink text-body font-medium text-bg">
                 Lock in {side}
               </button>
             </motion.div>
@@ -202,7 +202,7 @@ export function InviteLanding({
                           on ? "border-ink bg-surface-3 shadow-[inset_0_0_0_0.5px_var(--color-ink)]" : "border-line-strong bg-surface-2 hover:bg-surface-3",
                         )}
                       >
-                        <span className="truncate text-label font-semibold">{fmtSideLabel(o.label)}</span>
+                        <span className="truncate text-label font-medium">{fmtSideLabel(o.label)}</span>
                         <span className="num-mono shrink-0 text-[13px] text-ink">{fmtOdds(o.odds)}</span>
                       </button>
                     );
@@ -328,7 +328,7 @@ function AuthSheet({
         {hidden}
         {signup && (
           <label className="block" htmlFor={`${id}-u`}>
-            <span className="text-label font-semibold">Username</span>
+            <span className="text-label font-medium">Username</span>
             <input
               id={`${id}-u`}
               name="username"
@@ -344,7 +344,7 @@ function AuthSheet({
           </label>
         )}
         <label className="block" htmlFor={`${id}-e`}>
-          <span className="text-label font-semibold">Email</span>
+          <span className="text-label font-medium">Email</span>
           <input
             id={`${id}-e`}
             name="email"
@@ -359,7 +359,7 @@ function AuthSheet({
           />
         </label>
         <label className="block" htmlFor={`${id}-p`}>
-          <span className="text-label font-semibold">Password{signup ? " (8+)" : ""}</span>
+          <span className="text-label font-medium">Password{signup ? " (8+)" : ""}</span>
           <input
             id={`${id}-p`}
             name="password"
@@ -376,12 +376,12 @@ function AuthSheet({
             {error}
           </p>
         )}
-        <button disabled={busy} className={cn("press h-[52px] w-full rounded-[10px] bg-ink text-body font-semibold text-bg disabled:opacity-60")}>
+        <button disabled={busy} className={cn("press h-[52px] w-full rounded-[10px] bg-ink text-body font-medium text-bg disabled:opacity-60")}>
           {pending ? "One sec…" : holding ? "Holding your pick…" : signup ? "Create account" : "Sign in"}
         </button>
         <p className="text-center text-label text-ink-2">
           {signup ? "Have an account? " : "New here? "}
-          <button type="button" onClick={() => onMode(signup ? "signin" : "signup")} className="min-h-11 font-semibold text-ink underline decoration-line-strong underline-offset-2">
+          <button type="button" onClick={() => onMode(signup ? "signin" : "signup")} className="min-h-11 font-medium text-ink underline decoration-line-strong underline-offset-2">
             {signup ? "Sign in" : "Create account"}
           </button>
         </p>

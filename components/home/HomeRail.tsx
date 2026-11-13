@@ -35,7 +35,7 @@ export async function HomeRail({ userId, results, badges }: { userId: string; re
       {open.length > 0 && (
         <section className="raised overflow-hidden rounded-[14px] border border-line bg-surface-1" aria-labelledby="rail-open">
           <h2 id="rail-open" className={head}>
-            <span className="text-label font-semibold">Your open picks</span>
+            <span className="text-label font-medium">Your open picks</span>
             <span className="num-sm text-ink-3">now</span>
           </h2>
           <ul className="divide-y divide-line border-t border-line">
@@ -46,7 +46,7 @@ export async function HomeRail({ userId, results, badges }: { userId: string; re
                 <li key={p.id}>
                   <Link href={`/b/${p.bet.slug}`} className="flex min-h-11 items-center gap-3 px-4 py-2.5 hover:bg-surface-2">
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-label font-semibold text-ink">{p.bet.title}</span>
+                      <span className="block truncate text-label font-medium text-ink">{p.bet.title}</span>
                       <span className="block truncate text-label text-ink-2">
                         You took {fmtSideLabel(p.outcome.label)} at <span className="num">{fmtOdds(p.odds)}</span>
                       </span>
@@ -71,7 +71,7 @@ export async function HomeRail({ userId, results, badges }: { userId: string; re
       {board.length > 0 && (
         <section className="raised hidden overflow-hidden rounded-[14px] border border-line bg-surface-1 lg:block" aria-labelledby="rail-rivals">
           <h2 id="rail-rivals" className={head}>
-            <span className="text-label font-semibold">Rival standings</span>
+            <span className="text-label font-medium">Rival standings</span>
             <span className="num-sm text-ink-3">vs you</span>
           </h2>
           <ol className="divide-y divide-line border-t border-line">
@@ -80,7 +80,7 @@ export async function HomeRail({ userId, results, badges }: { userId: string; re
                 <Link href={r.href} className="flex min-h-11 items-center gap-3 px-4 py-2 hover:bg-surface-2">
                   <span className={cn("num-sm w-4 text-right", i === 0 ? "text-gold" : "text-ink-3")}>{i + 1}</span>
                   <Monogram id={r.id} name={r.name} size={24} />
-                  <span className="min-w-0 flex-1 truncate text-label font-semibold">{r.name}</span>
+                  <span className="min-w-0 flex-1 truncate text-label font-medium">{r.name}</span>
                   <span className="num-sm text-ink">{r.recordText}</span>
                   <span className="num-sm w-10 text-right text-ink-2">{r.pct}%</span>
                 </Link>
@@ -93,7 +93,7 @@ export async function HomeRail({ userId, results, badges }: { userId: string; re
       {settled.length > 0 && (
         <section className="raised overflow-hidden rounded-[14px] border border-line bg-surface-1" aria-labelledby="rail-results">
           <h2 id="rail-results" className={head}>
-            <span className="text-label font-semibold">Latest results</span>
+            <span className="text-label font-medium">Latest results</span>
           </h2>
           <ul className="divide-y divide-line border-t border-line">
             {settled.map((b) => (

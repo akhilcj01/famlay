@@ -15,7 +15,7 @@ export function SlipIdle({ market, sides, roster, moves }: { market: string | nu
   return (
     <div className="mt-5 space-y-5">
       <section aria-labelledby="idle-sides">
-        <h3 id="idle-sides" className="text-label font-semibold">
+        <h3 id="idle-sides" className="text-label font-medium">
           Who&apos;s on each side
         </h3>
         {market && <p className="text-micro text-ink-3">{market}</p>}
@@ -23,7 +23,7 @@ export function SlipIdle({ market, sides, roster, moves }: { market: string | nu
           {roster.map((s) => (
             <li key={s.id} className="px-3 py-2.5">
               <p className="flex items-baseline justify-between gap-3">
-                <span className="truncate text-label font-semibold">{s.label}</span>
+                <span className="truncate text-label font-medium">{s.label}</span>
                 <span className="num-sm text-ink-2">{fmtImplied(s.prob)}</span>
               </p>
               {s.people.length ? (
@@ -46,7 +46,7 @@ export function SlipIdle({ market, sides, roster, moves }: { market: string | nu
       </section>
 
       <section aria-labelledby="idle-line">
-        <h3 id="idle-line" className="text-label font-semibold">
+        <h3 id="idle-line" className="text-label font-medium">
           Line history
         </h3>
         <table className="mt-2 w-full text-label">

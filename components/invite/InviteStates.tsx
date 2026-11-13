@@ -15,7 +15,7 @@ export function InviteClosed({ signedIn }: { signedIn: boolean }) {
       <p className="mt-2 text-body text-ink-2">Ask whoever sent it for a fresh link, or start your own.</p>
       <Link
         href={signedIn ? "/" : "/welcome?mode=signup&next=%2F"}
-        className="press mt-6 flex h-[52px] w-full items-center justify-center gap-2 rounded-[10px] bg-ink text-body font-semibold text-bg"
+        className="press mt-6 flex h-[52px] w-full items-center justify-center gap-2 rounded-[10px] bg-ink text-body font-medium text-bg"
       >
         Start a line
         <ArrowRightIcon size={18} weight="bold" aria-hidden />
@@ -65,12 +65,12 @@ export function InviteLocked({
           )}
         </div>
       </div>
-      <Link href={makeHref} className="press mt-6 flex h-[52px] w-full items-center justify-center gap-2 rounded-[10px] bg-ink text-body font-semibold text-bg">
+      <Link href={makeHref} className="press mt-6 flex h-[52px] w-full items-center justify-center gap-2 rounded-[10px] bg-ink text-body font-medium text-bg">
         Make your own line
         <ArrowRightIcon size={18} weight="bold" aria-hidden />
       </Link>
       {resultHref && (
-        <Link href={resultHref} className="mt-2 flex h-11 w-full items-center justify-center text-label font-semibold text-ink-2 hover:text-ink">
+        <Link href={resultHref} className="mt-2 flex h-11 w-full items-center justify-center text-label font-medium text-ink-2 hover:text-ink">
           See the result
         </Link>
       )}

@@ -67,22 +67,22 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <div className="pl-[var(--rail-w)]">
         <header className="sticky top-0 z-30 border-b border-line bg-bg/90 backdrop-blur-md">
           <div className="mx-auto flex h-[52px] max-w-md items-center justify-between px-4 lg:max-w-[1040px] lg:px-6">
-            <Link href="/" data-header-wordmark className="flex h-11 items-center text-[19px] font-bold tracking-[-0.02em]" aria-label={`${APP.name} home`}>
+            <Link href="/" data-header-wordmark className="flex h-11 items-center text-[17px] font-medium tracking-[-0.02em]" aria-label={`${APP.name} home`}>
               {APP.name}
             </Link>
             {user ? (
               <div className="flex items-center gap-1">
                 <HeaderBell unread={unread} />
-                <Link href="/badges" className="grid h-11 w-11 place-items-center rounded-[10px] text-ink-2 hover:text-ink" aria-label="Badges">
+                <Link href="/badges" className="press grid h-11 w-11 place-items-center rounded-full text-ink-2 hover:bg-surface-2 hover:text-ink" aria-label="Badges">
                   <MedalIcon size={20} />
                 </Link>
-                <Link href={`/u/${encodeURIComponent(user.username)}`} className="flex h-11 items-center gap-2 text-label font-semibold">
+                <Link href={`/u/${encodeURIComponent(user.username)}`} className="flex h-11 items-center gap-2 text-label font-medium">
                   <span className="hidden text-ink-2 min-[380px]:inline">{user.username}</span>
                   <Monogram id={user.id} name={user.username} size={32} />
                 </Link>
               </div>
             ) : (
-              <Link href="/welcome" data-header-join className="press flex h-9 items-center rounded-[10px] bg-ink px-3 text-label font-semibold text-bg">
+              <Link href="/welcome" data-header-join className="press flex h-9 items-center rounded-[10px] bg-ink px-4 text-label font-medium text-bg">
                 Join
               </Link>
             )}

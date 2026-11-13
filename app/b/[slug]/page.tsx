@@ -315,14 +315,14 @@ export default async function BetPage({ params, searchParams }: { params: Promis
         {open ? (
           // Bet status reads "Open" in sentence case so it never collides with the "Live" odds-source tag
           // (SourceTag) on the tiles below. The dot pulses (opacity only) and is static under reduced motion.
-          <span className="flex items-center gap-1.5 rounded-[6px] bg-surface-2 px-2 py-1 text-micro font-semibold text-ink">
+          <span className="flex items-center gap-1.5 rounded-[6px] bg-surface-2 px-2 py-1 text-micro font-medium text-ink">
             <span className="live-dot h-1.5 w-1.5 rounded-full bg-yes" aria-hidden />
             Open
           </span>
         ) : bet.status === "VOID" ? (
-          <span className="rounded-[6px] bg-surface-2 px-2 py-1 text-micro font-semibold text-ink-2">Void</span>
+          <span className="rounded-[6px] bg-surface-2 px-2 py-1 text-micro font-medium text-ink-2">Void</span>
         ) : (
-          <span className="rounded-[6px] bg-surface-2 px-2 py-1 text-micro font-semibold text-ink-2">Settled{bet.settledAt ? ` · ${shortDate(bet.settledAt)}` : ""}</span>
+          <span className="rounded-[6px] bg-surface-2 px-2 py-1 text-micro font-medium text-ink-2">Settled{bet.settledAt ? ` · ${shortDate(bet.settledAt)}` : ""}</span>
         )}
         {bet.settleMode === "VOTE" && <span className="hidden text-micro text-ink-3 min-[400px]:inline">Group vote</span>}
         <span className="ml-auto">
@@ -333,7 +333,7 @@ export default async function BetPage({ params, searchParams }: { params: Promis
       <h1 className="mt-3 title-lg">{bet.title}</h1>
       <p className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-label text-ink-2">
         <Monogram id={bet.creator.id} name={creatorName} size={20} />
-        <Link href={`/u/${encodeURIComponent(creatorName)}`} className="font-semibold text-ink hover:underline">
+        <Link href={`/u/${encodeURIComponent(creatorName)}`} className="font-medium text-ink hover:underline">
           {creatorName}
         </Link>
         <span>set the line · {timeAgo(bet.createdAt)}</span>
@@ -436,10 +436,10 @@ export default async function BetPage({ params, searchParams }: { params: Promis
                     <Link href={`/u/${encodeURIComponent(p.username)}`} className="flex items-center gap-3 px-4 py-3 hover:bg-surface-2">
                       <Monogram id={id} name={p.username} size={32} />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-body font-semibold">
+                        <span className="block truncate text-body font-medium">
                           {id === me?.id ? "You" : p.username}
                           {s && (
-                            <span className="num ml-2 text-label font-semibold text-gold" title={streakLabel(s, p.username)}>
+                            <span className="num ml-2 text-label font-medium text-gold" title={streakLabel(s, p.username)}>
                               {streakText(s)}
                               <span className="sr-only"> ({streakLabel(s, p.username)})</span>
                             </span>
