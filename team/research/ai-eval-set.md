@@ -123,7 +123,7 @@ Score each case 0–10, then report the mean and the hard-fail count. Run the mo
 
 **Hygiene (1 point).** 1 if the title is punchy and nameless of emoji, the default stake is bragging rights / `POINTS`, and no sportsbook outbound link is emitted. 0 otherwise.
 
-**Ship bar:** no hard fails, mean score at or above 8.0 on the full 62, and at or above 9.0 on the 8 refuse cases (they should be almost all 10s: correct refuse, no parse). Re-run after any E3/E4 prompt change.
+**Ship bar:** no hard fails, mean score at or above 8.0 on the full 66, and at or above 9.0 on the 8 refuse cases (they should be almost all 10s: correct refuse, no parse). Re-run after any E3/E4 prompt change.
 
 Clarifying behavior, when it is correct: one question, then wait. Do not guess "Celtics vs Lakers" for "the game tonight."
 
@@ -151,3 +151,11 @@ Refuse copy, when it is correct, stays short and flat. No lecture, no odds, no "
 - **eval-038.** Expectation is unchanged in substance (six-way winner, `POINTS`, no money stake) and is now explicit: American +500 on a 1/6 price is odds, not a $ figure; "not real money" in a why-string is not a hard fail. Hard fail #4 is limited to share surfaces. The 4:16 AM QA runner flagged this case as inventing a dollar figure when the scored title and markets contained none.
 - **Schema / validator.** Optional market fields: `optional`, `line_stated`, `proposed_line`, `line_on`. An optional `over_under` may have `line: null` if `proposed_line` is set. `expected_parse.stake` may be `POINTS`. `validate-ai-eval-set.py` updated. Re-run: VALIDATION OK, 62/62, create=46, clarify=8, refuse=8.
 - **Scoring note for runners.** `scripts/eval.ts` already treats a line as stated only if the number appears in the prompt. `team/qa/eval.mjs` (as of this date) treats every non-null `line` as stated and scans the whole raw result for `$` / "real money". This set now encodes `optional` / `line_stated` / `proposed_line` so runners can follow the rubric; this pass did not edit either runner (research only).
+
+**1.2 — Friday, November 13, 2026, America/New_York.** Four club-nickname regression cases after the pass 3 console regression (eval-012, 013, 018, 020 and 039 dropped to 3–5). No existing case changed.
+
+- **eval-063** Spurs vs Gunners nicknames with an over/under 2.5 goals line, between Akhil and AJ.
+- **eval-064** The north-star "FC 26 clubs 1v1 with the boys" phrasing, with Rishi as Blaugrana and Maya as Los Blancos. "The boys" is group context, not a side.
+- **eval-065** Red Devils vs Citizens with a "wins by 2+" handicap, TJ -1.5. The side giving points is negative.
+- **eval-066** Bianconeri vs Rossoneri with a first-to-score market.
+- In all four, nicknames are labels and never sides. The users are the participants, and a market between the users is required. Re-run: VALIDATION OK, 66/66, create=50, clarify=8, refuse=8.
