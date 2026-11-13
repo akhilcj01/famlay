@@ -206,13 +206,16 @@ async function copiedShareUrl(page, slug) {
 }
 
 async function dismissShareSheet(page) {
+  const sheet = page.getByRole("heading", { name: /your line is up|share this bet/i });
+  const close = page.locator('[data-close], button[aria-label="Close"]').or(page.getByRole("button", { name: /^(close|not now|skip)$/i }));
+  if (await close.count()) await close.last().click({ force: true, timeout: 2_000 }).catch(() => {});
   await page.keyboard.press("Escape").catch(() => {});
   const backdrop = page.locator('div.absolute.inset-0.bg-black\\/60, [aria-hidden="true"].absolute.inset-0').first();
   if (await backdrop.count()) await backdrop.click({ force: true, timeout: 2_000 }).catch(() => {});
-  const close = page.getByRole("button", { name: /^(close|not now|skip)$/i });
-  if (await close.count()) await close.first().click({ timeout: 2_000 }).catch(() => {});
-  await page.waitForTimeout(300);
+  await sheet.first().waitFor({ state: "hidden", timeout: 3_000 }).catch(() => {});
+  await page.waitForTimeout(200);
 }
+
 
 // Next.js App Router live region. Ignore it in text, alerts, and console noise.
 const ROUTE_ANNOUNCER = '#__next-route-announcer, [id*="route-announcer"], nextjs-portal [aria-live]';
@@ -493,59 +496,221 @@ function attachHelpers(runner) {
   });
 
 
+
+const DISHWASHER_TILE = "chores-dishwasher-unloaded-morning";
+const CLARIFY_COPY = /who is the other side|who'?s the opponent|who is the opponent|who is the other side in this/i;
+
+async function shotSizes(runner, page, name) {
+  const shots = [];
+  const prev = page.viewportSize();
+  for (const size of runner.opts.sizes) {
+    const vp = VIEWPORTS[size];
+    if (vp) await page.setViewportSize(vp);
+    await page.waitForTimeout(200);
+    shots.push(await runner.shot(page, name, size));
+  }
+  if (prev) await page.setViewportSize(prev);
+  return shots;
+}
+
+/** Wait for the composer to show Send/Post. Returns extra taps (0 if autoParse landed it). */
+async function waitForSendPreview(page, timeout = 90_000) {
+  const send = page.getByRole("button", { name: WIZARD_SEND });
+  await send.first().waitFor({ state: "visible", timeout: Math.min(timeout, 25_000) }).catch(() => {});
+  let extra = 0;
+  if (!(await send.count())) {
+    const parseBtn = page.getByRole("button", { name: WIZARD_PARSE });
+    if (await parseBtn.count()) {
+      await parseBtn.first().click();
+      extra += 1;
+      await send.first().waitFor({ state: "visible", timeout }).catch(() => {});
+    }
+  }
+  const text = await visibleText(page);
+  return { ready: !!(await send.count()), extra, text, clarified: CLARIFY_COPY.test(text) };
+}
+
+
+async function composeAndParse(page, prompt) {
+  await page.goto("/new", { waitUntil: "domcontentloaded" });
+  await page.getByRole("heading", { name: WIZARD_HEADING }).waitFor({ state: "visible", timeout: 15_000 });
+  const box = page.getByRole("textbox", { name: WIZARD_BOX });
+  await box.click();
+  await box.fill(prompt);
+  const setLines = page.getByRole("button", { name: WIZARD_PARSE });
+  await page.waitForFunction(() => {
+    const btn = [...document.querySelectorAll("button")].find((el) => /get the lines|set the lines/i.test(el.innerText || ""));
+    return btn && !btn.disabled;
+  }, null, { timeout: 8_000 }).catch(() => {});
+  await setLines.click();
+  const ready = await waitForSendPreview(page, 90_000);
+  if (!ready.ready) throw new Error(`composer did not reach Send/Post preview: ${ready.text.slice(0, 180)}`);
+  return ready;
+}
+
+async function pickStake(page, name) {
+  const more = page.getByRole("button", { name: /more stakes/i });
+  if (await more.count()) await more.first().click();
+  const radio = page.getByRole("radio", { name });
+  if (await radio.count()) await radio.first().click();
+  else await page.getByText(name).first().click();
+}
+
+async function sendPreview(page) {
+  const sendBtn = page.getByRole("button", { name: WIZARD_SEND });
+  await sendBtn.first().scrollIntoViewIfNeeded().catch(() => {});
+  try {
+    await sendBtn.first().click({ timeout: 8_000 });
+  } catch {
+    await sendBtn.first().click({ force: true, timeout: 8_000 });
+  }
+  await page.waitForURL(/\/b\/[^/?]+/, { timeout: 25_000, waitUntil: "commit" });
+  await page.getByRole("heading", { name: /your line is up|share this bet/i }).waitFor({ state: "visible", timeout: 5_000 }).catch(() => {});
+  await dismissShareSheet(page);
+  const m = page.url().match(/\/b\/([^/?#]+)/);
+  return m ? m[1] : "";
+}
+
+async function openPickSlip(page) {
+  const any = page.getByRole("button", { name: /(\d+ percent| at [+\-−]?\d+| at even|take )/i }).first();
+  await any.waitFor({ timeout: 15_000 });
+  try {
+    await any.click({ timeout: 8_000 });
+  } catch {
+    await dismissShareSheet(page);
+    await any.click({ force: true, timeout: 8_000 });
+  }
+  const slip = page.getByRole("dialog").or(page.getByText(/stakes private|if you win|for bragging rights|amounts show once/i)).first();
+  await slip.waitFor({ state: "visible", timeout: 10_000 }).catch(() => {});
+}
+
+/** Nudge a two-way meals preview to odds where rounding is >25% off fair (~-150 / 60%). */
+async function nudgeMealsToMismatch(page) {
+  const offer = page.getByRole("button", { name: /switch to points/i });
+  if (await offer.count()) return true;
+  const edit = page.getByRole("button", { name: /edit lines and stakes/i });
+  if (!(await edit.count())) return false;
+  await edit.first().click();
+  const slider = page.getByRole("slider", { name: /adjust probability/i });
+  await slider.first().waitFor({ state: "visible", timeout: 8_000 }).catch(() => {});
+  if (await slider.count()) {
+    await slider.first().fill("60");
+    await page.waitForTimeout(300);
+  }
+  const next = page.getByRole("button", { name: WIZARD_LINES_NEXT }).or(page.getByRole("button", { name: /looks good|next:\s*stakes|preview/i }));
+  if (await next.count()) await next.first().click();
+  else await page.getByRole("button", { name: WIZARD_SEND }).waitFor({ state: "visible", timeout: 8_000 }).catch(() => {});
+  await pickStake(page, /meals/i);
+  await page.waitForTimeout(300);
+  return (await offer.count()) > 0 || (await page.getByRole("button", { name: /switch to points/i }).count()) > 0;
+}
+
+function visiblePayload(body) {
+  let s = String(body || "");
+  s = s.replace(/<script[\s\S]*?<\/script>/gi, " ");
+  s = s.replace(/<style[\s\S]*?<\/style>/gi, " ");
+  // Next.js flight / module ids look like "$21" and must not count as currency.
+  s = s.replace(/"\$[A-Za-z0-9_.]+"/g, '""');
+  s = s.replace(/\$[A-Za-z][A-Za-z0-9_.]*/g, "");
+  s = s.replace(/<[^>]+>/g, " ");
+  return s;
+}
+
+function payloadHasStake(body, extraNeedles = []) {
+  const raw = String(body || "");
+  const text = visiblePayload(raw);
+  const hits = [];
+  if (/"stakeAmount"\s*:\s*(?!null\b)[\d.]/.test(raw)) hits.push("json stakeAmount");
+  if (/puts up \d+ meals?/i.test(text) || /\d+\s*meals? to win/i.test(text)) hits.push("meal amounts");
+  const curr = text.match(/\$\s*-?\d[\d,]*(?:\.\d+)?/g) || [];
+  if (curr.length) hits.push(...curr.slice(0, 6));
+  for (const n of extraNeedles) if (n && text.includes(n)) hits.push(n);
+  return hits;
+}
+
+
   add("cold-start", "Fresh user sees 3-5 catalog tiles and taps through to Send (target 3, max 5)", async (rec) => {
     if (!fx.users.a) return { skip: "no user A" };
     const { context, page, bucket } = await runner.newContext();
     try {
       await context.addCookies(await cookiesFromStorage(fx.users.a.storage));
       await page.goto("/", { waitUntil: "domcontentloaded" });
-      const tiles = page.locator("[data-template-id] a, [data-template-id]");
-      await tiles.first().waitFor({ state: "visible", timeout: 10_000 }).catch(() => {});
-      // Framer starts tiles at opacity 0; wait for a title to actually paint.
-      await page.locator("[data-template-id] a").first().waitFor({ state: "visible", timeout: 8_000 }).catch(() => {});
+      await page.locator("[data-template-id] a").first().waitFor({ state: "visible", timeout: 12_000 }).catch(() => {});
       const n = await page.locator("[data-template-id]").count();
-      const shots = [await runner.shot(page, "cold-start-home", runner.primarySize)];
+      const shots = await shotSizes(runner, page, "cold-start-home");
       if (n < 3 || n > 5) {
         runner.absorb(rec, bucket);
         return { fail: `expected 3-5 catalog tiles, found ${n}`, screenshots: shots };
       }
-      let taps = 0;
-      const idea = page.locator("[data-template-id] a").first();
-      await idea.click();
-      taps += 1;
-      await page.waitForURL(/\/new/, { timeout: 15_000, waitUntil: "commit" });
-      const send = page.getByRole("button", { name: WIZARD_SEND });
-      await send.first().waitFor({ state: "visible", timeout: 20_000 }).catch(() => {});
-      // If autoParse (go=1) doesn't land a preview, click Get the lines (still within the 5-tap budget).
-      if (!(await send.count())) {
-        const parseBtn = page.getByRole("button", { name: WIZARD_PARSE });
-        if (await parseBtn.count()) {
-          await parseBtn.first().click();
-          taps += 1;
-          await send.first().waitFor({ state: "visible", timeout: 90_000 }).catch(() => {});
+      const visible = [];
+      for (const el of await page.locator("[data-template-id]").all()) {
+        const id = (await el.getAttribute("data-template-id")) || "";
+        const title = ((await el.locator("a").innerText().catch(() => "")) || "").replace(/\s+/g, " ").trim();
+        if (id) visible.push({ id, title });
+      }
+      // At least 3 tiles, and always include the one-sided dishwasher tile (even if it's off today's slate).
+      const pick = [];
+      const dish = visible.find((t) => t.id === DISHWASHER_TILE);
+      if (dish) pick.push(dish);
+      for (const t of visible) {
+        if (pick.length >= 3) break;
+        if (!pick.some((p) => p.id === t.id)) pick.push(t);
+      }
+      if (!pick.some((t) => t.id === DISHWASHER_TILE)) {
+        pick.unshift({ id: DISHWASHER_TILE, title: "Dishwasher unloaded before leaving", offSlate: true });
+        if (pick.length > 3) pick.pop();
+      }
+      const results = [];
+      const problems = [];
+      for (let i = 0; i < pick.length; i++) {
+        const t = pick[i];
+        let taps = 0;
+        const onHome = visible.some((v) => v.id === t.id);
+        if (i > 0) {
+          await page.goto("/", { waitUntil: "domcontentloaded" });
+          await page.locator("[data-template-id] a").first().waitFor({ state: "visible", timeout: 8_000 }).catch(() => {});
         }
-      }
-      shots.push(await runner.shot(page, "cold-start-preview", runner.primarySize));
-      if (!(await send.count())) {
-        runner.absorb(rec, bucket);
-        return { fail: `catalog tile did not produce a Send/Post preview (taps=${taps})`, screenshots: shots };
-      }
-      await send.first().click({ timeout: 8_000 }).catch(async () => send.first().click({ force: true }));
-      taps += 1;
-      await page.waitForURL(/\/b\/[^/?]+/, { timeout: 25_000, waitUntil: "commit" }).catch(() => {});
-      const groupSend = page.getByRole("button", { name: /create group and send/i });
-      if ((await groupSend.count()) && !/\/b\//.test(page.url())) {
-        await groupSend.first().click();
+        if (onHome) {
+          await page.locator(`[data-template-id="${t.id}"] a`).first().click();
+          taps += 1;
+        } else {
+          await page.goto(`/new?t=${encodeURIComponent(t.id)}&go=1`, { waitUntil: "domcontentloaded" });
+          taps += 1; // opening the catalog tile
+        }
+        await page.waitForURL(/\/new/, { timeout: 15_000, waitUntil: "commit" }).catch(() => {});
+        const preview = await waitForSendPreview(page, 90_000);
+        taps += preview.extra;
+        const slug = t.id.replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 40);
+        shots.push(...await shotSizes(runner, page, `cold-start-preview-${slug}`));
+        if (preview.clarified) problems.push(`${t.id}: asked a clarify question`);
+        if (!preview.ready) problems.push(`${t.id}: no Send/Post preview (taps=${taps})`);
+        if (taps > 3) problems.push(`${t.id}: ${taps} taps to Send-ready (max 3)`);
+        results.push({ id: t.id, title: t.title, taps, ready: preview.ready, clarified: preview.clarified, offSlate: !!t.offSlate });
+        // Don't post the first two tiles — stay in cold-start so the slate remains.
+        if (i < pick.length - 1) continue;
+        if (!preview.ready) break;
+        const send = page.getByRole("button", { name: WIZARD_SEND });
+        await send.first().click({ timeout: 8_000 }).catch(async () => send.first().click({ force: true }));
         taps += 1;
         await page.waitForURL(/\/b\/[^/?]+/, { timeout: 25_000, waitUntil: "commit" }).catch(() => {});
+        const groupSend = page.getByRole("button", { name: /create group and send/i });
+        if ((await groupSend.count()) && !/\/b\//.test(page.url())) {
+          await groupSend.first().click();
+          taps += 1;
+          await page.waitForURL(/\/b\/[^/?]+/, { timeout: 25_000, waitUntil: "commit" }).catch(() => {});
+        }
+        shots.push(...await shotSizes(runner, page, "cold-start-sent"));
+        results[results.length - 1].taps = taps;
+        results[results.length - 1].landed = /\/b\//.test(page.url());
+        results[results.length - 1].url = page.url();
+        if (!results[results.length - 1].landed) problems.push(`${t.id}: Send did not land on a bet (taps=${taps}, url=${page.url()})`);
+        if (taps > 3) problems.push(`${t.id}: ${taps} taps to post (target 3, max 3 for this pass)`);
       }
-      shots.push(await runner.shot(page, "cold-start-sent", runner.primarySize));
       runner.absorb(rec, bucket);
-      const landed = /\/b\//.test(page.url());
-      if (!landed) return { fail: `did not land on a bet after Send (taps=${taps}, url=${page.url()})`, screenshots: shots };
-      if (taps > 5) return { fail: `tap count ${taps} exceeds max 5`, screenshots: shots };
-      fx.notes.push(`cold-start taps=${taps} (target 3, max 5)`);
-      return { detail: `tiles=${n} taps=${taps} url=${page.url()}`, screenshots: shots };
+      const summary = results.map((r) => `${r.id} taps=${r.taps} ready=${r.ready} clarify=${r.clarified}${r.offSlate ? " off-slate" : ""}${r.landed ? " sent" : ""}`).join("; ");
+      fx.notes.push(`cold-start ${summary}`);
+      if (problems.length) return { fail: problems.join("; "), screenshots: shots, detail: summary };
+      return { detail: `tiles=${n} tried=${results.length} ${summary}`, screenshots: shots };
     } finally {
       await context.close();
     }
@@ -885,11 +1050,57 @@ function attachHelpers(runner) {
       fx.bet = { slug, url: `/b/${slug}` };
       fx.users.a.storage = await context.storageState();
       shots.push(await runner.shot(page, "bet-created", runner.primarySize));
+      shots.push(...await shotSizes(runner, page, "nl-create-bet-created"));
       runner.absorb(rec, bucket);
       const fails = [];
       if (!slug) fails.push("no slug after send");
       if (!defaultOk) fails.push(`default stake was ${JSON.stringify(defaultStake.selected)} (expected Bragging rights selected)`);
       return { fail: fails.length ? fails.join("; ") : undefined, detail: `slug=${slug} defaultStake=${JSON.stringify(defaultStake.selected)}`, screenshots: shots };
+    } finally {
+      await context.close();
+    }
+  });
+
+
+  add("inbox-v1", "Header bell and /inbox render; a v1 event creates an inbox item", async (rec) => {
+    if (!fx.users.b || !fx.bet?.slug) return { skip: "no user B or bet" };
+    const { context, page, bucket } = await runner.newContext();
+    try {
+      await context.addCookies(await cookiesFromStorage(fx.users.b.storage));
+      await page.goto("/", { waitUntil: "domcontentloaded" });
+      const bell = page.getByRole("link", { name: /inbox/i });
+      await bell.first().waitFor({ state: "visible", timeout: 8_000 }).catch(() => {});
+      const shots = await shotSizes(runner, page, "inbox-header-bell");
+      if (runner.opts.sizes.includes("1280x800")) {
+        await page.setViewportSize(VIEWPORTS["1280x800"]);
+        await page.waitForTimeout(250);
+        shots.push(await runner.shot(page, "left-rail", "1280x800"));
+        await page.setViewportSize(VIEWPORTS[runner.primarySize] || VIEWPORTS["390x844"]);
+      }
+      if (!(await bell.count())) {
+        runner.absorb(rec, bucket);
+        return { fail: "header bell / Inbox link missing on home", screenshots: shots };
+      }
+      await page.goto("/inbox", { waitUntil: "domcontentloaded" });
+      const testId = page.locator('[data-testid="inbox"]');
+      await testId.first().waitFor({ state: "visible", timeout: 8_000 }).catch(() => {});
+      const h1 = page.getByRole("heading", { level: 1 });
+      if (!(await testId.count())) {
+        await h1.first().waitFor({ state: "visible", timeout: 8_000 }).catch(() => {});
+      }
+      shots.push(...await shotSizes(runner, page, "inbox-page"));
+      const invited = page.getByText(/invited you/i);
+      await invited.first().waitFor({ state: "visible", timeout: 8_000 }).catch(() => {});
+      runner.absorb(rec, bucket);
+      const marked = (await testId.count()) > 0;
+      const h1Count = await h1.count();
+      if (!marked && h1Count !== 1) {
+        return { fail: `inbox page not identified (data-testid=inbox missing, h1 count=${h1Count})`, screenshots: shots };
+      }
+      if (!(await invited.first().isVisible().catch(() => false))) {
+        return { fail: "invited_to_bet row not visible after group bet create", screenshots: shots };
+      }
+      return { detail: `bell + /inbox (${marked ? "data-testid=inbox" : "one h1"}) with invited_to_bet row visible`, screenshots: shots };
     } finally {
       await context.close();
     }
@@ -952,7 +1163,7 @@ function attachHelpers(runner) {
       let taps = 0;
       const path = invitePathForSlug(share, fx.bet.slug) || share.replace(/^https?:\/\/[^/]+/i, "") || share;
       await page.goto(path, { waitUntil: "domcontentloaded" });
-      const shots = [await runner.shot(page, "invite-logged-out-landing", runner.primarySize)];
+      const shots = await shotSizes(runner, page, "invite-logged-out-landing");
       const landing = await visibleText(page);
       if (/this link is closed/i.test(landing)) {
         runner.absorb(rec, bucket);
@@ -979,7 +1190,7 @@ function attachHelpers(runner) {
       taps += 1;
       await page.waitForURL((u) => u.pathname.startsWith(`/b/${fx.bet.slug}`), { timeout: 25_000, waitUntil: "commit" }).catch(() => {});
       await page.waitForTimeout(800);
-      shots.push(await runner.shot(page, "invite-logged-out-locked", runner.primarySize));
+      shots.push(...await shotSizes(runner, page, "invite-logged-out-locked"));
       const text = await visibleText(page);
       const locked = /you.?re in|locked|your pick/i.test(text) && !/create your account/i.test(await page.locator('input[name="username"]').count() > 0 ? "create your account" : text);
       fx.users.d = { username, email, password: PASSWORD, storage: await context.storageState() };
@@ -1012,7 +1223,7 @@ function attachHelpers(runner) {
       fx.users.e = { username, email, password: PASSWORD, storage: await context.storageState() };
       const path = invitePathForSlug(share, fx.bet.slug) || share.replace(/^https?:\/\/[^/]+/i, "") || share;
       await page.goto(path, { waitUntil: "domcontentloaded" });
-      const shots = [await runner.shot(page, "invite-signed-in-before", runner.primarySize)];
+      const shots = await shotSizes(runner, page, "invite-signed-in-before");
       const landing = await visibleText(page);
       if (/this link is closed/i.test(landing)) {
         runner.absorb(rec, bucket);
@@ -1030,7 +1241,7 @@ function attachHelpers(runner) {
         taps += 1;
       }
       await page.getByText(/you.?re in|locked/i).first().waitFor({ timeout: 15_000 }).catch(() => {});
-      shots.push(await runner.shot(page, "invite-signed-in-locked", runner.primarySize));
+      shots.push(...await shotSizes(runner, page, "invite-signed-in-locked"));
       const text = await visibleText(page);
       fx.users.e.storage = await context.storageState();
       runner.absorb(rec, bucket);
@@ -1146,6 +1357,10 @@ function attachHelpers(runner) {
       }
       await page.waitForURL(/\/b\/[^/?]+/, { timeout: 25_000, waitUntil: "commit" });
       await dismissShareSheet(page);
+      {
+        const m = page.url().match(/\/b\/([^/?#]+)/);
+        if (m) fx.mealsBet = { slug: m[1] };
+      }
       // Favorite = shorter / more negative American odds (or the first Take button on a priced favorite).
       const fav = page.getByRole("button", { name: / at (?:−|-)\d{2,}|take (?:−|-)\d{2,}/i }).first();
       const any = fav.or(page.getByRole("button", { name: / at [+\-−]?\d+| at even|take /i })).first();
@@ -1170,6 +1385,198 @@ function attachHelpers(runner) {
       }
       const whole = /whole units|to win \d|put up \d+ meals?/i.test(slipText);
       return { detail: `meals slip uses whole units (copy_ok=${whole})`, screenshots: shots };
+    } finally {
+      await context.close();
+    }
+  });
+
+
+  add("privacy-stakes", "Logged-out and non-participant viewers of a meals/$ bet get Stakes private and no amounts in HTML/RSC", async (rec) => {
+    const slug = fx.mealsBet?.slug || fx.bet?.slug;
+    if (!slug) return { skip: "no meals or group bet" };
+    const { context, page, bucket } = await runner.newContext();
+    const shots = [];
+    const problems = [];
+    const checkPayloads = async (label) => {
+      const html = await (await page.request.get(`/b/${slug}`)).text();
+      const rsc = await (await page.request.get(`/b/${slug}`, { headers: { RSC: "1", "Next-Router-Prefetch": "1" } })).text();
+      const htmlHits = payloadHasStake(html).concat(dollarHits(html));
+      const rscHits = payloadHasStake(rsc).concat(dollarHits(rsc));
+      if (htmlHits.length) problems.push(`${label} HTML leaked: ${htmlHits.slice(0, 4).join(", ")}`);
+      if (rscHits.length) problems.push(`${label} RSC leaked: ${rscHits.slice(0, 4).join(", ")}`);
+      return { htmlHits, rscHits };
+    };
+    try {
+      // Logged-out visitor
+      await page.goto(`/b/${slug}`, { waitUntil: "domcontentloaded" });
+      await openPickSlip(page);
+      shots.push(...await shotSizes(runner, page, "non-participant-slip"));
+      let text = await visibleText(page);
+      if (!/stakes private/i.test(text)) problems.push(`logged-out slip missing "Stakes private" (got: ${text.slice(0, 160)})`);
+      if (dollarHits(text).length) problems.push(`logged-out slip $: ${dollarHits(text).join(", ")}`);
+      if (/\d+\s*meals? to win|puts up \d+ meals?/i.test(text)) problems.push("logged-out slip showed meal amounts");
+      await checkPayloads("logged-out");
+      // D/E joined the group via the share invite, so they are insiders. Sign up F, who never joined.
+      {
+        const c2 = await runner.newContext();
+        try {
+          const suffix = fx.suffix || "qa";
+          const username = `QA F ${suffix}`;
+          const email = `qa-f-${suffix}@example.com`;
+          await c2.page.goto("/welcome?mode=signup", { waitUntil: "domcontentloaded" });
+          await fillSignup(c2.page, { username, email, password: PASSWORD });
+          fx.users.f = { username, email, password: PASSWORD, storage: await c2.context.storageState() };
+          await c2.page.goto(`/b/${slug}`, { waitUntil: "domcontentloaded" });
+          await openPickSlip(c2.page);
+          shots.push(...await shotSizes(runner, c2.page, "non-participant-signed-in-slip"));
+          text = await visibleText(c2.page);
+          if (!/stakes private/i.test(text)) problems.push(`signed-in non-participant slip missing "Stakes private"`);
+          if (dollarHits(text).length) problems.push(`signed-in non-participant $: ${dollarHits(text).join(", ")}`);
+          const html = await (await c2.page.request.get(`/b/${slug}`)).text();
+          const rsc = await (await c2.page.request.get(`/b/${slug}`, { headers: { RSC: "1", "Next-Router-Prefetch": "1" } })).text();
+          const hh = payloadHasStake(html).concat(dollarHits(html));
+          const rh = payloadHasStake(rsc).concat(dollarHits(rsc));
+          if (hh.length) problems.push(`signed-in non-participant HTML leaked: ${hh.slice(0, 4).join(", ")}`);
+          if (rh.length) problems.push(`signed-in non-participant RSC leaked: ${rh.slice(0, 4).join(", ")}`);
+          runner.absorb(rec, c2.bucket);
+        } finally {
+          await c2.context.close();
+        }
+      }
+      runner.absorb(rec, bucket);
+      if (problems.length) return { fail: problems.join("; "), screenshots: shots };
+      return { detail: `Stakes private on /b/${slug}; no stakeAmount in HTML/RSC`, screenshots: shots };
+    } finally {
+      await context.close();
+    }
+  });
+
+  add("switch-to-points", "Creator sees Switch to points on a lopsided meals bet before anyone picks; non-creator and post-pick do not", async (rec) => {
+    if (!fx.users.a || !fx.users.b) return { skip: "need users A and B" };
+    const shots = [];
+    const problems = [];
+    const aName = fx.users.a.username;
+    const bName = fx.users.b.username;
+    const prompt = `${aName} has won 6 of the last 10 vs ${bName} at ping pong, who wins the next game`;
+    const switchBtn = (page) => page.getByRole("button", { name: /switch to points/i });
+    // Bet 1: confirm offer and that switching works, before anyone else picks.
+    {
+      const { context, page, bucket } = await runner.newContext();
+      try {
+        await context.addCookies(await cookiesFromStorage(fx.users.a.storage));
+        await composeAndParse(page, prompt);
+        await pickStake(page, /meals/i);
+        const offered = await nudgeMealsToMismatch(page);
+        shots.push(...await shotSizes(runner, page, "switch-to-points-preview"));
+        if (!offered && !(await switchBtn(page).count())) {
+          problems.push("create preview never offered Switch to points after nudging odds toward -150");
+        }
+        const slug = await sendPreview(page);
+        fx.pointsBet = { slug };
+        await openPickSlip(page);
+        shots.push(...await shotSizes(runner, page, "switch-to-points-creator"));
+        if (!(await switchBtn(page).count())) problems.push("creator slip missing Switch to points before any pick");
+        else {
+          await switchBtn(page).first().click();
+          await page.getByText(/bragging rights|for points|switched the stake/i).first().waitFor({ timeout: 8_000 }).catch(() => {});
+          await page.waitForTimeout(600);
+          shots.push(...await shotSizes(runner, page, "switch-to-points-after"));
+          const text = await visibleText(page);
+          if (await switchBtn(page).count()) problems.push("Switch to points still offered after a successful switch");
+          if (!/bragging rights|points/i.test(text)) problems.push("after switch, slip did not show points / bragging rights");
+        }
+        runner.absorb(rec, bucket);
+      } finally {
+        await context.close();
+      }
+    }
+    // Non-creator (B is in the group) must not get the switch action on a still-meals lopsided bet.
+    {
+      const { context, page, bucket } = await runner.newContext();
+      try {
+        await context.addCookies(await cookiesFromStorage(fx.users.a.storage));
+        await composeAndParse(page, `${aName} 6/10 vs ${bName} 4/10 at darts, who wins`);
+        await pickStake(page, /meals/i);
+        await nudgeMealsToMismatch(page);
+        const slug = await sendPreview(page);
+        fx.lockedStakeBet = { slug };
+        runner.absorb(rec, bucket);
+      } finally {
+        await context.close();
+      }
+    }
+    if (fx.lockedStakeBet?.slug) {
+      {
+        const { context, page, bucket } = await runner.newContext();
+        try {
+          await context.addCookies(await cookiesFromStorage(fx.users.b.storage));
+          await page.goto(`/b/${fx.lockedStakeBet.slug}`, { waitUntil: "domcontentloaded" });
+          await openPickSlip(page);
+          shots.push(...await shotSizes(runner, page, "switch-to-points-non-creator"));
+          if (await switchBtn(page).count()) problems.push("non-creator was offered Switch to points");
+          const lock = page.getByRole("button", { name: /lock it in/i });
+          if (await lock.count()) {
+            await lock.click();
+            await page.getByText(/you.?re in|locked/i).first().waitFor({ timeout: 15_000 }).catch(() => {});
+          }
+          runner.absorb(rec, bucket);
+        } finally {
+          await context.close();
+        }
+      }
+      {
+        const { context, page, bucket } = await runner.newContext();
+        try {
+          await context.addCookies(await cookiesFromStorage(fx.users.a.storage));
+          await page.goto(`/b/${fx.lockedStakeBet.slug}`, { waitUntil: "domcontentloaded" });
+          await openPickSlip(page);
+          shots.push(...await shotSizes(runner, page, "switch-to-points-after-pick"));
+          if (await switchBtn(page).count()) problems.push("creator was offered Switch to points after a friend picked");
+          runner.absorb(rec, bucket);
+        } finally {
+          await context.close();
+        }
+      }
+    }
+    if (problems.length) return { fail: problems.join("; "), screenshots: shots };
+    return { detail: `creator switch worked on ${fx.pointsBet?.slug || "?"}; non-creator and post-pick hid the offer`, screenshots: shots };
+  });
+
+  add("multi-way", "A 3+ side bet renders sides and odds and can be taken", async (rec) => {
+    if (!fx.users.a) return { skip: "no user A" };
+    const { context, page, bucket } = await runner.newContext();
+    const shots = [];
+    try {
+      await context.addCookies(await cookiesFromStorage(fx.users.a.storage));
+      const me = fx.users.a.username;
+      await composeAndParse(page, `who wins mario kart, ${me}, Dev, or Sam`);
+      shots.push(...await shotSizes(runner, page, "multi-way-preview"));
+      const previewText = await visibleText(page);
+      const previewSides = [/mario|dev|sam/i.test(previewText), /dev/i.test(previewText), /sam/i.test(previewText)].filter(Boolean).length;
+      const slug = await sendPreview(page);
+      fx.multiBet = { slug };
+      const tiles = page.getByRole("button", { name: /(\d+ percent| at [+\-−]?\d+| at even|take )/i });
+      await tiles.first().waitFor({ timeout: 15_000 });
+      const n = await tiles.count();
+      shots.push(...await shotSizes(runner, page, "multi-way-board"));
+      await dismissShareSheet(page);
+      try {
+        await tiles.first().click({ timeout: 8_000 });
+      } catch {
+        await dismissShareSheet(page);
+        await tiles.first().click({ force: true, timeout: 8_000 });
+      }
+      const lock = page.getByRole("button", { name: /lock it in/i });
+      if (await lock.count()) {
+        await lock.click();
+        await page.getByText(/you.?re in|locked/i).first().waitFor({ timeout: 15_000 }).catch(() => {});
+      }
+      shots.push(...await shotSizes(runner, page, "multi-way-taken"));
+      const text = await visibleText(page);
+      runner.absorb(rec, bucket);
+      if (n < 3) return { fail: `expected 3+ sides on the board, found ${n}`, screenshots: shots, detail: previewText.slice(0, 240) };
+      if (!/you.?re in|locked/i.test(text)) return { fail: `multi-way pick did not lock (${n} sides)`, screenshots: shots };
+      return { detail: `slug=${slug} sides=${n} previewNames=${previewSides} locked`, screenshots: shots };
     } finally {
       await context.close();
     }
@@ -1481,6 +1888,52 @@ function attachHelpers(runner) {
   });
 
 
+
+  add("profile-privacy", "Another user's profile does not show settled totals to a visitor", async (rec) => {
+    if (!fx.users.a) return { skip: "no user A" };
+    const path = `/u/${encodeURIComponent(fx.users.a.username)}`;
+    const shots = [];
+    const problems = [];
+    const inspect = async (page, label) => {
+      await page.goto(path, { waitUntil: "domcontentloaded" });
+      shots.push(...await shotSizes(runner, page, `profile-privacy-${label}`));
+      const text = await visibleText(page);
+      const html = await page.content();
+      // Settled totals: the "Net by stake" block with amounts, or per-bet nets on cards.
+      const hasNetHeading = /net by stake/i.test(text);
+      const hasAmounts = dollarHits(text).length > 0 || /[+\-−]\s*\d+(\.\d+)?\s*(pts|points|meals?|cents)?/i.test(text) && /net by stake/i.test(text);
+      const htmlNets = /net by stake/i.test(html) && (/"net"\s*:/.test(html) || dollarHits(html).length > 0 || /StakeNumber/i.test(html));
+      if (hasNetHeading && hasAmounts) problems.push(`${label}: Net by stake amounts visible`);
+      if (hasNetHeading && !/nothing settled yet/i.test(text) && dollarHits(text).length) problems.push(`${label}: dollar totals on profile`);
+      return { text, hasNetHeading };
+    };
+    // Logged-out visitor
+    {
+      const { context, page, bucket } = await runner.newContext();
+      try {
+        const r = await inspect(page, "logged-out");
+        runner.absorb(rec, bucket);
+        if (!new RegExp(fx.users.a.username, "i").test(r.text)) problems.push("logged-out profile missing username");
+      } finally {
+        await context.close();
+      }
+    }
+    // Signed-in other user
+    const other = fx.users.c || fx.users.e || fx.users.b;
+    if (other) {
+      const { context, page, bucket } = await runner.newContext();
+      try {
+        await context.addCookies(await cookiesFromStorage(other.storage));
+        await inspect(page, "other-user");
+        runner.absorb(rec, bucket);
+      } finally {
+        await context.close();
+      }
+    }
+    if (problems.length) return { fail: problems.join("; "), screenshots: shots };
+    return { detail: `profile ${path} hides settled totals from visitors`, screenshots: shots };
+  });
+
   add("invite-locked", "R13: a share link on a settled bet shows locked-before-join, no pick", async (rec) => {
     if (!fx.bet?.slug) return { skip: "no bet" };
     const share = fx.bet.shareUrl || "";
@@ -1489,7 +1942,7 @@ function attachHelpers(runner) {
     try {
       const path = invitePathForSlug(share, fx.bet.slug) || share.replace(/^https?:\/\/[^/]+/i, "") || share;
       await page.goto(path, { waitUntil: "domcontentloaded" });
-      const shots = [await runner.shot(page, "invite-locked", runner.primarySize)];
+      const shots = await shotSizes(runner, page, "invite-locked");
       const text = await visibleText(page);
       runner.absorb(rec, bucket);
       if (!/locked before you joined/i.test(text)) {
@@ -1612,7 +2065,7 @@ function attachHelpers(runner) {
       await confirmUnpay.first().waitFor({ state: "visible", timeout: 5_000 }).catch(() => {});
       if (await confirmUnpay.count()) await confirmUnpay.first().click();
       await page.waitForTimeout(1000);
-      shots.push(await runner.shot(page, "unmark-paid", runner.primarySize));
+      shots.push(...await shotSizes(runner, page, "unmark-paid"));
       const afterUndo = await visibleText(page);
       const markBack = page.getByRole("button", { name: /^mark paid$/i });
       const reverted = (await markBack.count()) > 0 || /owe/i.test(afterUndo);
@@ -1846,6 +2299,9 @@ function writeReport(runner) {
       users: Object.fromEntries(Object.entries(runner.fx.users).map(([k, v]) => [k, { username: v.username, email: v.email }])),
       group: runner.fx.group,
       bet: runner.fx.bet ? { slug: runner.fx.bet.slug } : null,
+      mealsBet: runner.fx.mealsBet || null,
+      pointsBet: runner.fx.pointsBet || null,
+      multiBet: runner.fx.multiBet || null,
     },
     consoleErrors,
     pageErrors,

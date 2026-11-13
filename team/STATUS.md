@@ -8,6 +8,75 @@
 
 ---
 
+## Focused re-run, 6135dbf
+
+**When:** Friday, Nov 13, 2026, 10:03 AM America/New_York  
+**Label:** focused re-run, 6135dbf  
+**Scope:** Took the lock as Callit Product at 9:51:34 AM ET after Design released it at `6135dbf`. Edits only in `team/qa` and this file. Did not edit app code, did not restart `:3100` (already serving `6135dbf`; `Permissions-Policy: camera=(), microphone=(self), geolocation=()`). Did not run `next build` or the unit suite this pass — only `team/` was touched, so those results from earlier on this tree still stand. `team/eval/last-run.json` was left unstaged.
+
+**Tree:** Git tip stayed `6135dbf` (`design D3/D7: mic level trace + timer, desktop left rail, sticky invite actions, private stakes in pick slip, ledger feed/BetCard/quote strip restyle with emoji purge, inbox + bell on the system`, 9:49:54 AM ET).
+
+**e2e:** `node team/qa/e2e.mjs --only welcome,signup-a,cold-start,signup-bc,create-group,join-group,nl-create-bet,inbox-v1,share-link,invite-logged-out,invite-signed-in,non-participant,meals-slip,privacy-stakes,switch-to-points,multi-way,pick-sides,settle-vote,profile-privacy,invite-locked,mark-paid` at 390×844 and 1280×800. First run at 9:58:39 AM ET: **18 passed, 3 failed, 0 skipped** in 225.0s. Two of those fails were harness issues (see below) and were re-checked outside the lifecycle at 10:03 AM ET. Fixtures: suffix `qaf3ltwj`, group `cmwf3mguy00179q6vub6x9p2w` invite `gvmjqs86`, default bet `e39zz3x` (then switched to Money $10 for settle/mark-paid), meals bet `68ru47c`, switch-to-points `y7gqt8p` / locked-stake `emmhmap`, multi-way `uvk2zer`. Report: `team/qa/last-run.md`.
+
+This section replaces the uncommitted “Focused re-run, pass 3 4b29943” write-up. Open items from that pass that this tree supersedes are called out explicitly.
+
+### 1. Lock, HEAD, :3100
+
+- **PASS.** Lock taken with `mkdir team/.lock`, owner `Callit Product`, 9:51:34 AM ET. HEAD was `6135dbf`. `:3100` `/welcome` 200 with the 6135dbf `microphone=(self)` Permissions-Policy. No rebuild.
+
+### 2. Focused e2e (390 and 1280)
+
+- **invite-logged-out: PASS** — 2 taps, locked (`QA D qaf3ltwj`).  
+- **invite-signed-in: PASS** — 1 tap, locked.  
+- **cold-start: PASS** — 5 tiles on the slate; tried 3 including the dishwasher tile. No clarify. Taps: `chores-dishwasher-unloaded-morning` 1, `travel-commute-door-to-door` 1, `fitness-steps-today` 2 then sent. Supersedes the 1a8ff30 / listed P2 cold-start stall and the 4b29943 confirmation. Shots: `team/shots/qa-cold-start-home-390x844.png`, `qa-cold-start-preview-chores-dishwasher-unloaded-morning-390x844.png` (and 1280 pairs), `qa-cold-start-sent-390x844.png`.  
+- **nl-create-bet: PASS** — default stake Bragging rights, slug `e39zz3x`.  
+- **mark-paid + undo: PASS** — two-tap pay, then “Not settled? Undo” reverted the balance; no Settle-Up Saint on a single mark.  
+- **inbox-v1: PASS** — `[data-testid=inbox]` present, invited_to_bet row visible. Supersedes the 4b29943 harness false-fail (“Inbox heading missing”). Shots: `team/shots/qa-inbox-header-bell-390x844.png`, `qa-inbox-header-bell-1280x800.png`, `qa-inbox-page-390x844.png`, `qa-inbox-page-1280x800.png`.  
+- **non-participant: PASS** — no $ amounts on the public `/b/` view.  
+- **meals-slip: PASS** — whole units, never fractions (`68ru47c`).  
+- Prereqs (welcome, signup-a/bc, create-group, join-group, share-link, pick-sides, settle-vote, invite-locked) all passed.
+
+### 3. Switch to points
+
+- **PASS** (e2e, 65.9s). Creator saw “Switch to points” on a lopsided meals bet (amount 1, odds nudged to about −144 / 59%, rounding more than 25% off fair) in the preview and on the slip before anyone picked, and the switch landed on bragging rights / points (`y7gqt8p`). Non-creator B did not get the button; after B picked, the creator no longer got it (`emmhmap`).  
+- Shots: `team/shots/qa-switch-to-points-preview-390x844.png`, `qa-switch-to-points-creator-390x844.png`, `qa-switch-to-points-after-390x844.png`, `qa-switch-to-points-non-creator-390x844.png`, `qa-switch-to-points-after-pick-390x844.png` (and 1280 pairs).
+
+### 4. Multi-way
+
+- **PASS** (product). Composer prompt “who wins mario kart, me, Dev, or Sam” rendered three sides (QA A, Dev, Sam) at 33% / +200 in the preview and on the board (`uvk2zer`). The first e2e click timed out because the post-create “Your line is up” share sheet was still up (harness race, not a missing-sides bug). A follow-up at 10:03 AM ET dismissed the sheet, took QA A’s side, and locked (“You’re in … Waiting for someone to take the other side”; live line moved to 43% / +133).  
+- The e2e step now waits for the sheet, dismisses it (including `[data-close]`), and force-clicks if needed.  
+- Shots: `team/shots/qa-multi-way-preview-390x844.png`, `qa-multi-way-board-390x844.png`, `qa-multi-way-taken-390x844.png` (and 1280 preview/board).
+
+### 5. Privacy, checked from the outside
+
+- **`/b/` stakes: PASS.** Logged-out curl of HTML and RSC for meals `68ru47c` and money `e39zz3x`: `"stakeAmount":null`, `"stakeLabel":"Stakes private"`, no meal-amount phrases, and no real currency once script/style and Next flight ids (`"$21"`) are stripped. The first e2e fail was a harness false positive (`dollarHits` matching flight ids like `$1` / `$21`) plus a wrong “non-participant”: users D and E had joined the group via the share invite, so they are insiders and correctly saw “You put up 1 meal to win 2.”  
+- Logged-out slip shows “Stakes private” / “Amounts show once you’re in the bet.” A signed-in outsider (previous-run `QA A qaf29eyk`, not in this group) on `/b/68ru47c` and `/b/e39zz3x` also got “Stakes private” and no amounts (10:03 AM ET). The step now signs up a fresh user F who never joined the group, and greps payloads after stripping flight ids.  
+- Shots: `team/shots/qa-non-participant-slip-390x844.png`, `qa-non-participant-slip-1280x800.png`, `qa-privacy-outsider-68ru47c-390x844.png`, `qa-privacy-outsider-e39zz3x-390x844.png`. The signed-in-E shots (`qa-non-participant-signed-in-slip-*`) are insiders and should not be read as a leak.
+- **Profile settled totals: FAIL (new P1).** A logged-out visitor (and another signed-in user) on `/u/QA%20A%20qaf3ltwj` sees **Net by stake → Money −$10**, plus the public record (0–1, 0% win rate, W0, 6 bets called). `6135dbf` hid `myNet` on `BetCard` for visitors, but `app/u/[username]/page.tsx` still renders the “Net by stake” / `StakeNumber` block with no `isMe` gate (lines 136–150). Shots: `team/shots/qa-profile-privacy-logged-out-390x844.png`, `qa-profile-privacy-logged-out-1280x800.png`, `qa-profile-privacy-other-user-390x844.png`.
+
+### 6. Documentary screenshots (visual review)
+
+- **Restyled bell:** `qa-inbox-header-bell-390x844.png` / `…-1280x800.png` — header bell with a green unread dot, on-brand on the dark chrome.  
+- **Filled /inbox:** `qa-inbox-page-390x844.png` / `…-1280x800.png` — one “Inbox” h1, “Turn on notifications,” `invited_to_bet` row “QA A qaf3ltwj invited you to a bet” with a green pip. Clean, on-brand. Desktop inbox also shows the left rail.  
+- **1280 left rail:** `qa-left-rail-1280x800.png` — 240px rail with Home (active), Feed, primary “+ Call it,” Rivals, Groups; bottom nav hidden. On-brand. Supersedes the “no desktop rail” part of the older desktop P2 (still not a full market desktop).  
+- **Invite at 390:** `qa-invite-logged-out-landing-390x844.png` — “A friend invited you,” sides and odds, “Pick a side to lock it in” / “Create account first.” Money chip says “IOU, not real money”; the $10 amount is not shown. Sticky invite actions look finished. Truncated side labels (“QA …”, “qaf…”) are tight but readable.  
+- **Non-participant slip:** `qa-non-participant-slip-390x844.png` — “Stakes private” as required.  
+- **Not product defects:** the circular “N” that sits on the sticky CTA and near the footer in almost every `:3100` shot is the Next.js dev indicator, not a Callit monogram or a leftover Home tab.
+
+### 7. New / superseded bugs
+
+- **New P1 — profile settled totals leak to visitors.** See §5. File hint: `app/u/[username]/page.tsx` ~136–150.  
+- **Superseded:** cold-start P1/P2 stall (dishwasher / one-sided tile clarifies) — fixed in product (`4cf4bb6` / template mode) and passing here.  
+- **Superseded:** inbox-v1 “Inbox heading missing” — harness false-fail; test now keys off `data-testid=inbox` or a single h1, plus a visible invited-you row, and it passed.  
+- **Harness-only (fixed in this commit, not a product bug):** share-sheet intercept on multi-way take; privacy `$` grep of Next flight ids; using share-invite users as “non-participants.”  
+- Unchanged production gaps: notifications outbox still does not actually send without a local `CRON_SECRET` / VAPID (inbox + bell + v1 rows do work); lawyer review; real-phone preview; `--prod-url-check` before a production `APP_URL`.
+
+### Verdict for this focused pass
+
+Core loop, invites, cold-start, inbox/bell, meals whole-units, switch-to-points, multi-way create-and-take, and `/b/` stake privacy all hold on `6135dbf`. The remaining product fail from this pass is profile privacy: settled net-by-stake amounts are still public. Still not a production ship — lawyer review, real-phone preview, and a sending notify outbox remain.
+
+---
+
 ## North-star requirements
 
 | # | Requirement | Status | Evidence | Gap |
@@ -32,11 +101,13 @@
 None confirmed on this authoritative run.
 
 ### P1
-None confirmed. The earlier P1 “undo paid does not revoke badges” was addressed in `f03dc2e` (`unmarkPaid` → `revokeUnearnedPaidBadges`). This e2e run could not earn Settle-Up Saint on a single mark, so revoke was not observed end-to-end.
+1. **Profile “Net by stake” totals are visible to visitors.** Logged-out and other-user views of `/u/QA A qaf3ltwj` show Money −$10 (and the record line). `6135dbf` hid `myNet` on bet cards but left the Net by stake block ungated in `app/u/[username]/page.tsx` (~136–150). Shots: `team/shots/qa-profile-privacy-logged-out-390x844.png`. Found in the 6135dbf focused re-run.
+
+The earlier P1 “undo paid does not revoke badges” was addressed in `f03dc2e` and remains unit-covered; not re-earned in e2e (Saint needs 5 marks).
 
 ### P2
-1. **Cold-start catalog idea can stall before a Send preview.** On this run the first tile was “Dishwasher unloaded before leaving.” After the tile tap (and a follow-up “Get the lines” tap) the composer showed “Who is the other side in this dishwasher bet?” (Roommate / Friend / Other / Type it) and never reached Send (taps=2, 111s). Shots: `team/shots/qa-cold-start-home-390x844.png`, `qa-cold-start-preview-390x844.png`. A same-commit run at 7:33 AM ET had passed this step in 11.5s (tiles=5, taps=2 to `/b/vd9umyg`), so the happy path still works when the idea already names two sides. Framer also starts tiles at opacity 0 — the home shot often shows only one idea painted.
-2. **Desktop is improved but not a full market desktop.** D2b added a left-rail composer on the cold-start home at 1280. `desktop-screens` passed at 1280×800. Inviter row on the bet page was not separately asserted.
+1. ~~**Cold-start catalog idea can stall before a Send preview.**~~ **Superseded on 6135dbf (and already on 4b29943).** Dishwasher and two other tiles reached Send in ≤ 2 taps with no clarify. See the focused 6135dbf section.
+2. **Desktop is improved but not a full market desktop.** 6135dbf ships a real 240px left rail at lg+ (`qa-left-rail-1280x800.png`); bottom nav is hidden. Still not a full market desktop.
 3. **Zero-emoji constraint still not fully met.** Product UI still ships emojis in places (welcome, badges, standing actions).
 4. **Hyphen minus on share cards** was not visually re-checked on the OG PNG this pass. `lib/market-view.ts` now has a real minus (U+2212) helper (D2b).
 
