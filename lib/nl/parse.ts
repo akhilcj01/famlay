@@ -12,15 +12,37 @@
  */
 import { type Category, CATEGORIES, detectCategory } from "../categories";
 import { formatPct } from "../odds/american";
-import { buildMarket, h2hOdds, pooledRate, shootingOdds, shrinkRate, totalMarket, videoGameOdds } from "../odds/models";
-import { TEAMS, type TeamRating } from "../odds/teams";
-import type { BetInput, H2HInput, Market, ParsedBet, ShootingInput, VideoGameInput } from "../odds/types";
+import { buildMarket, h2hOdds, pooledRate, resolveTeam, shootingOdds, shrinkRate, totalMarket } from "../odds/models";
+import type { TeamRating } from "../odds/teams";
+import type { BetInput, H2HInput, Market, ParsedBet, Research, ShootingInput, VideoGameInput } from "../odds/types";
 import { extractStatedLines, type StatedTotal } from "./lines";
+import {
+  assignTeams,
+  BTTS_ASK,
+  clubAliases,
+  clubEdgeLogit,
+  clubMentions,
+  clubsIn,
+  FC_GOALS_PER_SIDE,
+  FC_TEXT,
+  fcEvent,
+  FIRST_SCORE,
+  isTeamName,
+  peopleMatch,
+  proMentions,
+  skillLogit,
+  squadEdgeLogit,
+  squadRatings,
+  VIDEO_GAME_TEXT,
+  WINNER_ASK,
+  winsByAsk,
+  YES_NO_ASK,
+} from "./videogame";
 
 export type ParseCtx = { me?: string; friends?: string[]; vig?: number };
 
 const STOP = new Set(
-  "midnight noon morning afternoon evening later now who which what whoever the a an and or but game games night tonight today tomorrow can will would does do did is are was first most more less fewer faster slower rematch dare o/u ou over under total combined each per with in on at to for of by from it this that these those my our your their his her me i we us they them friend friends players people player team teams match round set best bo vs versus v time back again him catan chess fifa fc mario kart burrito pizza".split(
+  "midnight noon morning afternoon evening later now who which what whoever the a an and or but game games night tonight today tomorrow can will would does do did is are was first most more less fewer faster slower rematch dare o/u ou over under total combined each per with in on at to for of by from it this that these those my our your their his her me i we us they them friend friends players people player team teams squad squads side sides club clubs boys lads match round set best bo vs versus v time back again him catan chess fifa fc mario kart burrito pizza".split(
     " ",
   ),
 );
@@ -50,6 +72,10 @@ export type Extracted = {
   timeLimit: { value: number; unit: string } | null;
   teams: TeamRating[];
   favorite: { name: string; strength: 1 | 2 } | null;
+  /** A console / video game: clubs and teams are labels, the people are the sides. */
+  videoGame: boolean;
+  /** "my 88 rated squad vs his 91" (FC Ultimate Team). */
+  squads: { mine: number; theirs: number } | null;
 };
 
 const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
@@ -64,36 +90,6 @@ function canonicalName(raw: string, ctx: ParseCtx): string | null {
   if (STOP.has(n.toLowerCase()) || /^\d/.test(n)) return null;
   if (n.length > 24) return null;
   return n;
-}
-
-/** Everyday club nicknames ("Barca vs Madrid"). "madrid" alone is Real, never Atlético (see findTeamsIn). */
-const CLUB_NICKNAMES: Record<string, string[]> = { barcelona: ["barca", "barça"], "real-madrid": ["madrid"], "man-city": ["man city"], "man-united": ["man united", "man utd"] };
-
-function teamAliases(t: TeamRating): string[] {
-  const base = [t.name, t.id.replace(/-/g, " "), t.name.replace(/^(fc|ac|as|sl|sc|afc)\s+|\s+(fc|cf|afc)$/i, ""), ...(CLUB_NICKNAMES[t.id] ?? [])];
-  return [...new Set(base.map((n) => n.toLowerCase().trim()).filter((n) => n.length >= 4))];
-}
-
-function findTeamsIn(text: string): TeamRating[] {
-  const lower = ` ${text.toLowerCase()} `;
-  const hits: { t: TeamRating; at: number }[] = [];
-  for (const t of TEAMS) {
-    let at = -1;
-    for (const n of teamAliases(t)) {
-      const m = new RegExp(`${n === "madrid" ? "(?<!(atletico|atlético|de))" : ""}[^a-z]${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[^a-zç]`).exec(lower);
-      if (m) {
-        at = m.index;
-        break;
-      }
-    }
-    // Upper-case 3-letter codes (PSG, MCI) only when written in caps.
-    if (at < 0 && new RegExp(`\\b${t.short}\\b`).test(text)) at = text.indexOf(t.short);
-    if (at >= 0) hits.push({ t, at });
-  }
-  return hits
-    .sort((a, b) => a.at - b.at)
-    .map((h) => h.t)
-    .filter((t, i, xs) => xs.findIndex((x) => x.id === t.id) === i);
 }
 
 export function extract(raw: string, ctx: ParseCtx = {}): Extracted {
@@ -152,21 +148,29 @@ export function extract(raw: string, ctx: ParseCtx = {}): Extracted {
   const tM = /\bunder\s+(\d+(?:\.\d+)?)\s*(min(?:ute)?s?|sec(?:ond)?s?|hours?|hrs?)\b/i.exec(text);
   const timeLimit = tM ? { value: Number(tM[1]), unit: tM[2].toLowerCase().startsWith("s") ? "sec" : tM[2].toLowerCase().startsWith("h") ? "hr" : "min" } : null;
 
-  const teams = findTeamsIn(text);
-  const teamWords = new Set(teams.flatMap((t) => [...teamAliases(t), t.short.toLowerCase()].flatMap((a) => [a, ...a.split(" ")])));
+  const teams = clubsIn(text);
+  const fcText = FC_TEXT.test(text);
+  const teamWords = new Set(teams.flatMap((t) => [...clubAliases(t, fcText), t.short.toLowerCase()].flatMap((a) => [a, ...a.split(" ")])));
+  // Video games (FC 26, 2K, Madden): clubs, pro teams and their cities are labels, never people.
+  const videoGame = category === "video_games" || VIDEO_GAME_TEXT.test(text);
+  const known = new Set([ctx.me, ...(ctx.friends ?? [])].filter(Boolean).map((k) => k!.toLowerCase()));
+  const isTeam = (n: string) => !known.has(n.toLowerCase()) && (teamWords.has(n.toLowerCase()) || (videoGame && isTeamName(n, text)));
 
   // Participants: "A vs B (vs C)", "A, B, C and D", plus any known friend mentioned.
   const found: { name: string; at: number }[] = [];
   const add = (rawName: string | undefined, at: number) => {
     if (!rawName) return;
     const n = canonicalName(rawName, ctx);
-    if (!n || teamWords.has(n.toLowerCase())) return;
+    if (!n || isTeam(n)) return;
     if (!found.some((f) => f.name.toLowerCase() === n.toLowerCase())) found.push({ name: n, at });
   };
   const vsRe = /([\p{L}][\p{L}\p{N}'.-]*)\s+(?:vs\.?|v\.?|versus|against)\s+([\p{L}][\p{L}\p{N}'.-]*)/giu;
   for (const m of text.matchAll(vsRe)) {
     // "I got him this time vs rishi": no name on the left of "vs", so the speaker is that side.
-    const left = canonicalName(m[1], ctx) ?? (ctx.me && SPEAKER_RE.test(text.slice(0, m.index)) && canonicalName(m[2], ctx) ? ctx.me : undefined);
+    // "I have Boston vs AJ" (2K): a team on the left of "vs" a person is the speaker's side too.
+    const named = canonicalName(m[1], ctx);
+    const right = canonicalName(m[2], ctx);
+    const left = named && !isTeam(named) ? named : ctx.me && SPEAKER_RE.test(text.slice(0, m.index)) && right && !isTeam(right) ? ctx.me : undefined;
     add(left, m.index ?? 0);
     add(m[2], (m.index ?? 0) + m[0].length - m[2].length);
   }
@@ -209,6 +213,12 @@ export function extract(raw: string, ctx: ParseCtx = {}): Extracted {
   }
   for (const s of stats) add(s.name, text.indexOf(s.name));
   if (record) add(record.name, text.indexOf(record.name));
+  // A video-game head-to-head names one friend and the speaker ("I am better than TJ", "me (Spurs)
+  // vs AJ (Gunners)", "I'm the Citizens"): the speaker is the other side, where they first appear.
+  if (videoGame && ctx.me && found.length === 1 && found[0].name !== ctx.me) {
+    const sp = new RegExp(SPEAKER_RE.source, "gi").exec(text);
+    if (sp) found.push({ name: ctx.me, at: sp.index });
+  }
   let participants = found.sort((a, b) => a.at - b.at).map((f) => f.name);
 
   // Team sides: "our team vs Akhil's", "my squad vs TJ's team" -> "Our team" / "Akhil's team".
@@ -241,7 +251,7 @@ export function extract(raw: string, ctx: ParseCtx = {}): Extracted {
     if (n) favorite = { name: n, strength: 1 };
   }
 
-  return { text, category, participants, nPlayers, ou, stats, record, bestOf, timeLimit, teams, favorite };
+  return { text, category, participants, nPlayers, ou, stats, record, bestOf, timeLimit, teams, favorite, videoGame, squads: squadRatings(text) };
 }
 
 const HIST_NEG = "late|missed|forgot|failed|skipped|bailed|flaked|cancell?ed|no[- ]showed|overslept|lost";
@@ -314,14 +324,197 @@ export function statedTotal(key: string, ou: NonNullable<Extracted["ou"]>, vig: 
   return totalMarket(key, `${unitLabel(unit)} ${ou.line}`, dist.map((d) => d / s), ou.line, unit, vig);
 }
 
-export function parseBetText(raw: string, ctx: ParseCtx = {}): ParsedBet {
+/**
+ * The two people of an FC / FIFA head-to-head, or null when the bet is not one: an FC text (or a
+ * video game naming two clubs) with exactly two people, or two clubs and at most one person (the
+ * user, else "Opponent", fills the open seat). Clubs never fill a seat (eval-012/063-066).
+ */
+function fcSides(x: Extracted, ctx: ParseCtx): string[] | null {
+  const fc = FC_TEXT.test(x.text) || (x.videoGame && x.teams.length >= 2);
+  if (!fc || x.stats.length >= 2 || x.record) return null;
+  const people = [...x.participants];
+  if (x.teams.length >= 2 && people.length < 2) {
+    if (ctx.me && !people.includes(ctx.me)) people.unshift(ctx.me);
+    if (people.length < 2) people.push("Opponent");
+    if (people.length < 2) people.unshift("Player A");
+  }
+  return people.length === 2 ? people : null;
+}
+
+/**
+ * An FC head-to-head between two people, with only the markets the text asks for:
+ *   - the people's match winner (draw-no-bet; first unless something else was asked),
+ *   - "TJ wins by 2+" -> a handicap TJ -1.5 / Akhil +1.5 (eval-065),
+ *   - "first to score" -> a two-way between the people (eval-066), instead of the winner,
+ *   - "will there be a red card, yes or no" -> a Yes/No at the event's base rate, first (eval-039),
+ *   - a stated O/U at the user's number as the fair line.
+ * Clubs label the people's outcomes ("Akhil (BAR)") and, with stated squad ratings and "I am
+ * better" hints, price the winner (lib/nl/videogame.ts). Research ratings, when given, replace the
+ * seeded club ratings. Two clubs -> a VIDEO_GAME input (research can re-rate them), else ANY.
+ */
+function fcPeopleBet(x: Extracted, people: string[], title: string, ctx: ParseCtx, vig: number, research: Research | null): { markets: Market[]; why: string[]; input: BetInput } {
+  const why: string[] = [];
+  const [a, b] = people;
+  const resolve = (w: string) => canonicalName(w, ctx);
+  const mentions = x.teams.length >= 2 ? clubMentions(x.text).filter((m) => x.teams.slice(0, 2).some((t) => t.id === m.team.id)) : proMentions(x.text);
+  const owner = assignTeams(x.text, mentions, people, { me: ctx.me, resolve });
+  const clubOf = (p: string) => [...owner.entries()].find(([, who]) => who === p)?.[0] ?? null;
+  const tag = (p: string) => {
+    const k = clubOf(p);
+    const m = k ? mentions.find((mm) => mm.key === k) : null;
+    return m ? `${p} (${m.label})` : p;
+  };
+
+  // ---- the edge (logit, A over B) ----
+  let edge = 0;
+  let teamA: TeamRating | null = null;
+  let teamB: TeamRating | null = null;
+  if (x.teams.length >= 2) {
+    const idA = clubOf(a)?.slice(3) ?? x.teams[0].id;
+    const idB = clubOf(b)?.slice(3) ?? x.teams.find((t) => t.id !== idA)!.id;
+    teamA = resolveTeam(idA, research?.teamA);
+    teamB = resolveTeam(idB, research?.teamB);
+    const ovr = (t: TeamRating) => (t.att + t.mid + t.def) / 3;
+    const club = clubEdgeLogit(ovr(teamA), ovr(teamB));
+    edge += club;
+    why.push(
+      `${tag(a)} has ${teamA.name} (${Math.round(ovr(teamA))}), ${tag(b)} has ${teamB.name} (${Math.round(ovr(teamB))})${research?.teamA ? ", ratings from research" : ""}: ${
+        club === 0 ? "same star band, so the clubs barely matter" : `a small edge to ${club > 0 ? a : b}`
+      }. The players decide it.`,
+    );
+  }
+  if (x.squads && ctx.me && people.includes(ctx.me)) {
+    const s = squadEdgeLogit(x.squads.mine, x.squads.theirs) * (a === ctx.me ? 1 : -1);
+    edge += s;
+    why.push(`Squads rated ${x.squads.mine} vs ${x.squads.theirs}: ${x.squads.mine === x.squads.theirs ? "even" : `an edge to ${x.squads.mine > x.squads.theirs ? ctx.me : people.find((p) => p !== ctx.me)}`}.`);
+  }
+  if (x.favorite && people.includes(x.favorite.name)) {
+    edge += skillLogit(x.favorite.strength) * (x.favorite.name === a ? 1 : -1);
+    why.push(`${x.favorite.name} is ${x.favorite.strength === 2 ? "way " : ""}better, so ${x.favorite.name} is the favorite.`);
+  }
+  const g = peopleMatch(edge);
+
+  // ---- what was asked ----
+  const by = winsByAsk(x.text, resolve);
+  const first = FIRST_SCORE.test(x.text);
+  const event = fcEvent(x.text);
+  const yesNo = YES_NO_ASK.test(x.text) || (event != null && /\b(will|any|is there)\b/i.test(x.text));
+  const markets: Market[] = [];
+  if (by && by.n >= 1) {
+    const subj = by.who && people.includes(by.who) ? by.who : a;
+    const other = subj === a ? b : a;
+    const gb = peopleMatch(edge, by.n);
+    const p = subj === a ? gb.aBy : gb.bBy;
+    const line = -(by.n - 0.5);
+    markets.push(
+      buildMarket(
+        "spread",
+        "moneyline",
+        `${subj} wins by ${by.n}+`,
+        [
+          { key: "a", label: `${tag(subj)} ${line}`, prob: p },
+          { key: "b", label: `${tag(other)} +${-line}`, prob: 1 - p },
+        ],
+        vig,
+        { line, unit: "goals" },
+      ),
+    );
+    why.push(`${subj} winning by ${by.n} or more is a ${line} handicap: ${formatPct(p)} from a Poisson goals model of this matchup.`);
+  }
+  if (yesNo) {
+    const p = event?.p ?? YES_PRIOR.video_games;
+    markets.push(
+      buildMarket(
+        "yn",
+        "prop",
+        event?.label ?? title,
+        [
+          { key: "yes", label: "Yes", prob: p },
+          { key: "no", label: "No", prob: 1 - p },
+        ],
+        vig,
+      ),
+    );
+    why.push(event ? `${event.label} happens in about ${formatPct(p)} of friendly FC games, so No is the favorite.` : "A yes/no call with no data opens at 50/50.");
+  }
+  if (BTTS_ASK.test(x.text)) {
+    markets.push(
+      buildMarket(
+        "btts",
+        "prop",
+        "Both teams score",
+        [
+          { key: "yes", label: "Yes", prob: g.btts },
+          { key: "no", label: "No", prob: 1 - g.btts },
+        ],
+        vig,
+      ),
+    );
+    why.push(`Both teams score: ${formatPct(g.btts)} at about ${(2 * FC_GOALS_PER_SIDE).toFixed(1)} goals a game.`);
+  }
+  if (first) {
+    markets.push(
+      buildMarket(
+        "first",
+        "moneyline",
+        "First to score",
+        [
+          { key: "a", label: tag(a), prob: g.firstA },
+          { key: "b", label: tag(b), prob: 1 - g.firstA },
+        ],
+        vig,
+      ),
+    );
+    why.push("First to score: a 0-0 is rare in FC (about 1%) and pushes.");
+  }
+  if (!first || WINNER_ASK.test(x.text) || by || yesNo) {
+    markets.push(
+      buildMarket(
+        "ml",
+        "moneyline",
+        WINNER_LABEL.video_games,
+        [
+          { key: "a", label: tag(a), prob: g.pA },
+          { key: "b", label: tag(b), prob: 1 - g.pA },
+        ],
+        vig,
+      ),
+    );
+    why.push(edge === 0 ? `No edge given, so ${a} vs ${b} opens even. A draw pushes.` : `${a} ${formatPct(g.pA)}, ${b} ${formatPct(1 - g.pA)}; a draw pushes.`);
+  }
+  if (x.ou) {
+    markets.push(statedTotal("total", { ...x.ou, unit: x.ou.unit || "goals" }, vig));
+    const t = markets[markets.length - 1];
+    t.label = `Total goals ${x.ou.line}`;
+    why.push(`O/U ${x.ou.line} goals is your number, treated as the fair line.`);
+  }
+
+  const game = /\bfc ?(\d\d)\b/i.exec(x.text);
+  const input: BetInput =
+    teamA && teamB
+      ? ({
+          template: "VIDEO_GAME",
+          game: game ? `FC ${game[1]}` : /fifa/i.test(x.text) ? "FIFA" : "FC 26",
+          playerA: a,
+          playerB: b,
+          teamA: teamA.id === "custom" ? teamA.name : teamA.id,
+          teamB: teamB.id === "custom" ? teamB.name : teamB.id,
+          skill: x.favorite && people.includes(x.favorite.name) ? (x.favorite.name === a ? 1 : -1) * x.favorite.strength : 0,
+        } satisfies VideoGameInput)
+      : { template: "ANY", prompt: x.text, participants: people, category: x.category };
+  return { markets, why, input };
+}
+
+export function parseBetText(raw: string, ctx: ParseCtx = {}, opts: { research?: Research | null } = {}): ParsedBet {
   const x = extract(raw, ctx);
   const vig = ctx.vig ?? 0;
   const title = titleFrom(x.text) || "Custom bet";
   const why: string[] = [];
   let markets: Market[] = [];
   let input: BetInput | null = null;
+  let people: string[] | null = null;
   const [pA, pB] = x.participants;
+  const fcPeople = fcSides(x, ctx);
 
   // 1) Shooting challenge with stats -> binomial model
   if (x.stats.length >= 2) {
@@ -381,27 +574,13 @@ export function parseBetText(raw: string, ctx: ParseCtx = {}): ParsedBet {
     }
     input = hi;
   }
-  // 3) FC / FIFA with two real teams -> Poisson soccer
-  else if (x.teams.length >= 2 && (x.category === "video_games" || /\b(fc ?\d\d|fifa)\b/i.test(x.text))) {
-    const vi: VideoGameInput = {
-      template: "VIDEO_GAME",
-      game: /\bfc ?(\d\d)\b/i.exec(x.text) ? `FC ${/\bfc ?(\d\d)\b/i.exec(x.text)![1]}` : "FC 26",
-      playerA: pA ?? ctx.me ?? "Player A",
-      playerB: pB ?? ctx.friends?.[0] ?? "Player B",
-      teamA: x.teams[0].id,
-      teamB: x.teams[1].id,
-      skill: x.favorite ? (x.favorite.name === pA ? 1 : -1) * x.favorite.strength : 0,
-    };
-    const r = videoGameOdds(vi, vig);
+  // 3) FC / FIFA head-to-head between two people (clubs, squad ratings and skill only price it)
+  else if (fcPeople) {
+    const r = fcPeopleBet(x, fcPeople, title, ctx, vig, opts.research ?? null);
     markets = r.markets;
     why.push(...r.why);
-    if (x.ou) {
-      const base = markets.find((m) => m.key === "total");
-      if (base?.dist && !markets.some((m) => m.line === x.ou!.line)) {
-        markets.splice(1, 0, totalMarket("total_user", `Total goals ${x.ou.line}`, base.dist, x.ou.line, "goals", vig));
-      }
-    }
-    input = vi;
+    input = r.input;
+    people = fcPeople;
   }
   // 4) Generic: winner market among N players, or a yes/no claim, plus any stated line.
   else {
@@ -503,7 +682,7 @@ export function parseBetText(raw: string, ctx: ParseCtx = {}): ParsedBet {
   }
 
   // "first scorer", "who scores first": a yes/no on the first side, leaning with the moneyline.
-  if (/\bfirst (?:to )?(?:score|scorer|goal|basket|bucket|point)\b|\bscores? first\b/i.test(x.text) && markets.length) {
+  if (!fcPeople && /\bfirst (?:to )?(?:score|scorer|goal|basket|bucket|point)\b|\bscores? first\b/i.test(x.text) && markets.length) {
     const ml = markets.find((m) => m.kind === "moneyline" && m.outcomes.length >= 2);
     const who = ml?.outcomes[0].label ?? pA;
     if (who) {
@@ -555,7 +734,7 @@ export function parseBetText(raw: string, ctx: ParseCtx = {}): ParsedBet {
   return {
     title,
     category: x.category,
-    participants: input && "participants" in input ? input.participants : x.participants,
+    participants: people ?? (input && "participants" in input ? input.participants : x.participants),
     markets,
     why,
     source: "math",

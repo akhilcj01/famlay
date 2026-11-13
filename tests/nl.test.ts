@@ -64,11 +64,13 @@ describe("bet-on-anything fallback parser", () => {
     expect(r.markets[0].outcomes[0].prob).toBeCloseTo(0.682, 2);
   });
 
-  it("FC teams route into the Poisson model, team names are not players", () => {
+  it("FC teams are labels on the people's two-way match, never players; only the asked markets", () => {
     const r = valid("AJ vs Rishi FC 26, Real Madrid vs Barcelona, o/u 3.5 goals");
     expect(r.input.template).toBe("VIDEO_GAME");
     expect(r.participants).toEqual(["AJ", "Rishi"]);
-    expect(r.markets[0].outcomes).toHaveLength(3); // 1X2
+    // Match winner between the people (a draw pushes) + the stated total, nothing else.
+    expect(r.markets.map((m) => [m.kind, m.line ?? null])).toEqual([["moneyline", null], ["total", 3.5]]);
+    expect(r.markets[0].outcomes.map((o) => o.label)).toEqual(["AJ (RMA)", "Rishi (BAR)"]);
   });
 
   it("solo claims become yes/no with category priors", () => {

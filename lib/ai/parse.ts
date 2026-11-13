@@ -3,7 +3,6 @@ import { z } from "zod";
 import { CATEGORY_KEYS, isCategory } from "../categories";
 import { needsWebSearch, parseBetText, type ParseCtx } from "../nl/parse";
 import { buildMarket } from "../odds/models";
-import { videoGameOdds } from "../odds/models";
 import type { Market, ParsedBet } from "../odds/types";
 import { REFUSE_CATEGORIES } from "../validation";
 import { extractStatedLines } from "../nl/lines";
@@ -378,15 +377,16 @@ export async function parseBet(raw: string, ctx: ParseBetCtx): Promise<ParseResu
   if (!ctx.useAi) return asBet(fix(fallback), "math");
 
   if (fallback.input.template === "VIDEO_GAME") {
+    // An FC match between two people with two clubs (lib/nl/parse.ts fcPeopleBet): research only
+    // re-rates the clubs. The sides stay the people and the markets stay the ones the text asked for.
     const r = await research(fallback.input, ctx.userId, ctx.ai);
     // Research failing only affects pricing: the seeded ratings + math still price a parsed bet.
     if (!r) return asBet(fix(fallback), "math");
-    const priced = videoGameOdds(fallback.input, vig, r);
-    const tag = (ms: Market[]) => ms.map((m) => ({ ...m, oddsSource: "ai" as const }));
-    // keep any user-stated line the rules parser inserted
-    const extra = fallback.markets.filter((m) => m.key === "total_user").map((m) => ({ ...m, oddsSource: "math" as const }));
-    const markets = tag(priced.markets);
-    return asBet(fix({ ...fallback, ...priced, markets: [markets[0], ...extra, ...markets.slice(1)] }), "ai");
+    const priced = parseBetText(text, ctx, { research: r });
+    // Markets priced off the researched ratings are "ai"; stated lines and base rates stay "math".
+    const RATED = /^(ml|spread|first)/;
+    const markets = priced.markets.map((m) => ({ ...m, oddsSource: RATED.test(m.key) ? ("ai" as const) : ("math" as const) }));
+    return asBet(fix({ ...priced, markets, source: "research+math", research: r }), "ai");
   }
   if (fallback.input.template !== "ANY") return asBet(fix(fallback), "math"); // SHOOTING / H2H: the math is the right tool
 
