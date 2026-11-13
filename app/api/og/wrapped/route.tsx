@@ -1,7 +1,7 @@
 import { ImageResponse } from "next/og";
 import { withSafeRoute } from "@/lib/api";
 import { APP } from "@/lib/config";
-import { groupStory, parsePeriod, parseSlide, userStory } from "@/lib/wrapped-data";
+import { wrappedCardData } from "@/lib/wrapped-data";
 import type { Slide } from "@/lib/wrapped-slides";
 
 export const runtime = "nodejs";
@@ -13,22 +13,7 @@ const color: Record<Slide["tone"], string> = { yes: "#00f08a", no: "#ff3d63", go
  * Public (crawlers, no session): cards never carry stake or settled amounts (stripped in lib/wrapped-data.ts).
  */
 export const GET = withSafeRoute("GET /api/og/wrapped", async function get(req: Request) {
-  const q = new URL(req.url).searchParams;
-  const period = parsePeriod(q.get("period"));
-  const u = q.get("u");
-  const g = q.get("g");
-  const story = u ? await userStory(u.slice(0, 40), period) : g && /^[a-zA-Z0-9_-]{1,40}$/.test(g) ? await groupStory(g, period) : null;
-  const slides = story?.slides ?? [];
-  const s: Slide = slides[Math.min(parseSlide(q.get("slide")), Math.max(0, slides.length - 1))] ?? {
-    id: "x",
-    kicker: "Callit Wrapped",
-    big: "?",
-    headline: "Not found",
-    sub: "",
-    tone: "ink",
-    emoji: "",
-  };
-  const owner = story ? ("user" in story ? `${story.user.emoji} ${story.user.username}` : `${story.group.emoji} ${story.group.name}`) : "";
+  const { slide: s, owner } = await wrappedCardData(new URL(req.url).searchParams);
   const big = s.big.length > 14 ? 96 : s.big.length > 8 ? 130 : 170;
   return new ImageResponse(
     (

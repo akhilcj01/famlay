@@ -35,3 +35,21 @@ export async function groupStory(id: string, period: Period, db: PrismaClient = 
   const stats = toPublicGroupStats(await loadGroupWrapped(db, group.id, period));
   return { group, slides: groupSlides(stats, group, PERIODS[period].label) };
 }
+
+const NOT_FOUND_SLIDE: Slide = { id: "x", kicker: "Callit Wrapped", big: "?", headline: "Not found", sub: "", tone: "ink", emoji: "" };
+
+/**
+ * Everything the /api/og/wrapped card draws, from its query (`u` or `g`, `period`, `slide`): the one
+ * slide and the owner label. The route only lays this out, so tests/privacy-sweep.test.ts can check
+ * the card's text (PNG bytes can't be grepped).
+ */
+export async function wrappedCardData(q: URLSearchParams, db: PrismaClient = prisma): Promise<{ slide: Slide; owner: string }> {
+  const period = parsePeriod(q.get("period"));
+  const u = q.get("u");
+  const g = q.get("g");
+  const story = u ? await userStory(u.slice(0, 40), period, db) : g && /^[a-zA-Z0-9_-]{1,40}$/.test(g) ? await groupStory(g, period, db) : null;
+  const slides = story?.slides ?? [];
+  const slide = slides[Math.min(parseSlide(q.get("slide")), Math.max(0, slides.length - 1))] ?? NOT_FOUND_SLIDE;
+  const owner = story ? ("user" in story ? `${story.user.emoji} ${story.user.username}` : `${story.group.emoji} ${story.group.name}`) : "";
+  return { slide, owner };
+}
