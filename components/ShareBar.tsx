@@ -120,7 +120,7 @@ function ShareToast({ toast }: { toast: Toast }) {
           animate={{ y: 0, opacity: 1 }}
           exit={{ y: 6, opacity: 0 }}
           transition={{ duration: DUR[2], ease: EASE_OUT }}
-          className="mt-3 rounded-[10px] bg-surface-3 px-3 py-2 text-center text-label"
+          className="mt-3 text-[13px] text-ink-2"
         >
           {toast.text}
         </motion.p>
@@ -130,17 +130,17 @@ function ShareToast({ toast }: { toast: Toast }) {
 }
 
 /** Copy link + Share as two buttons (no raw URL field). Used by the group invite and the bet share sheet. */
-export function ShareActions({ url, title, imageUrl }: { url: string; title: string; imageUrl?: string }) {
+export function ShareActions({ url, title, imageUrl, quiet }: { url: string; title: string; imageUrl?: string; /** another ink action sits next to it: Share drops to a secondary capsule */ quiet?: boolean }) {
   const { copy, share, copied, toast } = useShareLink(url, title, imageUrl);
   return (
     <div>
       <div className="flex gap-2">
-        <button type="button" onClick={() => copy()} className="press flex h-11 flex-1 items-center justify-center gap-2 rounded-[10px] border border-line-strong text-label font-medium hover:bg-surface-3">
-          {copied ? <CheckIcon size={18} weight="bold" aria-hidden /> : <CopyIcon size={18} aria-hidden />}
+        <button type="button" onClick={() => copy()} className="press flex h-11 flex-1 items-center justify-center gap-2 rounded-full border border-line bg-surface-2 text-[13px] font-medium text-ink hover:bg-surface-3">
+          {copied ? <CheckIcon size={16} aria-hidden /> : <CopyIcon size={16} aria-hidden />}
           {copied ? "Copied" : "Copy link"}
         </button>
-        <button type="button" onClick={share} className="press flex h-11 flex-1 items-center justify-center gap-2 rounded-[10px] bg-ink text-label font-medium text-bg">
-          <ExportIcon size={18} weight="bold" aria-hidden />
+        <button type="button" onClick={share} className={quiet ? "press flex h-11 flex-1 items-center justify-center gap-2 rounded-full border border-line bg-surface-2 text-[13px] font-medium text-ink hover:bg-surface-3" : "press flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-ink text-[13px] font-medium text-bg"}>
+          <ExportIcon size={16} aria-hidden />
           Share
         </button>
       </div>
@@ -152,8 +152,8 @@ export function ShareActions({ url, title, imageUrl }: { url: string; title: str
 /** Inline share block (group invite page). */
 export function ShareBar({ url, title, imageUrl, highlight = false }: { url: string; title: string; imageUrl?: string; highlight?: boolean }) {
   return (
-    <div className="rounded-[14px] border border-line bg-surface-1 p-3">
-      {highlight && <p className="mb-2 text-label text-ink">Share this with the group chat.</p>}
+    <div>
+      {highlight && <p className="mb-3 text-[13px] text-ink-2">Share this with the group chat.</p>}
       <ShareActions url={url} title={title} imageUrl={imageUrl} />
     </div>
   );
@@ -224,20 +224,23 @@ export function ShareButton({
   }, [defaultOpen]);
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className="press grid h-11 w-11 place-items-center rounded-[10px] text-ink-2 hover:bg-surface-2 hover:text-ink" aria-label="Share this bet">
-        <ExportIcon size={20} />
+      <button type="button" onClick={() => setOpen(true)} className="press mr-2 flex h-11 items-center" aria-label="Share this bet">
+        <span className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line bg-surface-2 px-3.5 text-[13px] font-medium text-ink hover:bg-surface-3">
+          <ExportIcon size={16} aria-hidden />
+          Share
+        </span>
       </button>
       <Sheet open={open} onClose={() => setOpen(false)} title={defaultOpen ? "Your line is up" : "Share this bet"}>
-        <p className="text-label text-ink-2">{defaultOpen ? "Get it in front of the group. Friends pick a side from the link." : "Friends pick a side from the link."}</p>
+        <p className="text-[13px] leading-[1.45] text-ink-3">{defaultOpen ? "Get it in front of the group. Friends pick a side from the link." : "Friends pick a side from the link."}</p>
         {imageUrl && (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={imageUrl} alt={`Share card: ${title}`} className="mt-4 aspect-[1200/630] w-full rounded-[10px] border border-line bg-surface-2 object-cover" />
+          <img src={imageUrl} alt={`Share card: ${title}`} className="mt-4 aspect-[1200/630] w-full rounded-[14px] border border-line bg-surface-2 object-cover" />
         )}
         {(offerGroup || sentTo) && betId && (
           <div className="mt-4" aria-live="polite">
             {sentTo ? (
-              <p className="flex items-center gap-2 text-label text-ink">
-                <CheckIcon size={16} weight="bold" aria-hidden />
+              <p className="flex items-center gap-2 text-[13px] text-ink">
+                <CheckIcon size={16} aria-hidden />
                 Sent to {sentTo}. Add friends with the link.
               </p>
             ) : (
@@ -245,27 +248,27 @@ export function ShareButton({
                 type="button"
                 onClick={sendToGroup}
                 disabled={busy}
-                className="press flex h-[52px] w-full items-center justify-center gap-2 rounded-[10px] bg-ink text-body font-medium text-bg disabled:opacity-60"
+                className="press flex h-12 w-full items-center justify-center gap-2 rounded-full bg-ink text-[15px] font-medium text-bg disabled:opacity-60"
               >
-                <UsersThreeIcon size={18} weight="bold" aria-hidden />
+                <UsersThreeIcon size={18} aria-hidden />
                 {busy ? "Creating…" : "Create group and send"}
               </button>
             )}
-            {!sentTo && <p className="mt-1.5 text-center text-label text-ink-3">Starts “{defaultGroupName}”. Rename it any time.</p>}
+            {!sentTo && <p className="mt-2 text-[13px] text-ink-3">Starts “{defaultGroupName}”. Rename it any time.</p>}
           </div>
         )}
         <div className="mt-4">
-          <ShareActions url={url} title={title} imageUrl={imageUrl} />
+          <ShareActions url={url} title={title} imageUrl={imageUrl} quiet={offerGroup && !sentTo && !!betId} />
         </div>
         {canReset && betId && (
-          <div className="mt-4 border-t border-line pt-3 text-label text-ink-2">
+          <div className="mt-4 border-t border-line pt-2 text-[13px] text-ink-3">
             {confirmReset ? (
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span>Old links stop working and held picks are cleared.</span>
-                <button type="button" onClick={reset} disabled={busy} className="min-h-11 font-medium text-no">
+                <button type="button" onClick={reset} disabled={busy} className="min-h-11 text-no">
                   {busy ? "Resetting…" : "Reset link"}
                 </button>
-                <button type="button" onClick={() => setConfirmReset(false)} className="min-h-11 font-medium text-ink-2 hover:text-ink">
+                <button type="button" onClick={() => setConfirmReset(false)} className="min-h-11 text-ink-2 hover:text-ink">
                   Keep it
                 </button>
               </div>
@@ -277,7 +280,7 @@ export function ShareButton({
           </div>
         )}
         {note && (
-          <p className="mt-2 text-label text-ink-2" role="status">
+          <p className="mt-2 text-[13px] text-ink-2" role="status">
             {note}
           </p>
         )}

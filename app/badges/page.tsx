@@ -12,22 +12,23 @@ export default async function BadgesPage() {
   if (!user) redirect("/welcome?next=/badges");
   const badges = await badgeViews(prisma, user.id);
   const got = badges.filter((b) => b.unlockedAt).length;
+  const pct = badges.length ? Math.round((got / badges.length) * 100) : 0;
   return (
     <div>
-      <div className="flex items-end justify-between">
-        <div>
-          <h1 className="text-2xl font-medium tracking-tight">Badges</h1>
-          <p className="mt-1 text-sm text-mute">Earn them by calling it, creating, settling up and owning your rivals.</p>
-        </div>
-        <p className="num text-3xl font-medium">
-          <span className="text-gold">{got}</span>
-          <span className="text-mute">/{badges.length}</span>
+      <h1 className="title-lg">Badges</h1>
+      <p className="mt-1 text-[15px] text-ink-2">Earn them by calling it, creating, settling up and owning your rivals.</p>
+      <div className="mt-7 flex items-end justify-between gap-4">
+        <p className="num-hero flex items-baseline gap-1.5">
+          <span className="text-ink">{got}</span>
+          <span className="num-lg text-ink-3">/{badges.length}</span>
         </p>
+        <p className="pb-1 text-[13px] text-ink-3">unlocked</p>
       </div>
-      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/5">
-        <div className="h-full rounded-full bg-gold transition-all duration-1000" style={{ width: `${(got / badges.length) * 100}%` }} />
-      </div>
-      <div className="mt-5">
+      <span className="mt-4 flex h-2 gap-[3px]" aria-hidden>
+        {got > 0 && <span className="bar-in h-full rounded-full bg-ink" style={{ width: `${Math.min(97, Math.max(3, pct))}%` }} />}
+        <span className="h-full flex-1 rounded-full bg-surface-3" />
+      </span>
+      <div className="mt-8 border-t border-line pt-7">
         <BadgeGrid badges={badges} />
       </div>
     </div>

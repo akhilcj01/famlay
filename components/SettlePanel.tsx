@@ -37,17 +37,18 @@ function useAct() {
   return { error, pending, run };
 }
 
-const btnPrimary = "press h-[52px] rounded-[10px] bg-ink px-4 text-body font-medium text-bg disabled:opacity-40";
-const btnSecondary = "press h-[52px] rounded-[10px] border border-line-strong px-4 text-body font-medium hover:bg-surface-3 disabled:opacity-40";
-const btnText = "h-11 text-label font-medium text-ink-2 hover:text-ink disabled:opacity-40";
+const btnPrimary = "press h-12 rounded-full bg-ink px-5 text-[15px] font-medium text-bg disabled:opacity-40";
+const btnSecondary = "press h-12 rounded-full border border-line bg-surface-2 px-5 text-[15px] font-medium text-ink hover:bg-surface-3 disabled:opacity-40";
+const btnText = "h-11 text-[13px] text-ink-3 underline-offset-4 hover:text-ink hover:underline disabled:opacity-40 disabled:no-underline";
+const input = "h-11 w-full rounded-full border border-line bg-surface-2 px-4 text-[15px] outline-none placeholder:text-ink-3 focus:border-line-strong";
 
 function ResultPicker({ markets, results, setResults }: { markets: SMarket[]; results: Record<string, string>; setResults: (f: (r: Record<string, string>) => Record<string, string>) => void }) {
   return (
-    <div className="space-y-5">
+    <div className="divide-y divide-line">
       {markets.map((m) => (
-        <div key={m.id} data-settle-market={m.id}>
-          <p className="mb-2 text-label text-ink-2">{m.label}</p>
-          <div role="radiogroup" aria-label={m.label} className="flex flex-wrap gap-1.5">
+        <div key={m.id} data-settle-market={m.id} className="py-4 first:pt-1">
+          <p className="mb-2.5 text-[13px] text-ink-3">{m.label}</p>
+          <div role="radiogroup" aria-label={m.label} className="flex flex-wrap gap-2">
             {[...m.outcomes, { key: "PUSH", label: "Push" }].map((o) => (
               <button
                 key={o.key}
@@ -55,7 +56,7 @@ function ResultPicker({ markets, results, setResults }: { markets: SMarket[]; re
                 role="radio"
                 aria-checked={results[m.id] === o.key}
                 onClick={() => setResults((r) => ({ ...r, [m.id]: o.key }))}
-                className={cn("press h-11 rounded-[10px] px-3.5 text-label font-medium", results[m.id] === o.key ? "bg-surface-3 shadow-[inset_0_0_0_1.5px_var(--color-ink)]" : "bg-surface-2 text-ink-2 hover:text-ink")}
+                className="chip"
               >
                 {o.label}
               </button>
@@ -106,7 +107,7 @@ export function SettlePanel({
   const vote = mode === "VOTE";
 
   const err = error && (
-    <p className="mt-2 text-label text-no" role="alert">
+    <p className="mt-2 text-[13px] text-no" role="alert">
       {error}
     </p>
   );
@@ -124,7 +125,7 @@ export function SettlePanel({
             <button type="button" disabled className={btnText} aria-describedby="reopen-why">
               Reopen bet
             </button>
-            <p id="reopen-why" className="text-label text-ink-3">
+            <p id="reopen-why" className="text-[13px] leading-[1.45] text-ink-3">
               {reopenBlockedReason ?? "Can't reopen: a debt from this bet was already marked paid."}
             </p>
           </div>
@@ -144,19 +145,20 @@ export function SettlePanel({
             </div>
           }
         >
-          <p className="text-body text-ink-2">The result and the IOUs from it are cleared.</p>
+          <p className="text-[15px] leading-[1.5] text-ink-2">The result and the IOUs from it are cleared.</p>
           {err}
         </Sheet>
       </div>
     );
     if (disputed)
       return (
-        <div className="rounded-[14px] border border-line bg-surface-1 p-4">
-          <p className="flex items-center gap-2 text-body font-medium">
-            <span className="text-micro font-medium text-gold">DISPUTED</span>
+        <div>
+          <p className="flex items-center gap-2 text-[15px] text-ink">
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-gold" aria-hidden />
+            <span className="sr-only">DISPUTED</span>
             Someone thinks this was settled wrong
           </p>
-          <p className="mt-1 text-label text-ink-2">Sort it out in the group chat.</p>
+          <p className="mt-1 text-[13px] text-ink-3">Sort it out in the group chat.</p>
           {isCreator && (
             <div className="mt-3 flex items-center gap-4">
               <button type="button" disabled={pending} onClick={() => run(() => clearDisputeAction(betId))} className={btnSecondary}>
@@ -171,14 +173,14 @@ export function SettlePanel({
     if (isCreator) return reopen;
     if (!isParticipant) return null;
     return disputing ? (
-      <div className="rounded-[14px] border border-line bg-surface-1 p-4">
-        <p className="text-body font-medium">Dispute this result?</p>
+      <div>
+        <p className="text-[15px] text-ink">Dispute this result?</p>
         <input
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           maxLength={200}
           placeholder="What happened? (optional)"
-          className="mt-2 h-11 w-full rounded-[6px] border border-line bg-surface-2 px-3 text-body outline-none placeholder:text-ink-3 focus:border-line-strong"
+          className={cn(input, "mt-3")}
         />
         <div className="mt-3 flex gap-2">
           <button type="button" onClick={() => setDisputing(false)} className={btnSecondary}>
@@ -191,7 +193,7 @@ export function SettlePanel({
         {err}
       </div>
     ) : (
-      <button type="button" onClick={() => setDisputing(true)} className={cn(btnText, "w-full text-center")}>
+      <button type="button" onClick={() => setDisputing(true)} className={btnText}>
         Think this was settled wrong? Dispute it
       </button>
     );
@@ -208,13 +210,13 @@ export function SettlePanel({
           <button type="button" onClick={() => setConfirmVoid(false)} className={cn(btnSecondary, "flex-1")}>
             Keep it
           </button>
-          <button type="button" disabled={pending} onClick={() => run(() => voidAction(betId), () => setConfirmVoid(false))} className="press h-[52px] flex-1 rounded-[10px] bg-no text-body font-medium text-no-ink disabled:opacity-40">
+          <button type="button" disabled={pending} onClick={() => run(() => voidAction(betId), () => setConfirmVoid(false))} className="press h-12 flex-1 rounded-full bg-no text-[15px] font-medium text-no-ink disabled:opacity-40">
             {pending ? "Saving…" : "Void bet"}
           </button>
         </div>
       }
     >
-      <p className="text-body text-ink-2">Nobody wins or loses. Everyone in the bet will see it was voided.</p>
+      <p className="text-[15px] leading-[1.5] text-ink-2">Nobody wins or loses. Everyone in the bet will see it was voided.</p>
       {err}
     </Sheet>
   );
@@ -224,38 +226,46 @@ export function SettlePanel({
     const t = proposal.tally;
     const segments = [...Array(t.confirms).fill("c"), ...Array(t.disputes).fill("d"), ...Array(Math.max(0, t.eligible - t.confirms - t.disputes)).fill("p")] as ("c" | "d" | "p")[];
     return (
-      <div className="rounded-[14px] border border-line bg-surface-1 p-4">
+      <div>
         <div className="flex items-center justify-between gap-3">
-          <p className="text-body font-medium">{proposal.proposer} says:</p>
-          {disputed && <span className="text-micro font-medium text-gold">DISPUTED</span>}
+          <p className="text-[15px] text-ink">{proposal.proposer} says:</p>
+          {disputed && (
+            <span className="flex items-center gap-1.5 text-[13px] text-gold">
+              <span className="h-1.5 w-1.5 rounded-full bg-gold" aria-hidden />
+              Disputed
+            </span>
+          )}
         </div>
-        <ul className="mt-2 divide-y divide-line">
+        <ul className="mt-1 divide-y divide-line">
           {markets.map((m) => {
             const k = proposal.results[m.id];
             const label = k === "PUSH" ? "Push" : (m.outcomes.find((o) => o.key === k)?.label ?? "–");
             return (
-              <li key={m.id} className="flex justify-between gap-3 py-2 text-label">
-                <span className="truncate text-ink-2">{m.label}</span>
-                <span className="shrink-0 font-medium">{label}</span>
+              <li key={m.id} className="flex justify-between gap-3 py-2.5 text-[13px]">
+                <span className="truncate text-ink-3">{m.label}</span>
+                <span className="shrink-0 text-ink">{label}</span>
               </li>
             );
           })}
         </ul>
         <div className="mt-3">
-          <div className="flex justify-between text-label text-ink-2">
-            <span className="num-md text-ink">
-              {t.confirms} of {t.eligible} confirmed
+          <div className="flex items-baseline justify-between text-[13px] text-ink-3">
+            <span className="text-ink-2">
+              <span className="num-lg mr-1.5 text-ink">
+                {t.confirms} of {t.eligible}
+              </span>
+              confirmed
             </span>
             <span className="num">majority needed: {t.needed}</span>
           </div>
-          <div className="mt-2 flex gap-1" aria-hidden>
+          <div className="mt-2.5 flex gap-[3px]" aria-hidden>
             {segments.map((s, i) => (
-              <span key={i} className={cn("h-1.5 flex-1 rounded-full", s === "c" ? "bg-ink" : s === "d" ? "bg-no" : "bg-line-strong")} />
+              <span key={i} className={cn("h-2 flex-1 rounded-full", s === "c" ? "bg-ink" : s === "d" ? "bg-no" : "bg-surface-3")} />
             ))}
           </div>
         </div>
         {proposal.votes.some((v) => v.reason) && (
-          <ul className="mt-3 space-y-1 text-label text-ink-2">
+          <ul className="mt-3 space-y-1.5 text-[13px] text-ink-2">
             {proposal.votes
               .filter((v) => v.reason)
               .map((v) => (
@@ -274,7 +284,7 @@ export function SettlePanel({
                 onChange={(e) => setReason(e.target.value)}
                 maxLength={200}
                 placeholder="Reason if you dispute (optional)"
-                className="mt-3 h-11 w-full rounded-[6px] border border-line bg-surface-2 px-3 text-body outline-none placeholder:text-ink-3 focus:border-line-strong"
+                className={cn(input, "mt-4")}
               />
             )}
             <div className="mt-3 flex gap-2">
@@ -292,7 +302,7 @@ export function SettlePanel({
             Void bet
           </button>
         )}
-        {error && <p className="mt-2 text-label text-no">Vote didn&apos;t save. {error}</p>}
+        {error && <p className="mt-2 text-[13px] text-no">Vote didn&apos;t save. {error}</p>}
         {voidSheet}
       </div>
     );
@@ -301,7 +311,7 @@ export function SettlePanel({
   const canAct = vote ? isParticipant : isCreator;
   if (!canAct)
     return (
-      <p className="text-label text-ink-3">
+      <p className="text-[13px] leading-[1.45] text-ink-3">
         {vote ? "Settles by group vote. Anyone with a pick can propose the result." : "The creator settles this one."}
         {disputed && <span className="ml-1 text-gold">Last vote didn&apos;t pass.</span>}
       </p>
@@ -309,10 +319,10 @@ export function SettlePanel({
 
   return (
     <div>
-      {disputed && <p className="mb-2 text-label text-ink-2">Vote didn&apos;t pass · propose again.</p>}
+      {disputed && <p className="mb-3 text-[13px] text-ink-2">Vote didn&apos;t pass · propose again.</p>}
       <div className="flex items-center gap-4">
-        <button type="button" onClick={() => setSheet(true)} className={cn(btnSecondary, "flex flex-1 items-center justify-center gap-2")}>
-          <ScalesIcon size={20} aria-hidden />
+        <button type="button" onClick={() => setSheet(true)} className={cn(btnSecondary, "flex items-center justify-center gap-2")}>
+          <ScalesIcon size={18} aria-hidden />
           {vote ? "Propose result" : "Settle bet"}
         </button>
         {isCreator && (
@@ -328,7 +338,7 @@ export function SettlePanel({
         footer={
           <div>
             {ready && (
-              <p className="mb-3 text-label text-ink-2">
+              <p className="mb-3 text-[13px] text-ink-3">
                 {vote ? "A majority of everyone with a pick has to confirm." : "Everyone in the bet will see this."}
               </p>
             )}

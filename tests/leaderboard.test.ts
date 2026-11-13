@@ -89,7 +89,7 @@ describe("groupLeaderboard", () => {
     const json = JSON.stringify(board);
     expect(json).not.toMatch(/"(net|stake|stakeAmount|amount|netByStake|money)"/);
     expect(json).not.toContain("$");
-    expect(json).not.toContain("@lb.test"); // only id, username, emoji of each user
-    for (const r of board) expect(Object.keys(r.user).sort()).toEqual(["emoji", "id", "username"]);
+    expect(json).not.toContain("@lb.test"); // only id and username of each user
+    for (const r of board) expect(Object.keys(r.user).sort()).toEqual(["id", "username"]);
   });
 });

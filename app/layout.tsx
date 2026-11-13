@@ -65,7 +65,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         {/* Desktop shell (§4.13): signed in, a fixed 240px rail sits left at lg+; everything else is offset by --rail-w (0 on phones, logged out, and the invite landing). */}
         {user && <SideRail />}
         <div className="pl-[var(--rail-w)]">
-        <header className="sticky top-0 z-30 border-b border-line bg-bg/90 backdrop-blur-md">
+        <header className="sticky top-0 z-30 bg-bg/85 backdrop-blur-md">
           <div className="mx-auto flex h-[52px] max-w-md items-center justify-between px-4 lg:max-w-[1040px] lg:px-6">
             <Link href="/" data-header-wordmark className="flex h-11 items-center text-[17px] font-medium tracking-[-0.02em]" aria-label={`${APP.name} home`}>
               {APP.name}
@@ -82,18 +82,18 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 </Link>
               </div>
             ) : (
-              <Link href="/welcome" data-header-join className="press flex h-9 items-center rounded-[10px] bg-ink px-4 text-label font-medium text-bg">
+              <Link href="/welcome" data-header-join className="press flex h-9 items-center rounded-full bg-ink px-4 text-label font-medium text-bg">
                 Join
               </Link>
             )}
           </div>
         </header>
-        <main id="main" className="mx-auto max-w-md px-4 pb-6 pt-4 lg:max-w-[688px] lg:px-6 lg:pb-10 lg:pt-6">
+        <main id="main" className="mx-auto max-w-md px-4 pb-6 pt-2 lg:max-w-[688px] lg:px-6 lg:pb-10 lg:pt-6">
           {children}
         </main>
-        <footer className="mx-auto max-w-md px-4 pb-32 pt-4 text-center text-[11px] leading-relaxed text-mute lg:max-w-[688px] lg:px-6 lg:pb-10">
+        <footer className="mx-auto max-w-md px-4 pb-32 pt-10 text-[12px] leading-[1.5] text-ink-3 lg:max-w-[688px] lg:px-6 lg:pb-10">
           <p>{APP.disclaimer}</p>
-          <p className="mt-2 flex justify-center gap-4">
+          <p className="mt-2 flex gap-4">
             <Link href="/terms" className="hover:text-ink">
               Terms
             </Link>
@@ -107,7 +107,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         </footer>
         </div>
         {user && <BadgeToast badges={newBadges} userId={user.id} />}
-        <BottomNav />
+        {user && <BottomNav />}
         <ServiceWorker />
       </body>
     </html>

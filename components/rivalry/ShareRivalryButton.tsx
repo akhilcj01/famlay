@@ -40,11 +40,11 @@ export function ShareRivalryButton({
         aria-busy={busy || undefined}
         aria-label={ready ? `Link ready. ${label}` : undefined}
         className={cn(
-          "press -mr-2 inline-flex h-11 min-w-11 items-center gap-1.5 whitespace-nowrap rounded-[10px] px-2 text-label font-medium hover:bg-surface-2 hover:text-ink disabled:opacity-60",
+          "press inline-flex h-11 min-w-11 items-center gap-1.5 whitespace-nowrap rounded-full px-3 -mr-3 text-[13px] font-medium hover:bg-surface-2 hover:text-ink disabled:opacity-60",
           copied || ready ? "text-ink" : "text-ink-2",
         )}
       >
-        {copied ? <CheckIcon size={16} weight="bold" aria-hidden /> : <ExportIcon size={16} aria-hidden />}
+        {copied ? <CheckIcon size={16} aria-hidden /> : <ExportIcon size={16} aria-hidden />}
         {visible}
       </button>
       <span className="sr-only" aria-live="polite">

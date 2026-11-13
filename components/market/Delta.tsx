@@ -7,7 +7,7 @@ export function Delta({ move, className }: { move: Move | null; className?: stri
   if (!move) return null;
   if (move.dir === "flat")
     return (
-      <span className={cn("num inline-flex items-center text-[12px] font-medium text-flat", className)} aria-label="Unchanged since open">
+      <span className={cn("num inline-flex items-center text-[12px] text-flat", className)} aria-label="Unchanged since open">
         –
       </span>
     );
@@ -15,7 +15,7 @@ export function Delta({ move, className }: { move: Move | null; className?: stri
   const Icon = up ? ArrowUpIcon : ArrowDownIcon;
   return (
     <span className={cn("num inline-flex items-center gap-0.5 text-[12px] font-medium", up ? "text-yes" : "text-no", className)} aria-label={`${up ? "Up" : "Down"} ${move.points} points since open`}>
-      <Icon size={12} weight="bold" aria-hidden />
+      <Icon size={12} aria-hidden />
       {move.points}
     </span>
   );

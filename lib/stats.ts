@@ -71,7 +71,7 @@ export async function userRecord(db: PrismaClient, userId: string, where: { grou
  * meals totals, for ANY viewer (the viewer's own row included; their money lives on their ledger and
  * their own bets). `points` is bragging rights only: the summed net of settled POINTS-stake picks.
  */
-export type StandingUser = { id: string; username: string; emoji: string };
+export type StandingUser = { id: string; username: string };
 export type Standing = {
   user: StandingUser;
   wins: number;
@@ -113,7 +113,7 @@ export function pointsOf(picks: { result: string; net: number; stakeType: string
  */
 export async function groupLeaderboard(db: PrismaClient | Prisma.TransactionClient, groupId: string): Promise<Standing[]> {
   const [members, picks] = await Promise.all([
-    db.groupMember.findMany({ where: { groupId }, select: { user: { select: { id: true, username: true, emoji: true } } } }),
+    db.groupMember.findMany({ where: { groupId }, select: { user: { select: { id: true, username: true } } } }),
     db.pick.findMany({
       where: { bet: { groupId } },
       select: { userId: true, result: true, net: true, settledAt: true, createdAt: true, bet: { select: { stakeType: true } } },
@@ -126,7 +126,7 @@ export async function groupLeaderboard(db: PrismaClient | Prisma.TransactionClie
       const mine = byUser.get(user.id) ?? [];
       const r = summarizePicks(mine);
       return {
-        user: { id: user.id, username: user.username, emoji: user.emoji },
+        user: { id: user.id, username: user.username },
         wins: r.wins,
         losses: r.losses,
         pushes: r.pushes,

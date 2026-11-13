@@ -44,7 +44,10 @@ describe.skipIf(!existsSync(FILE))("eval set: timeout replay (rules/math fallbac
       const me = set.context.me;
       const low: string[] = [];
       let total = 0;
-      for (const c of set.cases) {
+      // eval-067 to eval-081 are the voice-to-bet prompts (set v1.3). They are priced by lib/voice and
+      // checked exactly in tests/voice-evals.test.ts, not by this older parseBet path.
+      const cases = set.cases.filter((c) => Number(c.id.replace("eval-", "")) <= 66);
+      for (const c of cases) {
         const r = await parseBet(c.prompt, { me, friends: set.context.friends, vig: 0, userId: null, useAi: true, ai: { noCache: true, noDailyCap: true } });
         const s = scoreCase(c, r, me);
         total += s.score;
@@ -52,7 +55,7 @@ describe.skipIf(!existsSync(FILE))("eval set: timeout replay (rules/math fallbac
         if (s.hardFails.length || s.score < floor) low.push(`${c.id} ${s.score}/10 (floor ${floor}) ${[...s.hardFails, ...s.notes].join(" · ")}`);
       }
       expect(low).toEqual([]);
-      expect(total / set.cases.length).toBeGreaterThanOrEqual(9.7);
+      expect(total / cases.length).toBeGreaterThanOrEqual(9.7);
     } finally {
       process.env.OPENAI_API_KEY = key;
     }

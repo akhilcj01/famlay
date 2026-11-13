@@ -46,6 +46,7 @@ export function BetBoard({
   before,
   after,
   railIdle,
+  personIds,
 }: {
   markets: MarketView[];
   offeredById: Record<string, string>;
@@ -77,6 +78,8 @@ export function BetBoard({
   after?: ReactNode;
   /** desktop slip when nothing is selected: who's on each side and the line history (server-rendered, §4.14) */
   railIdle?: ReactNode;
+  /** lowercased username -> user id for the people this page already names (side monogram colors) */
+  personIds?: Record<string, string>;
 }) {
   const open = status === "OPEN";
   const reduce = useReducedMotion();
@@ -158,60 +161,70 @@ export function BetBoard({
   const joinHref = `/welcome?next=${encodeURIComponent(`/b/${slug}`)}`;
   const makeFrom = (m?: MarketView) => setSheet({ draft: m ? draftFrom(m) : BLANK_LINE, counter: null });
 
+  const tile = (m: MarketView, hero: boolean) => (
+    <MarketTile
+      market={m}
+      hero={hero}
+      hideLabel={hero && m.label.trim() === title.trim()}
+      flush
+      personIds={personIds}
+      open={open}
+      meId={meId}
+      offeredById={offeredById[m.id]}
+      selectedOutcomeId={invite?.oneTap ? (lockingId ?? invite.heldOutcomeId) : sel?.outcomeId}
+      onPick={(oid) => pick(m.id, oid)}
+      dimmed={status === "VOID"}
+    >
+      {open && (
+        <PriceLadder market={m} offered={offeredFor(m)} canTake={!m.myOutcomeId} onTake={pick} onMake={loggedIn ? () => makeFrom(m) : undefined} hasExtraLines={extraLines} />
+      )}
+    </MarketTile>
+  );
+
+  // The lead market is the hero, once. Proposed lines and the other markets follow as hairline sections.
   const list = (
-    <div className="mt-6">
+    <div className="mt-8">
       {invite?.oneTap && (
-        <div className="mb-3" aria-live="polite">
+        <div className="mb-5" aria-live="polite">
           {invite.expired ? (
             <>
-              <p className="text-body">This hold expired.</p>
-              <p className="mt-1 text-label text-ink-2">Pick a side again.</p>
+              <p className="text-[15px] text-ink">This hold expired.</p>
+              <p className="mt-1 text-[13px] text-ink-2">Pick a side again.</p>
             </>
           ) : (
-            <p className="text-body text-ink-2">{locking ? "Locking it in…" : "Pick a side to lock it in."}</p>
+            <p className="text-[15px] text-ink-2">{locking ? "Locking it in…" : "Pick a side to lock it in."}</p>
           )}
-          {inviteError && <p className="mt-1 text-label text-no">{inviteError}</p>}
+          {inviteError && <p className="mt-1 text-[13px] text-no">{inviteError}</p>}
         </div>
       )}
-      {isCreator && pending.length > 0 && <h2 className="mb-2 title-md">Waiting on you</h2>}
-      <PendingLines lines={pending} isCreator={isCreator} open={open} creatorName={creatorName} onCounter={(l) => setSheet({ draft: draftFrom({ ...l, outcomes: l.outcomes }), counter: l })} onToast={setToast} />
-      <div className={pending.length ? "mt-3" : ""}>
-        <div className="raised divide-y divide-line rounded-[14px] border border-line bg-surface-1">
-          {markets.map((m) => (
-            <div key={m.id}>
-              <MarketTile market={m} open={open} meId={meId} offeredById={offeredById[m.id]} selectedOutcomeId={invite?.oneTap ? (lockingId ?? invite.heldOutcomeId) : sel?.outcomeId} onPick={(oid) => pick(m.id, oid)} dimmed={status === "VOID"}>
-                {open && (
-                  <PriceLadder
-                    market={m}
-                    offered={offeredFor(m)}
-                    canTake={!m.myOutcomeId}
-                    onTake={pick}
-                    onMake={loggedIn ? () => makeFrom(m) : undefined}
-                    makeHref={loggedIn ? undefined : joinHref}
-                    hasExtraLines={extraLines}
-                  />
-                )}
-              </MarketTile>
-            </div>
-          ))}
+      {markets[0] && tile(markets[0], true)}
+      {pending.length > 0 && (
+        <div className="mt-6 border-t border-line pt-5">
+          {isCreator && <h2 className="mb-1 text-[13px] text-ink-3">Waiting on you</h2>}
+          <PendingLines lines={pending} isCreator={isCreator} open={open} creatorName={creatorName} onCounter={(l) => setSheet({ draft: draftFrom({ ...l, outcomes: l.outcomes }), counter: l })} onToast={setToast} />
         </div>
-        {open &&
-          (loggedIn ? (
-            <button type="button" onClick={() => makeFrom()} className="press mt-3 flex h-11 w-full items-center justify-center gap-1.5 rounded-[10px] border border-dashed border-line-strong text-label font-medium text-ink-2 hover:text-ink">
-              <PlusIcon size={16} weight="bold" aria-hidden />
-              Add a line
-            </button>
-          ) : (
-            <Link href={joinHref} className="mt-3 flex h-11 w-full items-center justify-center rounded-[10px] border border-dashed border-line-strong text-label text-ink-2 hover:text-ink">
-              Join to add a line
-            </Link>
-          ))}
-      </div>
+      )}
+      {markets.slice(1).map((m) => (
+        <div key={m.id} className="mt-5 border-t border-line pt-5">
+          {tile(m, false)}
+        </div>
+      ))}
+      {open &&
+        (loggedIn ? (
+          <button type="button" onClick={() => makeFrom()} className="chip mt-4">
+            <PlusIcon size={14} aria-hidden />
+            Add a line
+          </button>
+        ) : (
+          <Link href={joinHref} className="chip mt-4">
+            Join to add a line
+          </Link>
+        ))}
     </div>
   );
 
   return (
-    <div className={leg ? "max-lg:pb-80" : undefined}>
+    <div className={leg ? "max-lg:pb-72" : undefined}>
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-10">
         <div className="min-w-0">
           {before}
@@ -225,16 +238,16 @@ export function BetBoard({
             <Ticket text={ticket} onShare={share} />
           ) : (
             <div>
-              <p className="title-md">{open ? "Pick a side" : status === "VOID" ? "Voided" : "Final"}</p>
-              <p className="mt-1 text-label text-ink-2">{open ? "Tap a price to fill your slip. Odds lock at the price you see." : "This bet is closed."}</p>
+              <p className="text-[17px] leading-6 tracking-[-0.01em] text-ink">{open ? "Pick a side" : status === "VOID" ? "Voided" : "Final"}</p>
+              <p className="mt-1 text-[13px] leading-[1.45] text-ink-3">{open ? "Tap a price to fill your slip. Odds lock at the price you see." : "This bet is closed."}</p>
               {railIdle}
-              <p className="mt-5 border-t border-line pt-4 text-label">{stakeLabel}</p>
+              <p className="mt-5 border-t border-line pt-4 text-[13px] text-ink-2">{stakeLabel}</p>
               {markets[0] && (
-                <div className="mt-3">
+                <div className="mt-2">
                   <SettleRule text={markets[0].rule} />
                 </div>
               )}
-              <div className="mt-5 border-t border-line pt-4">
+              <div className="mt-4">
                 <ShareActions url={shareUrl} title={title} imageUrl={imageUrl} />
               </div>
             </div>
@@ -253,10 +266,10 @@ export function BetBoard({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
             transition={{ duration: DUR[3], ease: EASE_OUT }}
-            className="fixed inset-x-0 bottom-[76px] z-50 mx-auto max-w-md px-4 lg:hidden"
+            className="fixed inset-x-3 bottom-[calc(84px+env(safe-area-inset-bottom))] z-50 mx-auto max-w-md lg:hidden"
             role="status"
           >
-            <div className="raised rounded-[14px] border border-line bg-surface-2 px-4 py-3">
+            <div className="border border-line bg-surface-2/95 shadow-[inset_0_1px_0_rgb(255_255_255/0.04),0_12px_32px_-12px_rgb(0_0_0/0.7)] backdrop-blur-xl rounded-full py-1 pl-4 pr-2">
               <Ticket text={ticket} onShare={share} />
             </div>
           </motion.div>
@@ -272,7 +285,7 @@ export function BetBoard({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
             transition={{ duration: DUR[2], ease: EASE_OUT }}
-            className="fixed inset-x-0 bottom-[84px] z-[80] mx-auto w-fit rounded-[10px] bg-ink px-4 py-2.5 text-label font-medium text-bg"
+            className="fixed inset-x-0 bottom-[calc(92px+env(safe-area-inset-bottom))] z-[80] mx-auto w-fit max-w-[calc(100vw-32px)] rounded-full bg-ink px-4 py-2.5 text-[13px] font-medium text-bg lg:bottom-8"
           >
             {toast}
           </motion.p>
@@ -298,15 +311,15 @@ export function BetBoard({
 function Ticket({ text, onShare }: { text: string; onShare: () => void }) {
   return (
     <div className="flex items-center justify-between gap-3">
-      <p className="flex min-w-0 items-center gap-2 text-label">
+      <p className="flex min-w-0 items-center gap-2 text-[13px] text-ink">
         <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-ink text-bg">
-          <CheckIcon size={12} weight="bold" aria-hidden />
+          <CheckIcon size={12} aria-hidden />
         </span>
         <span className="truncate">
           You&apos;re in · <span className="num">{text}</span>
         </span>
       </p>
-      <button type="button" onClick={onShare} className="flex h-11 shrink-0 items-center gap-1.5 text-label font-medium text-ink hover:text-ink-2">
+      <button type="button" onClick={onShare} className="press flex h-11 shrink-0 items-center gap-1.5 rounded-full px-2 text-[13px] text-ink-2 hover:text-ink">
         <ExportIcon size={16} aria-hidden />
         Share your pick
       </button>

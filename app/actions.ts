@@ -103,7 +103,8 @@ export async function signUpAction(_prev: ActionResult, fd: FormData): Promise<A
     if (byEmail) return { error: "That email already has an account. Sign in instead.", code: "email_taken" };
     if (byName) return { error: "That username is taken." };
     const user = await prisma.user.create({
-      data: { email: d.email, passwordHash: await hashPassword(d.password), username: d.username, usernameKey },
+      // signUpSchema already enforced the 18+ gate; the date of birth is private (never on a public surface).
+      data: { email: d.email, passwordHash: await hashPassword(d.password), username: d.username, usernameKey, dateOfBirth: d.dateOfBirth, ageConfirmedAt: new Date() },
     });
     await prisma.activity.create({ data: { type: "JOINED", text: "joined", userId: user.id } });
     await createSession(user.id);

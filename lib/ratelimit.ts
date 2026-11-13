@@ -30,6 +30,10 @@ export const LIMITS = {
   auth: { limit: 10, windowMs: 15 * 60_000 },
   /** odds/parse requests (cached or not) per user, on top of the AI daily cap */
   lines: { limit: 20, windowMs: 60_000 },
+  /** voice-to-bet parses (POST /api/voice-bet) per user per hour; a global daily cap sits on top (lib/voice/limits.ts) */
+  voice: { limit: 20, windowMs: 60 * 60_000 },
+  /** audio uploads (POST /api/transcribe) per user per hour */
+  transcribe: { limit: 20, windowMs: 60 * 60_000 },
 } as const;
 
 export class RateLimitError extends Error {

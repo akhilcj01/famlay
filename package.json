@@ -15,7 +15,7 @@
     "db:generate": "node scripts/db.mjs generate",
     "db:pg-schema": "node scripts/db.mjs pg-schema",
     "db:migrations": "node scripts/migrations.mjs",
-    "setup": "node scripts/db.mjs db push && tsx prisma/seed.ts",
+    "setup": "tsx prisma/seed.ts --check && node scripts/db.mjs db push && tsx prisma/seed.ts",
     "icons": "node scripts/icons.mjs",
     "postinstall": "node scripts/db.mjs generate"
   },

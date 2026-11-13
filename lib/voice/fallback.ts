@@ -1,611 +1,933 @@
 /**
- * Deterministic voice-to-bet parser: what /api/voice-bet answers with when the model is off, slow
- * or wrong. Pure and framework-free. Reads:
- *   sides       "X vs/versus Y", "me and Rohan vs Sam and Dev", else the people a record/club/"against" names
- *   clubs       "X is Barcelona", "I'm Arsenal", "X plays as Real Madrid" (labels only, never a side)
- *   record      "X has won 3 of the last 10 games", "AJ has beat TJ eight out of ten times", "X is 7-3 against Y"
- *   format      1v1 / one on one, 2v2 / two on two, teams, yes/no ("will X ...")
- *   game        FC/FIFA, 2K, basketball, chess, ... (lib/voice/types GAME_TYPES ids)
- *   conditions  "but now AJ is playing on one foot" -> a signed adjustPct toward the other side
- *   lines       total goals, match result, both teams to score, winner, spread, total points,
- *               first to N, best of N, O/U N, "how many times will X say Y"
- *   stake       $20 / 20 bucks, loser buys dinner, 25 cents, 100 points
+ * Rules parser for voice-to-bet: spoken (or typed) text in, the contract's `VoiceBetParse` out.
+ * Deterministic, no network, no server imports: it is what /api/voice-bet answers with when the
+ * model is off, slow or wrong, and it can run in the browser.
+ *
+ *   parseVoiceBet(text, ctx?) -> VoiceBetParse
+ *
+ * Reads, in this order:
+ *   refuse     real-money sportsbook, illegal, harm, minors, self-harm (lib/ai/behavior): short flat reply
+ *   parlay     "Parlay: I'll beat TJ to 11 and AJ beats Rishi at FIFA": one moneyline per leg
+ *   clubs      "he's Barcelona", "I'm Liverpool": `teams` labels, never sides
+ *   sides      "X vs Y", "Maya and I vs Rishi and Jordan", "me or AJ", "me, AJ, Rishi, and TJ",
+ *              "Rohan and I are a team", the people a record or "can he beat me" names
+ *   record     "Akhil won 3 of 10 vs Rohan", "AJ beat TJ 8 of 10", "AJ is 7-3 against TJ"
+ *   modifiers  "on one foot", "left-handed", "hungover" (disadvantage); "4 inches taller" (advantage)
+ *   lines      stated totals and handicaps, counted-phrase props, both teams to score, first to N,
+ *              yes/no questions, else the activity's default winner line
+ *   stake      "loser buys dinner", "25 cents", "for 50 points", "bragging rights"
+ *
+ * Numbers come from lib/voice/price.ts only (user-set, Laplace, modifier shrink, even, parlay).
+ * At most one follow-up: missing sides (slot "sides"), or height / skill raised with no number and
+ * no record (slot "modifiers"). A reply to it (`ctx.answer`) is merged in and never asks again
+ * unless the sides are still missing.
  */
-import { extractStatedLines } from "../nl/lines";
-import { findTeam } from "../odds/teams";
-import { baseProbability, capAdjust } from "./odds";
-import { GAME_TYPES, gameType, type VoiceCondition, type VoiceDraft, type VoiceFollowUp, type VoiceFormat, type VoiceLine, type VoiceRecord, type VoiceSide, type VoiceStake } from "./types";
+import { CRISIS_HELP, precheckRefusal } from "../ai/behavior";
+import { OTHER, extractStatedLines } from "../nl/lines";
+import { TEAMS } from "../odds/teams";
+import { fmt6 } from "./odds";
+import { explainRecord, isSideMarket, numWord, priceParse, sidesEnough, type ChanceCalc } from "./price";
+import { refusalParse, type VoiceBetParse, type VoiceCtx, type VoiceFollowUp, type VoiceLine, type VoiceModifier, type VoiceRecord, type VoiceSide, type VoiceStake, type VoiceTeamLabel } from "./types";
 
-export type FallbackCtx = {
-  /** The signed-in user's name: "me"/"I" become this. */
-  me?: string;
-  /** Names already on the draft (append mode) or friends: matched case-insensitively. */
-  known?: string[];
-  /** Answers to follow-ups, by id. */
-  answers?: Record<string, string>;
-  /** Append mode: don't seed default lines or ask follow-ups. */
-  append?: boolean;
-  /** Append mode: the sides on screen (conditions and records are read against them). */
-  sides?: [VoiceSide, VoiceSide];
-  format?: VoiceFormat;
-};
+export type { VoiceCtx };
 
 // ---------------- words ----------------
 
 const NUM_WORDS: Record<string, number> = {
   zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
   eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20,
-  thirty: 30, forty: 40, fifty: 50, a: 1, an: 1,
 };
-const NUM = String.raw`(\d{1,4}|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty)`;
-export function toNum(s: string | undefined): number | null {
+const NUM = String.raw`(\d{1,4}|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)`;
+const toNum = (s: string | undefined): number | null => {
   if (!s) return null;
   const l = s.toLowerCase();
-  if (/^\d+(\.\d+)?$/.test(l)) return Number(l);
+  if (/^\d+$/.test(l)) return Number(l);
   return l in NUM_WORDS ? NUM_WORDS[l] : null;
-}
+};
 
-const ME = new Set(["me", "i", "myself", "i'm", "im", "i've", "ive", "my"]);
-const OTHER_PRONOUNS = new Set(["he", "him", "she", "her", "they", "them", "he's", "she's"]);
-const CONJ = new Set(["and", "&", "+", "plus", "with"]);
+const ME = new Set(["me", "i", "myself", "i'm", "im", "i've", "ive", "i'll", "ill", "i'd"]);
+const PRONOUN = new Set(["he", "him", "she", "her", "they", "them", "he's", "she's", "they're", "he'll", "she'll"]);
+const JOIN = new Set(["and", "&", "+", "plus"]);
 
-/** Words that never name a person. */
+/** Capitalized or sentence-leading words that never name a person. */
 const NOT_NAME = new Set(
   (
-    "a an the and or but so to of on in at for with by from vs v versus against is are was were be been am do does did will would should could can got get " +
-    "has have had who what when where why how which that this these those it its it's there here now then just also too still again only even ever never " +
-    "win wins won beat beats lose loses lost play plays playing played game games match matches time times last next first best round rounds set sets " +
-    "lines line total totals goals goal points point score scores result results both teams team spread winner odds over under side sides record " +
-    "one two three four five six seven eight nine ten eleven twelve twenty " +
-    "fifa fc ea 2k nba basketball hoops pickup ball chess poker uno cards card board catan monopoly golf pool tennis pickleball bowling darts cornhole " +
-    "ping pong trivia running run fitness eating drinking chores dares dare video tonight today tomorrow weekend later lol bet bets betting odds " +
-    "yes no nope yeah ok okay hey so like um uh hmm well alright right foot hand leg arm blindfolded injured tired"
+    "a an the and or but so to of on in at for with by from vs v versus against is are was were be been am do does did will would should could can cant got get gets " +
+    "has have had who whos what when where why how which that this these those it its there here now then just also too still again only even ever never not no yes " +
+    "win wins won winner winners beat beats lose loses loser losers lost play plays playing played game games match matches time times last next first best round rounds set sets " +
+    "lines line total totals goals goal points point score scores result results both teams team spread odds over under side sides record count number most least more less " +
+    "one two three four five six seven eight nine ten eleven twelve twenty half " +
+    "fifa fc ea 2k nba nfl mlb nhl basketball hoops pickup ball chess poker uno cards card board catan monopoly scrabble golf pool tennis pickleball bowling darts cornhole " +
+    "ping pong trivia quiz running run race fitness eating drinking chores dishes laundry dares dare video madden smash mario kart fortnite valorant warzone rocket league " +
+    "tonight today tomorrow weekend later night morning sunday monday tuesday wednesday thursday friday saturday " +
+    "bet bets betting parlay leg legs stake stakes dinner lunch drinks beer bragging rights loser buys ok okay hey like um uh well alright right lets let's " +
+    "we us our you your he him his she her they them their my mine if whoever everyone somebody someone nobody each all any some up down out off " +
+    "foot hand leg arm blindfolded injured tired home away done finish finishes takes take gets give gives call say says said holes hole minutes minute chips stack"
   ).split(" "),
 );
 
-const isNameWord = (w: string) => /^[\p{L}][\p{L}'’-]*$/u.test(w) && !NOT_NAME.has(w.toLowerCase()) && !/^\d/.test(w);
+type Names = { me: string; known: string[] };
 
-/** Canonical display for a name token ("aj" -> "AJ", "rohan" -> "Rohan", "me" -> ctx.me). */
-function displayName(w: string, ctx: FallbackCtx): string {
-  const clean = w.replace(/['’]s$/i, "");
-  const l = clean.toLowerCase();
-  if (ME.has(l)) return ctx.me || "Me";
-  const known = ctx.known?.find((k) => k.toLowerCase() === l);
+/**
+ * The person a word names, or null. "me" / "I" is the user; a known friend matches in any case; any
+ * other word must be capitalized and not a common word. `lenient` (a reply to "who is playing?")
+ * also takes a lowercase word that is not a common word.
+ */
+function nameOf(word: string, n: Names, lenient = false): string | null {
+  const clean = word.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, "");
+  if (!clean) return null;
+  const l = clean.toLowerCase().replace(/’/g, "'");
+  if (ME.has(l)) return n.me;
+  const bare = l.replace(/'s$/, "");
+  const known = n.known.find((k) => k.toLowerCase() === l || k.toLowerCase() === bare);
   if (known) return known;
-  if (clean !== l) return clean; // already has capitals
-  return clean.length <= 2 ? clean.toUpperCase() : clean[0].toUpperCase() + clean.slice(1);
-}
-
-function asName(w: string, ctx: FallbackCtx, requireCap: boolean): string | null {
-  const clean = w.replace(/['’]s$/i, "");
-  const l = clean.toLowerCase();
-  if (ME.has(l)) return ctx.me || "Me";
-  if (ctx.known?.some((k) => k.toLowerCase() === l)) return displayName(clean, ctx);
-  if (!isNameWord(clean)) return null;
-  if (requireCap && !/^\p{Lu}/u.test(clean)) return null;
-  return displayName(clean, ctx);
-}
-
-const tokens = (s: string) => s.match(/[\p{L}\p{N}'’&+-]+|[,.;:!?()]/gu) ?? [];
-
-/** Names next to a "vs": walk away from it while it reads "Name (and Name)*". */
-function walkNames(toks: string[], ctx: FallbackCtx): string[] {
-  const names: string[] = [];
-  let expectName = true;
-  for (const t of toks) {
-    if (/^[,.;:!?()]$/.test(t)) break;
-    const l = t.toLowerCase();
-    if (CONJ.has(l) && l !== "with") {
-      if (!names.length) break;
-      expectName = true;
-      continue;
-    }
-    if (!expectName) break;
-    const n = asName(t, ctx, false);
-    if (!n) break;
-    names.push(n);
-    expectName = false;
-  }
-  return names;
-}
-
-// ---------------- sides ----------------
-
-const VS = /\s+(?:vs\.?|v\.?|versus)\s+/i;
-const AGAINST = /\s+against\s+/i;
-
-function sidesFromVs(text: string, ctx: FallbackCtx): [string[], string[]] | null {
-  for (const re of [VS, AGAINST]) {
-    const m = re.exec(text);
-    if (!m) continue;
-    const left = walkNames(tokens(text.slice(0, m.index)).reverse(), ctx).reverse();
-    const right = walkNames(tokens(text.slice(m.index + m[0].length)), ctx);
-    if (left.length && right.length) return [dedupe(left), dedupe(right)];
-  }
+  if (PRONOUN.has(l) || NOT_NAME.has(l) || NOT_NAME.has(bare)) return null;
+  const base = clean.replace(/['’]s$/i, "");
+  if (!/^[\p{L}][\p{L}'’-]*$/u.test(base) || base.length < 2) return null;
+  if (/^\p{Lu}/u.test(base)) return base;
+  if (lenient && base.length >= 3 && /^\p{L}+$/u.test(base)) return base[0].toUpperCase() + base.slice(1);
   return null;
 }
 
-const dedupe = (xs: string[]) => xs.filter((x, i) => xs.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === i);
+type Tok = { w: string; l: string; at: number; end: number };
+const tokenize = (s: string): Tok[] => [...s.matchAll(/[\p{L}\p{N}]+(?:['’.\-/][\p{L}\p{N}]+)*|[,;:!?.&+]/gu)].map((m) => ({ w: m[0], l: m[0].toLowerCase().replace(/’/g, "'"), at: m.index!, end: m.index! + m[0].length }));
+
+const uniq = (xs: string[]) => xs.filter((x, i) => xs.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === i);
+const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+const eq = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/** A side from the people on it: one person, or a team with the user first ("Akhil + Maya"). */
+function sideOf(people: string[], me: string): VoiceSide {
+  const p = uniq(people);
+  const ordered = p.some((x) => eq(x, me)) ? [me, ...p.filter((x) => !eq(x, me))] : p;
+  return ordered.length === 1 ? { label: ordered[0] } : { label: ordered.join(" + "), members: ordered };
+}
+const peopleOn = (s: VoiceSide) => s.members ?? [s.label];
+const hasPerson = (sides: VoiceSide[], who: string) => sides.some((s) => peopleOn(s).some((p) => eq(p, who)));
+
+// ---------------- facts ----------------
+
+type Spec =
+  | { t: "total"; label: string; line: number; unit: string }
+  | { t: "prop"; label: string; line: number; unit: string; stated: boolean; who: string; phrase: string }
+  | { t: "spread"; subject: string; line: number; unit: string }
+  | { t: "btts" }
+  | { t: "yesno"; label: string }
+  | { t: "first_to"; label: string; n: number; unit: string }
+  | { t: "winner" }
+  | { t: "raw"; line: VoiceLine };
+
+type Leg = { a: string; b: string; n: number | null; rest: string };
+
+type Facts = {
+  activity: string | null;
+  /** The activity as the user said it ("FC 26"). */
+  activitySaid: string | null;
+  game: string | null;
+  sides: VoiceSide[];
+  teams: VoiceTeamLabel[];
+  record: VoiceRecord | null;
+  verb: "won" | "beat";
+  modifiers: VoiceModifier[];
+  specs: Spec[];
+  stake: VoiceStake | null;
+  userPrice: { on: string; chance: number } | null;
+  /** Height / speed / skill raised with no number and no record. */
+  skillWord: string | null;
+  /** People who were said as "me" / "I". */
+  fromMe: Set<string>;
+  legs: Leg[] | null;
+  chore: { name: string; by: string | null } | null;
+  holes: number | null;
+  minutes: number | null;
+  race: boolean;
+  /** Built from a parse on screen: reasoning falls back to the generic text. */
+  fromPrior: boolean;
+  /** The follow-up the prior parse asked (answer mode). */
+  asked: VoiceFollowUp | null;
+};
+
+const blank = (): Facts => ({
+  activity: null,
+  activitySaid: null,
+  game: null,
+  sides: [],
+  teams: [],
+  record: null,
+  verb: "won",
+  modifiers: [],
+  specs: [],
+  stake: null,
+  userPrice: null,
+  skillWord: null,
+  fromMe: new Set(),
+  legs: null,
+  chore: null,
+  holes: null,
+  minutes: null,
+  race: false,
+  fromPrior: false,
+  asked: null,
+});
+
+// ---------------- activity + game ----------------
+
+const ACTIVITIES: [string, RegExp][] = [
+  ["fifa", /\b(fifa|ea ?fc|ea sports fc|fc ?\d\d|fut|ultimate team|pro clubs)\b/i],
+  ["nba 2k", /\b(nba ?2k\d*|2k\d*)\b/i],
+  ["poker", /\b(poker|hold ?'?em|texas holdem)\b/i],
+  ["chess", /\bchess\b/i],
+  ["ping pong", /\b(ping ?pong|table tennis)\b/i],
+  ["pickleball", /\bpickle ?ball\b/i],
+  ["tennis", /\btennis\b/i],
+  ["pickup basketball", /\b(basketball|hoops|b-?ball|pickup|free throws|three pointers?|threes)\b/i],
+  ["golf", /\b(golf|mini ?golf|putting|holes)\b/i],
+  ["pool", /\b(pool|billiards|8[- ]ball|9[- ]ball)\b/i],
+  ["bowling", /\bbowling\b/i],
+  ["darts", /\bdarts?\b/i],
+  ["cornhole", /\bcornhole\b/i],
+  ["trivia", /\b(trivia|quiz|jeopardy|kahoot)\b/i],
+  ["chores", /\b(dishes|dishwasher|laundry|vacuum(?:ing)?|trash|recycling|chores?)\b/i],
+  ["eating", /\b(eat|eats|eating|burritos?|hot ?dogs?|wings|pizza|tacos?|burgers?|ramen)\b/i],
+  ["drinking", /\b(chug|chugs|chugging|beer pong|flip cup)\b/i],
+  ["board game", /\b(catan|monopoly|scrabble|board ?game|risk|codenames|checkers|backgammon)\b/i],
+  ["cards", /\b(uno|card game|blackjack|spades|rummy|euchre)\b/i],
+  ["video game", /\b(madden|smash|mario kart|fortnite|valorant|warzone|rocket league|video ?game)\b/i],
+  ["running", /\b(mile|5k|10k|marathon|sprint|foot race)\b/i],
+  ["fitness", /\b(push ?ups?|pull ?ups?|sit ?ups?|plank|bench press|squats?|deadlift|burpees?)\b/i],
+];
+
+const CHORES = /\b(dishes|dishwasher|laundry|vacuuming|trash|recycling|bathroom|kitchen|lawn)\b/i;
+const TO_N = /\b(first to|game to|games to|race to|play to|playing to|(?:1v1|2v2|one on one|hoops|basketball|pong) to)\s+(\d{1,3})\b(?:\s+([a-z]+s)\b)?/i;
+const NOT_UNIT = /^(points|wins|is|was|its|this|vs|versus|us|plus|games)$/i;
 
 // ---------------- record ----------------
 
 const NAME_RE = String.raw`([\p{L}][\p{L}'’-]*)`;
 
-type RawRecord = { subject: string; opponent?: string; wins: number; games: number; text: string; lost: boolean };
+type RawRecord = { subject: string; opponent?: string; wins: number; games: number; verb: "won" | "beat"; at: number };
 
 function findRecord(text: string): RawRecord | null {
-  // "Akhil has won 3 of the last 10 games against Rohan", "AJ has beat TJ eight out of ten times", "I've lost 2 of 5"
   const r1 = new RegExp(
-    String.raw`\b${NAME_RE}(?:['’]ve|\s+has|\s+have|\s+had)?\s+(?:already\s+)?(won|beat|beaten|beats|wins|lost|loses|lose)\s+(?:(?:to|against)\s+)?(?:${NAME_RE}\s+)?${NUM}\s+(?:of|out of|outta|in)\s+(?:the\s+|their\s+|our\s+)?(?:last\s+|past\s+)?${NUM}(?:\s+(?:games?|times?|matches|rounds?|tries))?(?:\s+(?:against|vs\.?|versus|with)\s+${NAME_RE})?`,
+    String.raw`\b${NAME_RE}(?:\s+has|\s+have|\s+had)?\s+(?:already\s+|only\s+)?(won|beat|beaten|lost)\s+(?:(?:to|against)\s+)?(?:${NAME_RE}\s+)?${NUM}\s+(?:of|out of|outta)\s+(?:the\s+|their\s+|our\s+)?(?:last\s+|past\s+)?${NUM}(?:\s+(?:games?|times?|matches|rounds?))?(?:\s+(?:against|vs\.?|versus|with)\s+${NAME_RE})?`,
     "iu",
   );
   const m1 = r1.exec(text);
   if (m1) {
-    const wins = toNum(m1[4]);
+    const k = toNum(m1[4]);
     const games = toNum(m1[5]);
-    if (wins != null && games != null && games > 0 && wins <= games) {
-      const opp = m1[3] && toNum(m1[3]) == null ? m1[3] : m1[6];
-      return { subject: m1[1], opponent: opp, wins, games, text: m1[0].trim(), lost: /^los/i.test(m1[2]) };
+    if (k != null && games != null && games > 0 && k <= games && games <= 1000) {
+      const opponent = m1[3] && toNum(m1[3]) == null ? m1[3] : m1[6];
+      const lost = /^los/i.test(m1[2]);
+      return { subject: m1[1], opponent, wins: lost ? games - k : k, games, verb: /^beat/i.test(m1[2]) ? "beat" : "won", at: m1.index };
     }
   }
-  // "AJ is 7-3 against TJ", "I'm 6 and 4 vs Sam"
-  const r2 = new RegExp(String.raw`\b${NAME_RE}(?:['’]m|\s+is|\s+are|\s+went|\s+am)\s+${NUM}\s*(?:-|–|and|to)\s*${NUM}\s+(?:against|vs\.?|versus|on|over)\s+${NAME_RE}`, "iu");
+  const r2 = new RegExp(String.raw`\b${NAME_RE}(?:\s+is|\s+are|\s+went|\s+am)?\s+(\d{1,3})\s*(?:-|–|and)\s*(\d{1,3})\s+(?:against|vs\.?|versus|on|over)\s+${NAME_RE}`, "iu");
   const m2 = r2.exec(text);
   if (m2) {
-    const w = toNum(m2[2]);
-    const l = toNum(m2[3]);
-    if (w != null && l != null && w + l > 0) return { subject: m2[1], opponent: m2[4], wins: w, games: w + l, text: m2[0].trim(), lost: false };
+    const w = Number(m2[2]);
+    const l = Number(m2[3]);
+    if (w + l > 0 && w + l <= 1000) return { subject: m2[1], opponent: m2[4], wins: w, games: w + l, verb: "won", at: m2.index };
   }
   return null;
 }
 
 // ---------------- clubs ----------------
 
-const CLUB_STOP = /^(and|but|lines?|then|so|while|with|vs|versus|in|on|at|for|the|is|are|playing|plays|now|who|tonight|today)$/i;
+type RawClub = { owner: string; club: string; at: number; end: number };
 
-function findClubs(text: string, ctx: FallbackCtx): { who: string; club: string }[] {
-  const out: { who: string; club: string }[] = [];
-  const re = new RegExp(String.raw`\b(?:${NAME_RE}\s+(?:is|plays as|playing as|picks|picked|takes|took|has|gets|got|as|with|on)|(I['’]m|I am|I['’]ll be|I will be|I play as|I'm playing as))\s+(?:the\s+)?([\p{L}][\p{L}'’-]*(?:\s+[\p{L}][\p{L}'’-]*){0,3})`, "giu");
+function findClubs(text: string, n: Names): RawClub[] {
+  const out: RawClub[] = [];
+  const CLUB = String.raw`(\p{Lu}[\p{L}'’.-]*(?:\s+\p{Lu}[\p{L}'’.-]*){0,2})`;
+  const re = new RegExp(
+    String.raw`(?<![\p{L}\p{N}])(?:(I['’]m|I am|I['’]ll be|I will be|I play as|I['’]m playing as)|${NAME_RE}(?:['’]s|\s+is playing as|\s+is|\s+plays as|\s+playing as|\s+picks|\s+picked|\s+takes|\s+took|\s+as|\s+uses|\s+mains))\s+(?:the\s+)?${CLUB}`,
+    "gu",
+  );
   for (const m of text.matchAll(re)) {
-    const who = m[1] ?? "I";
-    if (!m[1] && !m[2]) continue;
+    const owner = m[1] ? "I" : m[2];
+    if (!m[1] && !(nameOf(owner, n) || PRONOUN.has(owner.toLowerCase()))) continue;
     const words = m[3].split(/\s+/);
-    const keep: string[] = [];
-    for (const w of words) {
-      if (CLUB_STOP.test(w)) break;
-      keep.push(w);
-    }
-    if (!keep.length) continue;
-    // Longest prefix that is a known team, else a capitalized phrase.
-    let club: string | null = null;
-    for (let n = keep.length; n >= 1 && !club; n--) {
-      const cand = keep.slice(0, n).join(" ");
-      const t = findTeam(cand);
-      if (t && t.name.toLowerCase().startsWith(cand.toLowerCase().slice(0, 4))) club = cand.split(/\s+/).map((w) => (/^\p{Ll}/u.test(w) ? w[0].toUpperCase() + w.slice(1) : w)).join(" ");
-    }
-    if (!club) {
-      const caps: string[] = [];
-      for (const w of keep) {
-        if (!/^\p{Lu}/u.test(w)) break;
-        caps.push(w);
-      }
-      if (caps.length) club = caps.join(" ");
-    }
-    if (!club || /^(playing|on|up|better|way|much|taller|faster|good|bad|injured|tired)$/i.test(club)) continue;
-    const name = asName(who.replace(/['’](m|ll).*$/i, "").replace(/\s+.*$/, ""), ctx, true) ?? (/^i/i.test(who) ? ctx.me || "Me" : null);
-    if (!name || name.toLowerCase() === club.toLowerCase()) continue;
-    if (!out.some((o) => o.who === name)) out.push({ who: name, club });
-  }
-  return out;
-}
-
-// ---------------- game + format ----------------
-
-const GAME_RES: [string, RegExp][] = [
-  ["2k", /\b(nba ?2k\d*|2k\d*)\b/i],
-  ["fc", /\b(fifa|ea ?fc|ea sports fc|fc ?2\d|fc26|fc|ultimate team|pro clubs)\b/i],
-  ["chess", /\bchess\b/i],
-  ["poker", /\b(poker|hold ?'?em|texas holdem)\b/i],
-  ["cards", /\b(uno|card game|cards|blackjack|spades|hearts|rummy|gin|crazy eights|go fish|euchre)\b/i],
-  ["board", /\b(catan|monopoly|scrabble|board ?game|risk|ticket to ride|codenames|checkers|backgammon|settlers|wingspan)\b/i],
-  ["pingpong", /\b(ping ?pong|table tennis)\b/i],
-  ["pickleball", /\bpickle ?ball\b/i],
-  ["tennis", /\btennis\b/i],
-  ["basketball", /\b(basketball|hoops|bball|b-ball|pickup|threes|free throws|to 21|to 11|hoop)\b/i],
-  ["golf", /\b(golf|mini ?golf|putt|putting|holes)\b/i],
-  ["pool", /\b(pool|billiards|8[- ]ball|9[- ]ball|eight ball|nine ball)\b/i],
-  ["bowling", /\b(bowling|bowl|strikes)\b/i],
-  ["darts", /\bdarts?\b/i],
-  ["cornhole", /\b(cornhole|bags)\b/i],
-  ["trivia", /\b(trivia|quiz|jeopardy|kahoot)\b/i],
-  ["eating", /\b(eat|eats|eating|burrito|hot ?dogs?|wings?|pizza|taco|burger|ramen|spicy)\b/i],
-  ["drinking", /\b(drink|drinks|chug|chugs|beer|pint|liter|litre)\b/i],
-  ["chores", /\b(dishes|laundry|vacuum|trash|chores?|clean)\b/i],
-  ["running", /\b(run|runs|running|mile|5k|10k|marathon|sprint|race)\b/i],
-  ["fitness", /\b(push ?ups?|pull ?ups?|sit ?ups?|plank|bench|squat|deadlift|burpees?|gym|workout)\b/i],
-  ["travel", /\b(flight|plane|airport|uber|train|land|lands|arrive|arrives|road trip)\b/i],
-  ["work", /\b(exam|midterm|final|grade|class|homework|boss|promotion|meeting|interview)\b/i],
-  ["dares", /\b(dare|dares|ice bath|cold plunge|prank)\b/i],
-  ["watch", /\b(nfl|nba|mlb|nhl|premier league|champions league|super bowl|world cup|lakers|celtics|warriors|knicks|chiefs|eagles|cowboys|yankees|dodgers)\b/i],
-  ["life", /\b(show up|on time|late|text back|wake up|wedding|date|move out)\b/i],
-];
-
-export function detectGame(text: string, hasClubs = false): string | null {
-  for (const [id, re] of GAME_RES) if (re.test(text)) return id;
-  if (hasClubs || /\b(total goals|both teams to score|btts|match result|clean sheet)\b/i.test(text)) return "fc";
-  return null;
-}
-
-function detectFormat(text: string): VoiceFormat | null {
-  if (/\b(1\s?v\s?1|1 on 1|one on one|one-on-one|one v one|heads[- ]up)\b/i.test(text)) return "1v1";
-  if (/\b(2\s?v\s?2|2 on 2|two on two|two v two|doubles)\b/i.test(text)) return "2v2";
-  if (/\b([3-9])\s?v\s?\1\b|\b(three on three|four on four|five on five|teams of)\b/i.test(text)) return "teams";
-  return null;
-}
-
-const ACTIVITY: Record<string, string> = { fc: "FC", "2k": "2K", basketball: "Basketball", "1v1": "1v1", "2v2": "2v2", watch: "Watch party", custom: "Bet" };
-export const activityFor = (id: string) => ACTIVITY[id] ?? gameType(id).label;
-
-// ---------------- conditions ----------------
-
-const PENALTIES: [RegExp, number, string][] = [
-  [/\b(one (foot|leg|hand|arm)|single (leg|hand)|blind ?fold(ed)?|eyes closed|injured|sprained|broken (arm|leg|wrist|ankle|finger)|on crutches|hurt (his|her|their|my) (ankle|knee|back|wrist|hand|foot))\b/i, -25, "a major physical handicap"],
-  [/\b(off ?hand|weak hand|left hand(ed)?|wrong hand|non-?dominant|barefoot|no shoes|upside down|handicapped|sitting down|one eye)\b/i, -15, "a real handicap on technique"],
-  [/\b(tired|hungover|hung over|drunk|buzzed|sick|rusty|jet ?lagged|sleepy|hasn'?t played|out of practice|cramping|sore)\b/i, -10, "a small edge lost to form"],
-];
-const BOOSTS: [RegExp, number, string][] = [
-  [/\b(way better|much better|pro|semi-?pro|plays (in a|on a) league|varsity)\b/i, 20, "a big skill gap"],
-  [/\b(better|head start|home court|home field|has been practicing|practiced|warmed up|on fire|hot streak|in form)\b/i, 10, "a small edge"],
-  [/\b(taller|faster|stronger|bigger)\b/i, 5, "a physical edge"],
-];
-const HANDICAP_HINT = /\b(playing (with|on|without)|has to|must|can only|can'?t use|cannot use|without (his|her|their|my))\b/i;
-
-function clauses(text: string): string[] {
-  return text
-    .split(/[.;!?,]+(?=\s|$)|\s(?=but\s)/i)
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
-
-function conditionText(clause: string, subjectWord: string | null): string {
-  let t = clause.replace(/^(but|and|so|also|plus|now|but now|and now|except|though|however)[\s,]+/i, "").replace(/^now\s+/i, "");
-  if (subjectWord) t = t.replace(new RegExp(String.raw`^${subjectWord.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:['’]s)?\s+`, "i"), "");
-  t = t.replace(/^(is|are|will be|['’]s|['’]m|am|has to be|has to|gets to|gets)\s+/i, "");
-  return t.replace(/\s+/g, " ").trim().slice(0, 120);
-}
-
-function findConditions(text: string, sides: [VoiceSide, VoiceSide], ctx: FallbackCtx, recordText?: string): VoiceCondition[] {
-  const out: VoiceCondition[] = [];
-  const sideOf = (name: string) => sides.findIndex((s) => s.people.some((p) => p.toLowerCase() === name.toLowerCase()) || s.label.toLowerCase() === name.toLowerCase());
-  for (const c of clauses(text)) {
-    if (recordText && c.includes(recordText)) continue;
-    let delta = 0;
-    let why = "";
-    for (const [re, d, w] of PENALTIES)
-      if (re.test(c)) {
-        delta = d;
-        why = w;
-        break;
-      }
-    if (!delta && !/\b(won|beat|lost)\b/i.test(c))
-      for (const [re, d, w] of BOOSTS)
-        if (re.test(c)) {
-          delta = d;
-          why = w;
-          break;
-        }
-    if (!delta && HANDICAP_HINT.test(c) && /\b(but|now)\b/i.test(c)) {
-      delta = -10;
-      why = "a handicap";
-    }
-    if (!delta) continue;
-    // Who it's about: the first side person named in the clause, else I/me.
-    let subject: number = -1;
-    let subjectWord: string | null = null;
-    for (const t of tokens(c)) {
-      const n = ME.has(t.toLowerCase()) ? ctx.me || "Me" : t;
-      const i = sideOf(n);
-      if (i >= 0) {
-        subject = i;
-        subjectWord = t;
+    // A club phrase stops at a person, and before the owner of the next "X is Y".
+    let keep = words.length;
+    for (let i = 0; i < words.length; i++) {
+      if (n.known.some((k) => eq(k, words[i])) || NOT_NAME.has(words[i].toLowerCase())) {
+        keep = i;
         break;
       }
     }
-    if (subject < 0) continue;
-    const favors = (delta < 0 ? 1 - subject : subject) as 0 | 1;
-    const mag = Math.abs(delta);
-    const adjustPct = favors === 0 ? mag : -mag;
-    const who = sides[subject].label;
-    const text1 = conditionText(c, subjectWord);
-    out.push({
-      text: text1 || c.slice(0, 120),
-      favors,
-      adjustPct,
-      reason: `${who} ${delta < 0 ? "playing with" : "has"} ${why}: ${mag} points ${delta < 0 ? "toward" : "for"} ${delta < 0 ? sides[favors].label : who}.`,
-    });
+    const after = text.slice(m.index! + m[0].length);
+    if (keep === words.length && keep > 1 && /^(?:['’]s|\s+(?:is|plays|as|picks|takes))\b/.test(after)) keep--;
+    const club = words.slice(0, keep).join(" ");
+    if (!club) continue;
+    const end = m.index! + m[0].length;
+    out.push({ owner, club, at: end - m[3].length, end: end - m[3].length + club.length });
   }
+  // Speech-to-text often drops capitals: "he is barcelona" still counts when the club is a known one.
+  const low = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:(i['\u2019]?m|i am)|${NAME_RE}(?:['\u2019]s|\s+is|\s+plays as|\s+as))\s+(?:the\s+)?([\p{Ll}][\p{L}'\u2019.-]*(?:\s+[\p{Ll}][\p{L}'\u2019.-]*){0,2})`, "giu");
+  for (let m = low.exec(text); m; m = low.exec(text)) {
+    const owner = m[1] ? "I" : m[2];
+    const start = m.index + m[0].length - m[3].length;
+    // Only the club is consumed, so the next "i'm arsenal" is still read.
+    low.lastIndex = start;
+    if (!m[1] && !(nameOf(owner, n, true) || PRONOUN.has(owner.toLowerCase()))) continue;
+    const words = m[3].split(/\s+/);
+    for (let k = words.length; k >= 1; k--) {
+      const cand = words.slice(0, k).join(" ").toLowerCase();
+      const team = TEAMS.find((t) => t.name.toLowerCase() === cand || t.id === cand);
+      if (!team) continue;
+      if (!out.some((c) => c.at === start)) out.push({ owner, club: words.slice(0, k).map(cap).join(" "), at: start, end: start + cand.length });
+      low.lastIndex = start + cand.length;
+      break;
+    }
+  }
+  out.sort((a, b) => a.at - b.at);
   return out;
 }
 
-// ---------------- lines ----------------
+// ---------------- modifiers ----------------
 
-const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+const DISADVANTAGE =
+  /\b((?:on|with|using) (?:only )?one (?:foot|leg|hand|arm|eye)|one[- ](?:handed|footed|legged)|blind ?folded|(?:with (?:his|her|my|their) )?eyes closed|(?:(?:with|using) )?(?:his|her|my|their|the) (?:off|weak|wrong|left|non-?dominant) (?:hand|foot)|off[- ]?hand(?:ed)?|left[- ]handed|injured|on crutches|hung ?over|drunk|exhausted|tired|sick|rusty|out of practice|jet ?lagged|barefoot|no shoes|sitting down|on (?:his|her|my|their) knees|with a (?:weak|weaker|bad|worse|terrible|worst) (?:club|team|squad|character|deck|controller)|(?:a )?(?:sprained|broken|hurt|bad|sore) (?:ankle|knee|wrist|back|arm|leg|shoulder|finger|foot))\b/i;
+const ADVANTAGE =
+  /\b((?:\d+(?:\.\d+)?|a|an|one|two|three|four|five|six) (?:inch(?:es)?|cm|feet|foot|ft|pounds?|lbs?|kg|years?) (?:taller|bigger|heavier|older|longer)|(?:a )?head start|home (?:court|field|turf)|warmed up|(?:has |have )?been practicing|practices every day|on a (?:hot|winning) streak|plays? in a league|played (?:in )?(?:college|varsity|d1)|semi-?pro|with a (?:better|stronger|stacked) (?:club|team|squad|deck))\b/i;
+const VAGUE = /\b(how (tall|fast|quick|good|strong|big)|taller|faster|quicker|stronger|bigger|way better|much better|better than|more skilled|more athletic|height|speed|skill level)\b/i;
 
-function findLines(text: string, sides: [VoiceSide, VoiceSide], game: string, ctx: FallbackCtx): VoiceLine[] {
-  const t = text.toLowerCase();
-  const lines: VoiceLine[] = [];
-  const add = (l: VoiceLine) => {
-    if (!lines.some((x) => x.kind === l.kind && x.label.toLowerCase() === l.label.toLowerCase())) lines.push(l);
-  };
-  const soccer = gameType(game).model === "soccer";
-  const stated = extractStatedLines(text, { me: ctx.me });
+function skillWordOf(m: string): string {
+  const l = m.toLowerCase();
+  if (/tall|height/.test(l)) return "height";
+  if (/fast|quick|speed/.test(l)) return "speed";
+  if (/strong|big/.test(l)) return "size";
+  return "skill";
+}
 
-  // Keyword lines, in the order they were said.
-  const found: [number, VoiceLine][] = [];
-  const at = (re: RegExp) => {
-    const m = re.exec(t);
-    return m ? m.index : -1;
-  };
-  const push = (re: RegExp, l: VoiceLine) => {
-    const i = at(re);
-    if (i >= 0) found.push([i, l]);
-  };
-  push(/\b(total goals|goals total|combined goals|how many goals)\b/, { kind: "total", label: "Total goals", unit: "goals" });
-  push(/\b(match result|full[- ]time result|1x2|win draw win|three[- ]way)\b/, { kind: "match_result", label: "Match result" });
-  push(/\b(both teams (to )?score|btts|both score)\b/, { kind: "btts", label: "Both teams to score" });
-  push(/\b(winner|who wins|to win|moneyline|money line)\b/, { kind: "winner", label: "Winner" });
-  push(/\b(total points|points total|combined points|total score)\b/, { kind: "total", label: "Total points", unit: "points", line: undefined });
-  for (const m of t.matchAll(/\btotal (pins|strokes|kills|makes|threes|buckets|runs|laps|reps|pushups|wings)\b/g)) found.push([m.index!, { kind: "total", label: `Total ${m[1]}`, unit: m[1] }]);
-  {
-    const m = new RegExp(String.raw`\bfirst to ${NUM}\b`, "i").exec(text);
-    const n = toNum(m?.[1]);
-    if (m && n) found.push([m.index, { kind: "first_to", label: `First to ${n}`, line: n }]);
-  }
-  {
-    const m = new RegExp(String.raw`\bbest (?:of|out of) ${NUM}\b`, "i").exec(text);
-    const n = toNum(m?.[1]);
-    if (m && n && n > 1) found.push([m.index, { kind: "first_to", label: `Best of ${n}`, line: Math.ceil(n / 2) }]);
-  }
-  // "how many times will Rohan say shoot", "how many threes will AJ make"
-  for (const m of text.matchAll(new RegExp(String.raw`\bhow many (times|[\p{L}]+) (?:will|does|is|can) ${NAME_RE} (say|said|yell|scream|do|make|hit|score|eat|drink|get|use|text|call)\s*([^,.;?!]*)`, "giu"))) {
-    const who = displayName(m[2], ctx);
-    const unit = m[1].toLowerCase();
-    const what = m[4].trim().replace(/^["“']|["”']$/g, "").replace(/\s+(in|during|tonight|today|this)\b.*$/i, "");
-    const label = unit === "times" ? (/^say|yell|scream/i.test(m[3]) ? `Times ${who} says "${what || "it"}"`.slice(0, 80) : `Times ${who} ${m[3]}s ${what}`.trim().slice(0, 80)) : `${cap(unit)} ${who} ${m[3]}s`;
-    found.push([m.index!, { kind: "prop_count", label, subject: who, line: 2.5, unit }]);
-  }
-  // Spread said as a word, with or without a number.
-  if (/\b(spread|handicap|point spread)\b/.test(t) && !stated.some((s) => s.type === "spread")) push(/\b(spread|handicap|point spread)\b/, { kind: "spread", label: "Spread", unit: soccer ? "goals" : "points" });
-
-  found.sort((a, b) => a[0] - b[0]);
-  for (const [, l] of found) add(l);
-
-  // Stated numbers: O/U lines and signed spreads.
-  for (const s of stated) {
-    if (s.type === "total") {
-      const unit = s.unit || (soccer ? "goals" : "points");
-      const same = lines.find((l) => l.kind === "total" && (l.unit === unit || (!s.unit && l.line == null)));
-      if (same && same.line == null) same.line = s.line;
-      else if (!lines.some((l) => l.kind === "total" && l.line === s.line)) add({ kind: "total", label: `Total ${unit}`, unit, line: s.line });
-    } else {
-      const idx = sides.findIndex((sd) => sd.people.concat(sd.label).some((p) => p.toLowerCase() === s.subject.toLowerCase()) || (ctx.me && s.subject === ctx.me && sd.people.includes(ctx.me)));
-      const i = idx >= 0 ? idx : 0;
-      const line0 = i === 0 ? s.line : -s.line;
-      const existing = lines.find((l) => l.kind === "spread" && l.line == null);
-      if (existing) existing.line = line0;
-      else add({ kind: "spread", label: "Spread", line: line0, unit: soccer ? "goals" : "points" });
+type Clause = { text: string; at: number };
+function clauses(text: string): Clause[] {
+  const out: Clause[] = [];
+  const re = /[^,.;!?]+/g;
+  for (const m of text.matchAll(re)) {
+    // "..., but now he is on one foot" inside one comma-free stretch still splits at "but".
+    let at = m.index!;
+    for (const part of m[0].split(/\s+(?=but\b)/i)) {
+      if (part.trim()) out.push({ text: part, at });
+      at += part.length + 1;
     }
   }
-  // "AJ wins by 5+": a spread from the subject's side.
-  {
-    const m = new RegExp(String.raw`\b${NAME_RE} (?:wins|win|winning) by ${NUM}\+?`, "iu").exec(text);
-    const n = toNum(m?.[2]);
-    if (m && n) {
-      const who = displayName(m[1], ctx);
-      const i = sides.findIndex((sd) => sd.people.some((p) => p.toLowerCase() === who.toLowerCase()));
-      const line = -(n - 0.5);
-      if (!lines.some((l) => l.kind === "spread")) add({ kind: "spread", label: `${who} wins by ${n}+`, line: i === 1 ? -line : line, unit: soccer ? "goals" : "points" });
-    }
-  }
-  return lines;
+  return out;
 }
 
 // ---------------- stake ----------------
 
-function findStake(text: string): VoiceStake | undefined {
-  let m = /\$\s?(\d+(?:\.\d{1,2})?)|\b(\d+(?:\.\d{1,2})?)\s*(?:dollars|bucks)\b/i.exec(text);
-  if (m) return { type: "MONEY", amount: Number(m[1] ?? m[2]), text: m[0].trim() };
-  m = /\b(\d+)\s*cents?\b|\ba (quarter|penny|nickel|dime)\b/i.exec(text);
-  if (m) return { type: "CENTS", amount: m[1] ? Number(m[1]) : ({ quarter: 25, penny: 1, nickel: 5, dime: 10 } as Record<string, number>)[m[2].toLowerCase()], text: m[0].trim() };
-  m = new RegExp(String.raw`\b(?:loser buys|loser pays for|buys?|for)\s+(?:a |the |${NUM}\s+)?(dinner|lunch|breakfast|meals?|drinks?|food|tacos|pizza|wings)\b`, "i").exec(text);
-  if (m) return { type: "MEALS", amount: Math.max(1, toNum(m[1]) ?? 1), text: m[0].trim() };
-  m = /\b(\d+)\s*(?:points|pts)\b|\bbragging rights\b/i.exec(text);
-  if (m && !/\btotal points|points total|combined points\b/i.test(m[0])) return { type: "POINTS", amount: m[1] ? Number(m[1]) : 100, text: m[0].trim() };
-  return undefined;
+function findStake(text: string): VoiceStake | null {
+  let m = /\b(\d{1,5})\s*cents?\b|\ba (quarter|penny|nickel|dime)\b/i.exec(text);
+  if (m) return { type: "CENTS", amount: m[1] ? Number(m[1]) : ({ quarter: 25, penny: 1, nickel: 5, dime: 10 } as Record<string, number>)[m[2].toLowerCase()] };
+  // The contract has no dollar stake: a dollar amount becomes the same IOU in cents.
+  m = /\$\s?(\d{1,4})(?:\.(\d{2}))?|\b(\d{1,4})\s*(?:dollars?|bucks)\b/i.exec(text);
+  if (m) {
+    const cents = Math.round(Number(m[1] ?? m[3]) * 100 + Number(m[2] ?? 0));
+    if (cents > 0) return { type: "CENTS", amount: Math.min(100000, cents) };
+  }
+  m = new RegExp(String.raw`\b(?:loser|losers) (?:buys?|pays? for|owes?|gets?|covers?)\s+(?:the |a |${NUM}\s+)?(?:winner\s+)?(?:a |the )?(dinner|lunch|breakfast|brunch|meals?|drinks?|beers?|coffee|food|tacos|pizza|wings|burritos?)\b`, "i").exec(text);
+  if (m) return { type: "MEALS", amount: Math.max(1, toNum(m[1]) ?? 1) };
+  m = /\bfor (?:a |the )?(dinner|lunch|breakfast|a meal|drinks|a beer|coffee)\b/i.exec(text);
+  if (m) return { type: "MEALS", amount: 1 };
+  if (/\bbragging rights\b/i.test(text)) return { type: "BRAGGING" };
+  m = /\b(?:for|stake(?:s)? (?:is|are|of)?|bet(?:ting)?)\s+(\d{1,5})\s*(?:points|pts)\b|\b(\d{1,5})\s*(?:points|pts) (?:on it|on this|each|a side)\b/i.exec(text);
+  if (m) return { type: "POINTS", amount: Number(m[1] ?? m[2]) };
+  return null;
 }
 
-// ---------------- follow-ups ----------------
+// ---------------- an agreed price ----------------
 
-export const FOLLOW_UP_EDGE = "edge";
-export const FOLLOW_UP_HEIGHT = "height";
-
-function followUpsFor(d: Pick<VoiceDraft, "sides" | "record" | "conditions" | "format" | "gameType">, answers: Record<string, string>): VoiceFollowUp[] {
-  if (d.format === "yesno" || d.format === "solo") return [];
-  const [A, B] = d.sides;
-  const out: VoiceFollowUp[] = [];
-  if (!d.record && !d.conditions.length && !answers[FOLLOW_UP_EDGE]) out.push({ id: FOLLOW_UP_EDGE, question: "Who usually wins?", options: [A.label, B.label, "Even"] });
-  if (d.gameType === "basketball" && !answers[FOLLOW_UP_HEIGHT]) out.push({ id: FOLLOW_UP_HEIGHT, question: "Who's taller?", options: [A.label, B.label, "Same"] });
-  return out.slice(0, 3);
+function findUserPrice(text: string, sides: VoiceSide[], n: Names): { on: string; chance: number } | null {
+  if (sides.length !== 2) return null;
+  const labelFor = (who: string | null) => (who ? sides.find((s) => peopleOn(s).some((p) => eq(p, who)))?.label ?? null : null);
+  // "AJ is 70 percent to win", "I'm a 60% favorite", "call it 65% for TJ"
+  let m = new RegExp(String.raw`\b${NAME_RE}(?:['’]m|['’]s|\s+is|\s+am|\s+at)\s+(?:a\s+|at\s+|about\s+)?(\d{1,2})\s?(?:%|percent)(?!\s+(?:from|on|of|shooter|shooting))`, "iu").exec(text);
+  if (m) {
+    const on = labelFor(nameOf(m[1], n));
+    if (on) return { on, chance: Number(m[2]) / 100 };
+  }
+  m = new RegExp(String.raw`\b(\d{1,2})\s?(?:%|percent)\s+(?:chance\s+)?(?:for|on)\s+${NAME_RE}`, "iu").exec(text);
+  if (m) {
+    const on = labelFor(nameOf(m[2], n));
+    if (on) return { on, chance: Number(m[1]) / 100 };
+  }
+  // "call it 60/40": the first side gets the first number.
+  m = /\b(?:call it|make it|set it at|odds (?:are|of)|split)\s+(\d{1,2})\s?(?:\/|-|\s)\s?(\d{1,2})\b/i.exec(text);
+  if (m && Number(m[1]) + Number(m[2]) === 100) return { on: sides[0].label, chance: Number(m[1]) / 100 };
+  return null;
 }
 
-/** Known follow-up answers become conditions (so tapping a chip re-prices). */
-export function answerConditions(sides: [VoiceSide, VoiceSide], answers: Record<string, string> = {}): VoiceCondition[] {
-  const out: VoiceCondition[] = [];
-  const pick = (a: string | undefined) => {
-    if (!a) return -1;
-    const l = a.trim().toLowerCase();
-    return sides.findIndex((s) => s.label.toLowerCase() === l || s.people.some((p) => p.toLowerCase() === l));
+// ---------------- extraction ----------------
+
+function extractFacts(raw: string, n: Names, opts: { lenient?: boolean; answered?: boolean } = {}): Facts {
+  const f = blank();
+  const text = raw;
+  const toks = tokenize(text);
+  const meSaid = toks.some((t) => ME.has(t.l));
+
+  // ---- activity ----
+  for (const [id, re] of ACTIVITIES) {
+    const m = re.exec(text);
+    if (m) {
+      f.activity = id;
+      f.activitySaid = m[0];
+      break;
+    }
+  }
+
+  // ---- parlay ----
+  const parlay = /\bparlay\b/i.test(text);
+  if (parlay) {
+    const body = text.replace(/^.*?\bparlay\b\s*(?:of|:|,|-)?\s*/i, "");
+    const VERB = String.raw`(?:beat|beats|defeats?|over|wins? (?:against|over|vs\.?))`;
+    const AUX = String.raw`(?:will |can |to |is going to |gonna )?`;
+    const re = new RegExp(String.raw`${NAME_RE}\s+${AUX}${VERB}\s+${NAME_RE}(.*?)(?=\s+(?:and|then|plus)\s+[\p{L}'’]+\s+${AUX}${VERB}\s|\s*[,;+]|$)`, "giu");
+    const legs: Leg[] = [];
+    for (const m of body.matchAll(re)) {
+      const a = nameOf(m[1], n);
+      const b = nameOf(m[2], n);
+      if (!a || !b || eq(a, b)) continue;
+      const rest = m[3].replace(/[.!?\s]+$/, "").trim();
+      const to = /\bto (\d{1,3})\b/i.exec(rest);
+      legs.push({ a, b, n: to ? Number(to[1]) : null, rest });
+    }
+    if (legs.length >= 2) {
+      f.legs = legs.slice(0, 6);
+      f.activity = "custom";
+      f.game = "parlay";
+      f.sides = uniq(f.legs.flatMap((l) => [l.a, l.b])).map((p) => ({ label: p }));
+      f.specs = f.legs.map((l) => ({
+        t: "raw" as const,
+        line: {
+          market_type: "moneyline" as const,
+          label: l.n != null ? `${l.a} beats ${l.b}, first to ${l.n}` : `${l.a} beats ${l.b}${l.rest ? ` ${l.rest}` : ""}`,
+          line: l.n,
+          sides: [{ label: l.a, chance: 0.5 }, { label: l.b, chance: 0.5 }],
+          unit: l.n != null ? "points" : "winner",
+        },
+      }));
+      f.stake = findStake(text);
+      return f;
+    }
+  }
+
+  // ---- clubs (found first so a club is never read as a person) ----
+  const clubs = findClubs(text, n);
+  const inClub = (t: Tok) => clubs.some((c) => t.at >= c.at && t.end <= c.end);
+  const person = (t: Tok | undefined) => (t && !inClub(t) ? nameOf(t.w, n, opts.lenient) : null);
+  /** The most recent person named before a pronoun, other than the user. */
+  const antecedent = (at: number): string | null => {
+    for (let i = toks.length - 1; i >= 0; i--) {
+      if (toks[i].at >= at) continue;
+      const p = person(toks[i]);
+      if (p && !eq(p, n.me)) return p;
+    }
+    return null;
   };
-  const e = pick(answers[FOLLOW_UP_EDGE]);
-  if (e >= 0) out.push({ text: `${sides[e].label} usually wins`, favors: e as 0 | 1, adjustPct: e === 0 ? 15 : -15, reason: "You said they usually win: 15 points their way." });
-  const h = pick(answers[FOLLOW_UP_HEIGHT]);
-  if (h >= 0) out.push({ text: `${sides[h].label} is taller`, favors: h as 0 | 1, adjustPct: h === 0 ? 5 : -5, reason: "Height matters on the court: 5 points." });
-  return out;
+  const who = (word: string, at: number): string | null => (/^(we|us)$/i.test(word) ? n.me : null) ?? nameOf(word, n, opts.lenient) ?? (PRONOUN.has(word.toLowerCase().replace(/’/g, "'")) ? antecedent(at) : null);
+
+  // ---- record ----
+  const rec = findRecord(text);
+
+  // ---- sides ----
+  let sides: VoiceSide[] = [];
+  let explicit = false;
+  const add = (p: string | null | undefined) => {
+    if (p && !hasPerson(sides, p)) sides.push({ label: p });
+  };
+  /** Walk names joined by "and" away from index i (dir -1 or +1). */
+  const VS_WORD = /^(vs|v|versus|against|playing|play|plays|facing|face)$/;
+  const AUX_WORD = /^(are|is|am|be|will|were|was)$/;
+  const loosePerson = (t: Tok | undefined) => (t && !inClub(t) ? nameOf(t.w, n, true) : null);
+  /** Where the left team of a "vs" ends: just before it, skipping "are" / "will be". */
+  const leftOf = (i: number) => {
+    let j = i - 1;
+    while (j >= 0 && AUX_WORD.test(toks[j].l)) j--;
+    return j;
+  };
+  const walk = (i: number, dir: 1 | -1, pick: (t: Tok | undefined) => string | null = person): string[] => {
+    const names: string[] = [];
+    let expectName = true;
+    for (let j = i; j >= 0 && j < toks.length; j += dir) {
+      const t = toks[j];
+      if (JOIN.has(t.l)) {
+        if (expectName) break;
+        expectName = true;
+        continue;
+      }
+      if (!expectName) break;
+      const p = pick(t);
+      if (!p) break;
+      names.push(p);
+      expectName = false;
+    }
+    return dir === -1 ? names.reverse() : names;
+  };
+  // Next to a "vs" a lowercase word is still a name ("me vs rohan").
+  const pickFor = (i: number) => (/^(vs|v|versus|against)$/.test(toks[i].l) ? loosePerson : person);
+  const vsIdx = toks.findIndex((t, i) => VS_WORD.test(t.l) && walk(leftOf(i), -1, pickFor(i)).length > 0 && walk(i + 1, 1, pickFor(i)).length > 0);
+  const teamCue = new RegExp(String.raw`${NAME_RE}\s+(?:and|&)\s+${NAME_RE}\s+(?:are|is|will be|['’]re)\s+(?:a |on a |on the same |one |the same )?team`, "iu").exec(text);
+  if (vsIdx >= 0) {
+    sides = [sideOf(walk(leftOf(vsIdx), -1, pickFor(vsIdx)), n.me), sideOf(walk(vsIdx + 1, 1, pickFor(vsIdx)), n.me)];
+    explicit = true;
+  } else if (teamCue && nameOf(teamCue[1], n, opts.lenient) && nameOf(teamCue[2], n, opts.lenient)) {
+    sides = [sideOf([nameOf(teamCue[1], n, opts.lenient)!, nameOf(teamCue[2], n, opts.lenient)!], n.me)];
+    const ag = toks.findIndex((t) => VS_WORD.test(t.l));
+    const other = ag >= 0 ? walk(ag + 1, 1, pickFor(ag)).filter((p) => !hasPerson(sides, p)) : [];
+    if (other.length) sides.push(sideOf(other, n.me));
+    explicit = true;
+  } else {
+    // Runs of names: "me or AJ", "me, AJ, Rishi, and TJ", "me and TJ".
+    let best: { names: string[]; seps: Set<string> } | null = null;
+    for (let i = 0; i < toks.length; i++) {
+      if (!person(toks[i])) continue;
+      const names = [person(toks[i])!];
+      const seps = new Set<string>();
+      let j = i + 1;
+      for (;;) {
+        let k = j;
+        const local: string[] = [];
+        while (k < toks.length && (toks[k].l === "," || toks[k].l === "or" || JOIN.has(toks[k].l))) local.push(toks[k++].l);
+        const p = local.length ? person(toks[k]) : null;
+        if (!p) break;
+        local.forEach((s) => seps.add(s));
+        names.push(p);
+        j = k + 1;
+      }
+      const un = uniq(names);
+      if (un.length >= 2 && (!best || un.length > best.names.length)) best = { names: un, seps };
+      i = j - 1;
+    }
+    const twoVtwo = /\b(2\s?v\s?2|two on two|doubles)\b/i.test(text);
+    if (best) {
+      const pairOnly = best.names.length === 2 && !best.seps.has("or") && !best.seps.has(",");
+      if (pairOnly && twoVtwo) sides = [sideOf(best.names, n.me)];
+      else sides = best.names.map((p) => ({ label: p }));
+      explicit = true;
+    }
+  }
+  const explicitSides = explicit;
+  if (rec) {
+    const subj = who(rec.subject, rec.at);
+    const opp = rec.opponent ? who(rec.opponent, rec.at + 1) : null;
+    add(subj);
+    add(opp);
+  }
+  // "can he beat me", "I'll beat TJ"
+  for (const m of text.matchAll(new RegExp(String.raw`${NAME_RE}\s+(?:can |could |will |would |gonna |is going to )?(?:beat|beats|beating|destroy|destroys|smoke|smokes|crush|crushes)\s+${NAME_RE}`, "giu"))) {
+    if (sides.length >= 2 && explicitSides) break;
+    const a = who(m[1], m.index!);
+    const b = who(m[2], m.index! + m[0].length - m[2].length);
+    if (a && b && !eq(a, b)) {
+      add(a);
+      add(b);
+    }
+  }
+  for (const c of clubs) if (!PRONOUN.has(c.owner.toLowerCase().replace(/’/g, "'"))) add(nameOf(c.owner, n));
+  for (const m of text.matchAll(new RegExp(String.raw`\b(?:against|versus|vs\.?|with)\s+${NAME_RE}`, "giu"))) {
+    if (sides.length >= 2) break;
+    add(person(toks.find((t) => t.at === m.index! + m[0].length - m[1].length)));
+  }
+  // The person a yes/no question is about: "Will Rishi do the dishes by 8".
+  const question = /^(will|does|do|is|are|can|could|would|did|has|have)\b/i.test(text);
+  if (question && sides.length === 0) add(person(toks[1]) ?? person(toks[2]));
+  // "Bet AJ can't eat 10 wings in 5 minutes": a yes/no about one person.
+  const claim = new RegExp(String.raw`^(?:i\s+)?bet(?:\s+that)?\s+(${NAME_RE}\s+(?:can't|cannot|can|will|won't|doesn't|does|isn't|is|never|finally)\s+.+?)[.?!]*$`, "iu").exec(text);
+  if (claim && sides.length === 0) add(nameOf(claim[2], n));
+  // Two people in the sentence and no clearer cue: they are the two sides ("AJ is taller than me, to 21").
+  if (sides.length < 2) {
+    const mentioned = uniq(toks.map((t) => person(t)).filter((p): p is string => Boolean(p)));
+    const extra = mentioned.filter((p) => !hasPerson(sides, p));
+    if (sides.length + extra.length === 2 && !sides.some((s) => s.members)) extra.forEach(add);
+  }
+  if (!explicitSides && sides.length >= 2 && hasPerson(sides, n.me)) {
+    const mine = sides.find((s) => peopleOn(s).some((p) => eq(p, n.me)))!;
+    sides = [mine, ...sides.filter((s) => s !== mine)];
+  }
+  f.sides = sides.slice(0, 8);
+  if (meSaid && hasPerson(f.sides, n.me)) f.fromMe.add(n.me);
+
+  // ---- record, on the sides ----
+  if (rec) {
+    const subj = who(rec.subject, rec.at) ?? f.sides[0]?.label ?? null;
+    if (subj) {
+      const opp = (rec.opponent ? who(rec.opponent, rec.at + 1) : null) ?? (f.sides.length === 2 ? peopleOn(f.sides.find((s) => !peopleOn(s).some((p) => eq(p, subj))) ?? f.sides[1])[0] : null);
+      f.record = { name: subj, wins: rec.wins, games: rec.games, ...(opp && !eq(opp, subj) ? { opponent: opp } : {}) };
+      f.verb = rec.verb;
+    }
+  }
+
+  // ---- club labels ----
+  const named = clubs.filter((c) => !PRONOUN.has(c.owner.toLowerCase().replace(/’/g, "'")));
+  const teamOf = new Map<RawClub, string>();
+  for (const c of named) {
+    const p = nameOf(c.owner, n);
+    if (p) teamOf.set(c, p);
+  }
+  for (const c of clubs) {
+    if (teamOf.has(c)) continue;
+    const taken = new Set([...teamOf.values()].map((v) => v.toLowerCase()));
+    const open = f.sides.flatMap(peopleOn).filter((p) => !taken.has(p.toLowerCase()));
+    const p = open.length === 1 ? open[0] : antecedent(c.at);
+    if (p) teamOf.set(c, p);
+  }
+  f.teams = clubs.filter((c) => teamOf.has(c)).map((c) => ({ side: teamOf.get(c)!, label: c.club })).filter((t, i, a) => a.findIndex((x) => eq(x.side, t.side)) === i);
+  if (!f.activity && (f.teams.length || /\b(both teams (?:to )?score|btts)\b/i.test(text))) f.activity = "fifa";
+
+  // ---- game ----
+  const toN = TO_N.exec(text);
+  const bestOf = new RegExp(String.raw`\bbest (?:of|out of) ${NUM}\b`, "i").exec(text);
+  const holes = /\b(\d{1,2})\s*holes?\b/i.exec(text);
+  const minutes = /\b(?:after|for)\s+(\d{1,3})\s*(?:minutes?|mins?)\b/i.exec(text);
+  const race = /\b([a-z]+ race)\b/i.exec(text);
+  const nvn = /\b(?:1\s?v\s?1|one on one|one-on-one|1 on 1)\b/i.test(text) ? "1v1" : /\b(?:2\s?v\s?2|two on two|2 on 2|doubles)\b/i.test(text) ? "2v2" : null;
+  f.holes = holes ? Number(holes[1]) : null;
+  f.minutes = minutes ? Number(minutes[1]) : null;
+  f.race = Boolean(race && !/^(the|a|this|that|to|foot) race$/i.test(race[1]));
+  const toNumber = toN ? Number(toN[2]) : null;
+  if (!f.activity && ((toNumber != null && [7, 11, 15, 21].includes(toNumber)) || nvn === "1v1")) f.activity = "pickup basketball";
+  const hoops = f.activity === "pickup basketball";
+  if (toNumber != null) f.game = hoops ? `game to ${toNumber}` : `first to ${toNumber}`;
+  else if (bestOf) f.game = `best of ${toNum(bestOf[1])}`;
+  else if (f.holes) f.game = `${f.holes} holes`;
+  else if (f.minutes) f.game = `${f.minutes} minutes`;
+  else if (f.race) f.game = race![1].toLowerCase();
+  else if (nvn) f.game = nvn;
+  else if (f.sides.length === 2) f.game = f.sides.every((s) => !s.members) ? "1v1" : f.sides.every((s) => s.members?.length === 2) ? "2v2" : null;
+
+  // ---- modifiers ----
+  const cls = clauses(text);
+  const subjectOf = (ci: number, before: number): string | null => {
+    const inClause = toks.filter((t) => t.at >= cls[ci].at && t.at < before);
+    for (const t of inClause) {
+      const p = who(t.w, t.at);
+      if (p) return p;
+    }
+    for (let k = ci - 1; k >= 0; k--) {
+      for (const t of toks.filter((x) => x.at >= cls[k].at && x.at < cls[k].at + cls[k].text.length)) {
+        const p = person(t);
+        if (p) return p;
+      }
+    }
+    return f.record?.name ?? f.sides[0]?.label ?? null;
+  };
+  let vague: string | null = null;
+  cls.forEach((c, ci) => {
+    const d = DISADVANTAGE.exec(c.text);
+    const a = ADVANTAGE.exec(c.text);
+    const hit = d ?? a;
+    if (hit) {
+      const on = subjectOf(ci, c.at + hit.index);
+      if (on) f.modifiers.push({ text: hit[1].toLowerCase().replace(/\s+/g, " ").trim(), appliesTo: on, kind: d ? "disadvantage" : "advantage" });
+      return;
+    }
+    const v = VAGUE.exec(c.text);
+    if (!v) return;
+    if (opts.answered) {
+      // The reply to "what is the edge?": a bare "Rohan is taller" is the edge.
+      const on = subjectOf(ci, c.at + v.index);
+      if (on && !/^how /i.test(v[1])) f.modifiers.push({ text: v[1].toLowerCase().replace(/ than$/, ""), appliesTo: on, kind: "advantage" });
+    } else vague ??= skillWordOf(v[1]);
+  });
+  f.modifiers = f.modifiers.filter((m, i, a) => a.findIndex((x) => x.text === m.text && eq(x.appliesTo, m.appliesTo)) === i).slice(0, 6);
+
+  // ---- lines, in the order they were said ----
+  const found: [number, Spec][] = [];
+  const stated = extractStatedLines(text, { me: n.me });
+  const totals = stated.filter((s) => s.type === "total");
+  const propRe = new RegExp(
+    String.raw`\b(?:(?:count|number) of |how many )?times\s+(?:that\s+|will\s+|does\s+|did\s+)?${NAME_RE}\s+(?:will\s+)?(?:says?|said|yells?|screams?|shouts?|mentions?)\s+(?:["“‘']\s*)?(.+?)(?:\s*["”’'])?(?=\s*(?:[,.;?!]|$|\bover\b|\bunder\b|\bo\/u\b))`,
+    "iu",
+  );
+  const prop = propRe.exec(text);
+  let propTotal: (typeof totals)[number] | null = null;
+  if (prop) {
+    const subject = who(prop[1], prop.index) ?? prop[1];
+    propTotal = totals.find((t) => !t.unit || t.index > prop.index) ?? null;
+    const phrase = prop[2].trim();
+    found.push([prop.index, { t: "prop", label: `Times ${subject} says ${phrase}`.slice(0, 120), line: propTotal?.line ?? 2.5, unit: "mentions", stated: Boolean(propTotal), who: subject, phrase }]);
+  }
+  const soccer = f.activity === "fifa";
+  for (const s of stated) {
+    if (s.type === "total") {
+      if (s === propTotal) continue;
+      const unit = s.unit || (soccer ? "goals" : hoops ? "points" : "");
+      found.push([s.index, { t: "total", label: unit ? `Total ${unit}` : "Total", line: s.line, unit: unit || "total" }]);
+    } else if (Math.abs(s.line) <= 30) {
+      found.push([s.index, { t: "spread", subject: s.subject, line: s.line, unit: soccer ? "goals" : "points" }]);
+    }
+  }
+  const btts = /\b(both teams (?:to )?score|btts)\b/i.exec(text);
+  if (btts) found.push([btts.index, { t: "btts" }]);
+  if (toN && toNumber != null) {
+    const unit = toN[3] && !NOT_UNIT.test(toN[3]) ? toN[3].toLowerCase() : "points";
+    found.push([toN.index, { t: "first_to", label: `First to ${toNumber}${unit !== "points" ? ` ${unit}` : ""}`, n: toNumber, unit }]);
+  } else if (bestOf) {
+    const k = toNum(bestOf[1]) ?? 3;
+    found.push([bestOf.index, { t: "first_to", label: `Best of ${k}`, n: Math.ceil((k + 1) / 2), unit: "wins" }]);
+  }
+  const chore = CHORES.exec(text);
+  const beatAsk = /\b(beat|beats|win|wins)\b/i.test(text) && f.sides.length >= 2;
+  if (question && !found.length && !beatAsk) {
+    const by = /\bby (\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i.exec(text);
+    if (chore) f.chore = { name: chore[1].toLowerCase(), by: by ? `${by[1]}${by[2] ? `:${by[2]}` : ""}${(by[3] ?? "pm").toLowerCase()}` : null };
+    const label = f.chore?.by ? `${cap(f.chore.name)} done by ${f.chore.by}` : cap(text.replace(/[?.!\s]+$/, "")).slice(0, 118) + "?";
+    found.push([0, { t: "yesno", label }]);
+  }
+  if (claim && !found.length && !beatAsk && nameOf(claim[2], n)) found.push([0, { t: "yesno", label: cap(claim[1]).slice(0, 119) }]);
+  found.sort((x, y) => x[0] - y[0]);
+  f.specs = found.map(([, s]) => s);
+  const hasSideMarket = f.specs.some((s) => s.t === "first_to");
+  if (!hasSideMarket && (f.specs.length === 0 || f.record)) f.specs.push({ t: "winner" });
+
+  f.stake = findStake(text);
+  f.userPrice = findUserPrice(text, f.sides, n);
+  f.skillWord = vague;
+  if (!f.activity && (f.sides.length || f.specs.some((s) => s.t !== "winner"))) f.activity = "custom";
+  if (parlay) f.game = "parlay";
+  return f;
+}
+
+/** A parse on screen, read back as facts (answer mode with `prior`). */
+function factsFromPrior(p: VoiceBetParse): Facts {
+  const f = blank();
+  f.fromPrior = true;
+  f.activity = p.activity;
+  f.game = p.game;
+  f.sides = p.sides.map((s) => ({ ...s }));
+  f.teams = [...(p.teams ?? [])];
+  f.record = p.record ? { ...p.record } : null;
+  f.modifiers = [...p.modifiers];
+  f.specs = p.lines.map((line) => ({ t: "raw" as const, line }));
+  f.stake = p.stake;
+  f.asked = p.followUp;
+  const onLine = p.chanceOn != null && p.lines.some((l) => l.sides.length === 2 && l.sides.some((s) => eq(s.label, p.chanceOn!)));
+  if (p.chanceSource === "user_set" && onLine && p.chance != null) f.userPrice = { on: p.chanceOn!, chance: p.chance };
+  return f;
+}
+
+/** Merge the reply to the follow-up into the facts. */
+function mergeAnswer(f: Facts, answer: string, n: Names): void {
+  const a = extractFacts(answer, { me: n.me, known: uniq([...n.known, ...f.sides.flatMap(peopleOn)]) }, { lenient: true, answered: true });
+  // Sides: fill what was missing; never drop a side that was already there.
+  if (!sidesEnough({ sides: f.sides, lines: buildLines(f), game: f.game })) {
+    const fresh = a.sides.filter((s) => !peopleOn(s).every((p) => hasPerson(f.sides, p)));
+    if (f.sides.length === 0) f.sides = a.sides;
+    else if (f.game === "2v2" && f.sides.length === 1) {
+      const people = uniq(fresh.flatMap(peopleOn)).filter((p) => !hasPerson(f.sides, p));
+      if (people.length) f.sides = [f.sides[0], sideOf(people, n.me)];
+    } else f.sides = [...f.sides, ...fresh.flatMap(peopleOn).filter((p) => !hasPerson(f.sides, p)).map((p) => ({ label: p }))];
+    // A lone name ("Rishi") that no pattern caught.
+    if (!a.sides.length) {
+      const lone = tokenize(answer).map((t) => nameOf(t.w, n, true)).filter((p): p is string => Boolean(p) && !hasPerson(f.sides, p!));
+      if (f.game === "2v2" && f.sides.length === 1 && lone.length) f.sides = [f.sides[0], sideOf(lone, n.me)];
+      else f.sides = [...f.sides, ...uniq(lone).map((p) => ({ label: p }))];
+    }
+    f.sides = f.sides.slice(0, 8);
+    if (!f.game && f.sides.length === 2) f.game = f.sides.every((s) => !s.members) ? "1v1" : null;
+  }
+  if (a.record) {
+    f.record = a.record.opponent || f.sides.length !== 2 ? a.record : { ...a.record, opponent: peopleOn(f.sides.find((s) => !peopleOn(s).some((p) => eq(p, a.record!.name))) ?? f.sides[1])[0] };
+    f.verb = a.verb;
+  }
+  for (const m of a.modifiers) if (!f.modifiers.some((x) => x.text === m.text && eq(x.appliesTo, m.appliesTo))) f.modifiers.push(m);
+  for (const t of a.teams) if (!f.teams.some((x) => eq(x.side, t.side))) f.teams.push(t);
+  f.userPrice = findUserPrice(answer, f.sides, n) ?? f.userPrice;
+  f.stake = a.stake ?? f.stake;
+  f.skillWord = null;
+}
+
+// ---------------- lines ----------------
+
+const signed = (v: number) => (v > 0 ? `+${v}` : `${v}`);
+
+function winnerLabel(f: Facts): string {
+  if (f.activity === "golf") return "Lowest net";
+  if (f.activity === "poker") return "Biggest stack";
+  if (f.race) return "Who finishes first";
+  return "Winner";
+}
+
+function buildLines(f: Facts): VoiceLine[] {
+  const labels = f.sides.map((s) => s.label);
+  const sideChances = labels.length >= 2 ? labels.map((label) => ({ label, chance: 0 })) : [];
+  const out: VoiceLine[] = [];
+  for (const s of f.specs) {
+    switch (s.t) {
+      case "raw":
+        // Lines read back from a parse on screen follow the current sides (not a parlay's legs).
+        out.push(f.game !== "parlay" && isSideMarket(s.line) && sideChances.length ? { ...s.line, sides: sideChances } : s.line);
+        break;
+      case "total":
+        out.push({ market_type: "over_under", label: s.label, line: s.line, sides: [{ label: `Over ${s.line}`, chance: 0 }, { label: `Under ${s.line}`, chance: 0 }], unit: s.unit });
+        break;
+      case "prop":
+        out.push({ market_type: "over_under", label: s.label, line: s.line, sides: [{ label: `Over ${s.line}`, chance: 0 }, { label: `Under ${s.line}`, chance: 0 }], unit: s.unit });
+        break;
+      case "spread": {
+        const idx = s.subject === OTHER ? f.sides.findIndex((sd) => !f.fromMe.has(sd.label) && !(sd.members ?? []).some((m) => f.fromMe.has(m))) : f.sides.findIndex((sd) => peopleOn(sd).some((p) => eq(p, s.subject)) || eq(sd.label, s.subject));
+        const on = idx >= 0 ? f.sides[idx].label : s.subject === OTHER ? "" : cap(s.subject);
+        const two = f.sides.length === 2 && idx >= 0;
+        out.push({
+          market_type: "spread",
+          label: s.unit === "goals" ? "Goal handicap" : "Point handicap",
+          line: s.line,
+          sides: two ? f.sides.map((sd, i) => ({ label: `${sd.label} ${signed(i === idx ? s.line : -s.line)}`, chance: 0 })) : [],
+          ...(on ? { line_on: on } : {}),
+          unit: s.unit,
+        });
+        break;
+      }
+      case "btts":
+        out.push({ market_type: "yes_no", label: "Both teams to score", line: null, sides: [{ label: "Yes", chance: 0 }, { label: "No", chance: 0 }], unit: "yes_no" });
+        break;
+      case "yesno":
+        out.push({ market_type: "yes_no", label: s.label, line: null, sides: [{ label: "Yes", chance: 0 }, { label: "No", chance: 0 }], unit: "yes_no" });
+        break;
+      case "first_to":
+        out.push({ market_type: "first_to", label: s.label, line: s.n, sides: sideChances, unit: s.unit });
+        break;
+      case "winner":
+        if (sideChances.length) out.push({ market_type: sideChances.length > 2 ? "multi_way" : "moneyline", label: winnerLabel(f), line: null, sides: sideChances, unit: "winner" });
+        break;
+    }
+  }
+  return out.slice(0, 12);
+}
+
+// ---------------- follow-up + reasoning ----------------
+
+const EVEN = "No record or modifier was stated, so chance is even 0.500000.";
+const ORDINAL = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh"];
+
+function followUpFor(f: Facts, lines: VoiceLine[], answered: boolean, n: Names): VoiceFollowUp | null {
+  if (!sidesEnough({ sides: f.sides, lines, game: f.game })) {
+    if (f.asked?.slot === "sides") return f.asked;
+    const first = f.specs[0];
+    if (f.chore) return { question: `Who is responsible for the ${f.chore.name}?`, slot: "sides" };
+    if (f.game === "2v2" && f.sides.length === 1) return { question: "Who is the other team in this 2v2?", slot: "sides" };
+    if (f.sides.length === 0 && first?.t === "first_to") return { question: f.game?.startsWith("game to") ? `Who is playing in the ${f.game}?` : "Who is playing?", slot: "sides" };
+    if (f.sides.length === 1) return { question: `Who is ${f.sides[0].label} up against?`, slot: "sides" };
+    return { question: "Who is on each side?", slot: "sides" };
+  }
+  if (!answered && f.skillWord && !f.record && !f.userPrice && !f.modifiers.length && f.sides.length >= 2) {
+    const opp = f.sides.find((s) => !peopleOn(s).some((p) => eq(p, n.me))) ?? f.sides[1];
+    const edge = f.skillWord === "skill" ? "skill edge" : `${f.skillWord} or skill edge`;
+    return { question: `What is the ${edge}, or the recent record vs ${opp.label}?`, slot: "modifiers" };
+  }
+  return null;
+}
+
+function reasonFor(f: Facts, p: VoiceBetParse, calc: ChanceCalc | null, fallback: string): string {
+  if (f.fromPrior) return fallback;
+  const [A, B] = p.sides.map((s) => s.label);
+  const fm = (x: string) => (f.fromMe.has(x) ? " (from me)" : "");
+  const first = f.specs[0];
+  const propText = (s: Extract<Spec, { t: "prop" }>) =>
+    `Counted-phrase prop on ${s.who} saying “${s.phrase}”. No record was stated, so chance is even at the ${s.stated ? "stated" : "template default"} line ${s.line}.`;
+
+  if (f.legs) {
+    const legs = p.lines;
+    const parts = [`${numWord(legs.length)}-leg parlay.`];
+    f.legs.forEach((l, i) => {
+      const c = legs[i]?.sides[0]?.chance ?? 0.5;
+      parts.push(`Leg ${i + 1}: ${l.a} vs ${l.b}${l.n != null ? `, game to ${l.n}` : l.rest ? ` ${l.rest}` : ""}, ${c === 0.5 ? "even " : ""}${fmt6(c)}.`);
+    });
+    parts.push(`Combined chance is the product of independent legs: ${legs.map((l) => String(l.sides[0]?.chance ?? 0.5)).join(" * ")} = ${fmt6(p.chance ?? 0)}.`);
+    parts.push(`chanceOn is parlay. Do not invent a ${ORDINAL[legs.length] ?? "further"} leg.`);
+    return parts.join(" ");
+  }
+
+  if (p.followUp?.slot === "sides") {
+    if (f.chore) return `Chores yes/no can be proposed at the catalog default (${f.chore.name}${f.chore.by ? ` by ${f.chore.by}` : ""}), but no side or responsible person was named. Follow-up is required on sides. Do not invent who is on the hook.`;
+    if (first?.t === "prop" && f.game === "2v2" && p.sides.length === 1) return `${propText(first)} One side is filled (${A}); the opposing 2v2 pair is missing, so follow-up is required on sides. Do not invent opponents.`;
+    if (first?.t === "first_to" && p.sides.length === 0) return `${f.game?.startsWith("game to") ? `Game-to-${first.n}` : `First-to-${first.n}`} is stated. Sides are missing. Follow-up is required on sides. Do not invent participants. chance is null until sides exist.`;
+    const lead = first?.t === "prop" ? `${propText(first)} ` : "";
+    const who = p.sides.length ? `Only ${A} is named, so the other side is missing.` : "Sides are missing.";
+    return `${lead}${who} Follow-up is required on sides. Do not invent participants.${p.chance == null ? " chance is null until sides exist." : ""}`;
+  }
+  if (p.followUp?.slot === "modifiers" && f.skillWord) {
+    const line = first?.t === "first_to" ? (f.game?.startsWith("game to") ? `game-to-${first.n}` : `first-to-${first.n}`) : (p.lines[0]?.label ?? "winner").toLowerCase();
+    return `Sides and the ${line} line are present, but ${f.skillWord} was raised without a number or a W/N record. That is ambiguous skill info, so follow-up is required on modifiers (or a record if they would rather give recent results). Do not invent a ${f.skillWord} edge. Until that lands, chance stays even 0.500000.`;
+  }
+  if (p.chanceSource === "user_set" && f.userPrice) return fallback;
+  if (calc) return `${explainRecord(calc, { verb: f.verb, clubs: Boolean(p.teams?.length) })}${f.specs.some((s) => s.t === "total" || s.t === "spread") ? " The stated line keeps its number with even sides." : ""}`;
+  if (p.modifiers.length || !first) return fallback;
+
+  switch (first.t) {
+    case "spread": {
+      const line = p.lines[0];
+      if (!A || !B || !line?.line_on || line.sides.length !== 2) return fallback;
+      const recv = first.line > 0 ? line.line_on : p.sides.find((s) => s.label !== line.line_on)!.label;
+      const giver = p.sides.find((s) => s.label !== recv)!.label;
+      const k = Math.abs(first.line);
+      return `User-set handicap: ${recv} receives ${k} ${first.unit}, so ${recv} is +${k} and ${giver} (the side giving ${first.unit}) is -${k}. Market.line is ${signed(first.line)} on line_on ${line.line_on}. User-set line overrides Laplace. No record was stated, so each side of the handicap is even 0.500000.`;
+    }
+    case "total": {
+      const lead = f.activitySaid ? `${f.game && /^\dv\d$/.test(f.game) ? `${f.game} ` : ""}${f.activitySaid}. ` : "";
+      return `${lead}Stated total ${first.line} is a user-set line. No record was stated, so Over/Under are even 0.500000.${p.sides.length >= 2 ? " A match-winner moneyline may also be offered but is not required." : ""}`;
+    }
+    case "btts": {
+      const clubs = p.teams && p.teams.length === 2 ? ` People are the sides; ${p.teams[0].label} and ${p.teams[1].label} are club labels.` : "";
+      return `Both teams to score${f.activitySaid ? ` in ${f.activitySaid}` : ""}.${clubs} No record was stated, so Yes/No are even 0.500000.`;
+    }
+    case "prop":
+      return propText(first);
+    case "yesno":
+      return `Yes/no on “${first.label}”. No record was stated, so Yes/No are even 0.500000.`;
+    case "first_to":
+      if (p.sides.length !== 2) return fallback;
+      if (f.game?.startsWith("game to")) return `Sides are ${A}${fm(A)} and ${B}${fm(B)}. Game is to ${first.n}. ${EVEN}`;
+      return `${cap(f.activity ?? "custom")} first-to-${first.n}, ${A} vs ${B}. ${EVEN}`;
+    case "winner": {
+      const k = p.sides.length;
+      if (k > 2) {
+        if (f.activity === "poker") return `${numWord(k)}-way poker stack race${f.minutes ? `, ${f.minutes}-minute session` : ""}. No record was stated, so each player is 1/${k} = ${fmt6(1 / k)}.`;
+        return fallback;
+      }
+      if (k !== 2) return fallback;
+      if (f.activity === "golf") return `${f.holes ? `${f.holes}-hole golf` : "Golf"} moneyline, ${A} vs ${B}. ${EVEN}${f.holes === 18 ? " Combined-strokes O/U 165.5 may be offered from the catalog default but is not required." : ""}`;
+      const what = f.race && f.game ? f.game : [f.activity, f.game].filter(Boolean).join(" ");
+      return `${cap(what || "winner")} moneyline, ${A} vs ${B}. ${EVEN}`;
+    }
+    default:
+      return fallback;
+  }
 }
 
 // ---------------- main ----------------
 
-const sideLabel = (people: string[]) => people.join(" + ").slice(0, 60);
-
-export function parseVoiceFallback(raw: string, ctx: FallbackCtx = {}): VoiceDraft {
-  const text = raw.normalize("NFKC").replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
-  const answers = ctx.answers ?? {};
-  const rec = findRecord(text);
-  const clubs = findClubs(text, ctx);
-
-  // ---- people ----
-  let pair = sidesFromVs(text, ctx);
-  if (!pair) {
-    const people: string[] = [];
-    const addP = (w?: string, cap = true) => {
-      if (!w) return;
-      const n = asName(w, ctx, cap);
-      if (n && !people.some((p) => p.toLowerCase() === n.toLowerCase())) people.push(n);
-    };
-    if (rec) {
-      addP(rec.subject, false);
-      addP(rec.opponent, false);
-    }
-    for (const c of clubs) addP(c.who, false);
-    for (const m of text.matchAll(new RegExp(String.raw`\b(?:against|with|vs\.?|versus|and)\s+${NAME_RE}`, "giu"))) addP(m[1]);
-    for (const k of ctx.known ?? []) if (new RegExp(String.raw`\b${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\b`, "i").test(text)) addP(k, false);
-    if (people.length >= 2) pair = [[people[0]], [people[1]]];
-    else if (people.length === 1) pair = [[people[0]], []];
-  }
-
-  const formatSaid = detectFormat(text);
-  const yesNoAsk = /^(will|does|do|is|can|could|would|has|have|did)\b/i.test(text) || /\b(will|won't|can|can't)\s+[\p{L}]+\s+(actually|really|ever)\b/iu.test(text);
-  let format: VoiceFormat;
-  let sides: [VoiceSide, VoiceSide];
-  if (pair && pair[1].length) {
-    sides = [
-      { label: sideLabel(pair[0]), people: pair[0] },
-      { label: sideLabel(pair[1]), people: pair[1] },
-    ];
-    format = formatSaid ?? (pair[0].length === 1 && pair[1].length === 1 ? "1v1" : pair[0].length === 2 && pair[1].length === 2 ? "2v2" : "teams");
-  } else if (yesNoAsk || !pair) {
-    format = "yesno";
-    sides = [
-      { label: "Yes", people: pair?.[0] ?? [] },
-      { label: "No", people: [] },
-    ];
-  } else {
-    format = "solo";
-    sides = [
-      { label: pair[0][0], people: pair[0] },
-      { label: "The field", people: [] },
-    ];
-  }
-  if (ctx.sides) {
-    sides = [{ ...ctx.sides[0], people: [...ctx.sides[0].people] }, { ...ctx.sides[1], people: [...ctx.sides[1].people] }];
-    format = ctx.format ?? format;
-  }
-  for (const c of clubs) {
-    const s = sides.find((sd) => sd.people.some((p) => p.toLowerCase() === c.who.toLowerCase()));
-    if (s && !s.club) s.club = c.club;
-  }
-
-  // ---- record ----
-  let record: VoiceRecord | undefined;
-  if (rec) {
-    const subj = ME.has(rec.subject.toLowerCase()) ? ctx.me || "Me" : displayName(rec.subject, ctx);
-    let idx = sides.findIndex((s) => s.people.some((p) => p.toLowerCase() === subj.toLowerCase()));
-    if (idx < 0 && OTHER_PRONOUNS.has(rec.subject.toLowerCase())) idx = sides.findIndex((s) => !s.people.includes(ctx.me || "Me"));
-    if (idx < 0) idx = 0;
-    // The record belongs to the side that won: "X lost 2 of 5" is the other side's 2 of 5.
-    const owner = (rec.lost ? 1 - idx : idx) as 0 | 1;
-    record = { sideIndex: owner, wins: rec.wins, games: rec.games, text: rec.text.slice(0, 120) };
-  }
-
-  // ---- game ----
-  const detected = detectGame(text, clubs.length > 0);
-  const game = detected ?? (format === "1v1" ? "1v1" : format === "2v2" ? "2v2" : "custom");
-
-  // ---- conditions (heuristic points, capped so p stays in 3..97) ----
-  const raw0 = [...findConditions(text, sides, ctx, rec?.text), ...answerConditions(sides, answers)];
-  const base = baseProbability(record);
-  const conditions: VoiceCondition[] = [];
-  let sum = 0;
-  for (const c of raw0) {
-    const adj = capAdjust(base, sum, c.adjustPct);
-    sum += adj;
-    conditions.push({ ...c, adjustPct: adj });
-  }
-
-  // ---- lines ----
-  let lines = findLines(text, sides, game, ctx);
-  const g = gameType(game);
-  if (!ctx.append) {
-    if (format === "yesno") {
-      if (!lines.some((l) => l.kind === "yesno")) lines.unshift({ kind: "yesno", label: "Happens" });
-    } else if (!lines.length) lines = g.lines.map((l) => ({ ...l }));
-    else if (!lines.some((l) => l.kind === "winner" || l.kind === "match_result" || l.kind === "first_to")) lines.unshift(g.model === "soccer" ? { kind: "match_result", label: "Match result" } : { kind: "winner", label: "Winner" });
-  }
-
-  const activity = activityFor(game) + (formatSaid && formatSaid !== "teams" && game !== formatSaid && format === formatSaid ? ` ${formatSaid}` : "");
-  const stake = findStake(text);
-  const ask = (stake ? text.replace(stake.text, "") : text).replace(/\s+(for|,)?\s*$/i, "").split(/[.?!]/)[0].trim();
-  const title =
-    format === "yesno"
-      ? `${cap(ask).replace(/\s+for$/i, "").slice(0, 119)}?`
-      : `${sides[0].label} vs ${sides[1].label} · ${activity}`.slice(0, 120);
-
-  const draft: VoiceDraft = {
-    title,
-    activity: activity.slice(0, 60),
-    gameType: game,
-    format,
-    sides,
-    ...(record ? { record } : {}),
-    conditions,
-    ...(stake ? { stake } : {}),
-    lines: lines.slice(0, 12),
-    followUps: [],
-    source: "rules",
-  };
-  draft.followUps = ctx.append ? [] : followUpsFor(draft, answers);
-  return draft;
-}
-
-// ---------------- append mode ----------------
-
-const sameLine = (a: VoiceLine, b: VoiceLine) => a.kind === b.kind && (a.label.toLowerCase() === b.label.toLowerCase() || (a.kind !== "total" && a.kind !== "prop_count" && a.kind !== "first_to"));
+const clean = (s: string) => s.normalize("NFKC").replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
 
 /**
- * Merge an addition ("add a line, over 3.5 goals", "and Rohan is playing with his off hand") into
- * the draft on screen: sides and game stay, new lines/conditions are appended, a new record or
- * stake replaces the old one, a stated number fills a line that had none.
+ * Parse one spoken bet with rules only. `ctx.me` is the signed-in user's name ("me" / "I"),
+ * `ctx.friends` the names to match in any case. `ctx.answer` is the reply to the follow-up the last
+ * parse asked; with `ctx.prior` (the parse on screen, possibly edited) the reply is merged into
+ * that instead of the text.
  */
-export function mergeDrafts(base: VoiceDraft, add: VoiceDraft): VoiceDraft {
-  const lines = base.lines.map((l) => ({ ...l }));
-  for (const l of add.lines) {
-    const same = lines.find((x) => sameLine(x, l));
-    if (same) {
-      if (l.line != null) same.line = l.line;
-    } else lines.push(l);
+export function parseVoiceBet(text: string, ctx: VoiceCtx = {}): VoiceBetParse {
+  const me = ctx.me?.trim() || "Me";
+  const friends = (ctx.friends ?? []).map((x) => x.trim()).filter(Boolean);
+  const names: Names = { me, known: uniq([me, ...friends]) };
+  const t = clean(text);
+  const answer = ctx.answer ? clean(ctx.answer) : "";
+
+  const refused = precheckRefusal(t, { me, friends }) ?? (answer ? precheckRefusal(answer, { me, friends }) : null);
+  if (refused) return refusalParse(refused.category === "self_harm" ? `${refused.reason} ${CRISIS_HELP.detail}.` : refused.reason);
+
+  const prior = answer && ctx.prior && ctx.prior.behavior !== "refuse" ? ctx.prior : null;
+  const f = prior ? factsFromPrior(prior) : extractFacts(t, names);
+  if (answer) {
+    if (!prior) f.asked = null;
+    mergeAnswer(f, answer, names);
+    if (f.asked?.slot !== "sides") f.asked = null;
   }
-  const conditions = [...base.conditions];
-  for (const c of add.conditions) if (!conditions.some((x) => x.text.toLowerCase() === c.text.toLowerCase())) conditions.push(c);
-  const sides = base.sides.map((s, i) => ({ ...s, club: s.club ?? add.sides[i]?.club })) as [VoiceSide, VoiceSide];
-  const gameTypeId = base.gameType === "custom" || base.gameType === "1v1" || base.gameType === "2v2" ? (add.gameType !== "custom" && GAME_TYPES.some((g) => g.id === add.gameType) && !["1v1", "2v2"].includes(add.gameType) ? add.gameType : base.gameType) : base.gameType;
-  return {
-    ...base,
-    gameType: gameTypeId,
-    sides,
-    record: add.record ?? base.record,
-    conditions: conditions.slice(0, 6),
-    stake: add.stake ?? base.stake,
-    lines: lines.slice(0, 12),
-    followUps: base.followUps,
-  };
+  const lines = buildLines(f);
+  const followUp = followUpFor(f, lines, Boolean(answer), names);
+  const statedLine = f.specs.some((s) => s.t === "total" || s.t === "spread" || (s.t === "prop" && s.stated)) || (f.fromPrior && prior?.chanceSource === "user_set" && !f.userPrice);
+  return priceParse(
+    { activity: f.activity, game: f.game, sides: f.sides, teams: f.teams, record: f.record, modifiers: f.modifiers, lines, stake: f.stake, followUp },
+    { userPrice: f.userPrice, statedLine, reasoning: (calc, fallback, priced) => reasonFor(f, priced, calc, fallback) },
+  );
 }

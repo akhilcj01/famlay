@@ -1,19 +1,4 @@
-import {
-  ArrowCounterClockwiseIcon,
-  ArrowsLeftRightIcon,
-  CheckCircleIcon,
-  CheckIcon,
-  FlagIcon,
-  LockSimpleIcon,
-  MedalIcon,
-  PencilSimpleLineIcon,
-  PencilSimpleSlashIcon,
-  PlusCircleIcon,
-  ScalesIcon,
-  UserPlusIcon,
-  UsersThreeIcon,
-} from "@phosphor-icons/react/ssr";
-import type { Icon } from "@phosphor-icons/react";
+import { CaretRightIcon } from "@phosphor-icons/react/ssr";
 import Link from "next/link";
 import { Fragment } from "react";
 import { Monogram } from "@/components/market/Monogram";
@@ -32,34 +17,14 @@ export type ActivityItem = {
   group?: { id: string } | null;
 };
 
-/** One muted 16px glyph per verb (§2.4: Phosphor only, no emoji). */
-const GLYPH: Record<string, Icon> = {
-  PICK: LockSimpleIcon,
-  SETTLED: ScalesIcon,
-  BET_CREATED: PlusCircleIcon,
-  STAKE_SWITCHED: ArrowsLeftRightIcon,
-  JOINED: UserPlusIcon,
-  GROUP_JOINED: UserPlusIcon,
-  GROUP_CREATED: UsersThreeIcon,
-  LINE_ADDED: PencilSimpleLineIcon,
-  LINE_PROPOSED: PencilSimpleLineIcon,
-  LINE_WITHDRAWN: PencilSimpleSlashIcon,
-  PROPOSAL: ScalesIcon,
-  VOTE: CheckIcon,
-  DISPUTE: FlagIcon,
-  PAID: CheckCircleIcon,
-  UNPAID: ArrowCounterClockwiseIcon,
-  BADGE: MedalIcon,
-};
-
-/** Odds inside a sentence set in tabular mono (§4.13), the rest as text. */
+/** Odds inside a sentence set in ink tabular figures, the rest as text. */
 function Verb({ text }: { text: string }) {
   const parts = text.split(ODDS_TOKEN);
   return (
     <>
       {parts.map((p, i) =>
         i % 2 === 1 ? (
-          <span key={i} className="num-mono text-[13px] text-ink">
+          <span key={i} className="num text-ink">
             {p}
           </span>
         ) : (
@@ -77,43 +42,71 @@ function hrefFor(a: ActivityItem): string {
   return a.type === "BADGE" ? `${u}#badges` : u;
 }
 
-function Time({ at, type }: { at: Date; type: string }) {
-  const Glyph = GLYPH[type];
+/** Relative time, ink-3, at the end of the sentence it belongs to. */
+function Time({ at }: { at: Date }) {
   return (
-    <span className="flex shrink-0 items-center gap-1.5 pt-0.5 text-ink-3">
-      {Glyph && <Glyph size={16} aria-hidden />}
-      <time dateTime={at.toISOString()} className="num-mono text-[12px] leading-5">
-        {timeAgo(at)}
-      </time>
-    </span>
+    <time dateTime={at.toISOString()} className="num ml-1.5 whitespace-nowrap text-[13px] text-ink-3">
+      {timeAgo(at)}
+    </time>
   );
 }
 
+type Row = LedgerRow<ActivityItem>;
+const at = (r: Row) => (r.kind === "one" ? r.item.createdAt : r.createdAt);
+
+/** Feed sections by age, so a long list is not one undifferentiated run. Elapsed time only: no time zone involved. */
+function byAge(rows: Row[]): { label: string; rows: Row[] }[] {
+  const now = Date.now();
+  const DAY = 24 * 60 * 60 * 1000;
+  const out = [
+    { label: "Last 24 hours", rows: [] as Row[] },
+    { label: "This week", rows: [] as Row[] },
+    { label: "Earlier", rows: [] as Row[] },
+  ];
+  for (const r of rows) {
+    const age = now - at(r).getTime();
+    out[age < DAY ? 0 : age < 7 * DAY ? 1 : 2].rows.push(r);
+  }
+  return out.filter((g) => g.rows.length);
+}
+
 /**
- * The Venmo-style ledger (DIRECTION §3.4, §4.13). One surface, hairline dividers. Each row: a
- * monogram, the actor in ink 500, the verb in ink-2 with odds in tabular mono, the bet title as a
- * link on its own line, and the relative time in mono on the right. Runs of consecutive joins
- * collapse into one row. Amounts only where the viewer is in the bet (§4.6).
+ * The Venmo-style ledger. Typographic rows on the canvas: a monogram, one sentence with the actor in
+ * ink and the rest in ink-2 (odds in ink), the relative time in ink-3 at the end of the line, and
+ * the bet title under it. Runs of consecutive joins collapse into one row. `grouped` splits the
+ * list into age sections (the feed page). Amounts only where the viewer is in the bet.
  */
-export async function ActivityList({ items, viewerId, empty = "Nothing on the ledger yet." }: { items: ActivityItem[]; viewerId?: string | null; empty?: string }) {
+export async function ActivityList({ items, viewerId, empty = "Nothing on the ledger yet.", grouped = false }: { items: ActivityItem[]; viewerId?: string | null; empty?: string; grouped?: boolean }) {
   if (!items.length)
     return (
-      <div className="raised rounded-[14px] border border-line bg-surface-1 px-4 py-6">
-        <p className="text-body text-ink-2">{empty}</p>
-        <Link href="/new" className="mt-2 inline-flex min-h-11 items-center text-label font-medium text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink">
+      <div>
+        <p className="text-[15px] text-ink-2">{empty}</p>
+        <Link href="/new" className="press mt-1 inline-flex min-h-11 items-center gap-1 text-[13px] text-ink hover:text-ink-2">
           Call a bet
+          <CaretRightIcon size={12} className="text-ink-3" aria-hidden />
         </Link>
       </div>
     );
   // Callers pass rows already redacted (getFeedForViewer, redactActivity); this is the second lock.
   const insiders = await amountBetSlugs(prisma, viewerId, items);
   const rows = collapseJoins(items);
-  return (
-    <ul className="raised divide-y divide-line overflow-hidden rounded-[14px] border border-line bg-surface-1">
-      {rows.map((r) => (
+  const list = (rs: Row[]) => (
+    <ul className="space-y-5">
+      {rs.map((r) => (
         <li key={r.kind === "one" ? r.item.id : r.id}>{r.kind === "one" ? <OneRow a={r.item} amounts={!r.item.bet || insiders.has(r.item.bet.slug)} /> : <JoinedRow run={r} />}</li>
       ))}
     </ul>
+  );
+  if (!grouped) return list(rows);
+  return (
+    <div className="space-y-10">
+      {byAge(rows).map((g) => (
+        <section key={g.label}>
+          <h2 className="mb-4 border-b border-line pb-2 text-[13px] text-ink-3">{g.label}</h2>
+          {list(g.rows)}
+        </section>
+      ))}
+    </div>
   );
 }
 
@@ -121,39 +114,41 @@ function OneRow({ a, amounts }: { a: ActivityItem; amounts: boolean }) {
   const verb = ledgerText(a.text, { betTitle: a.bet?.title, amounts, type: a.type });
   const href = hrefFor(a);
   return (
-    <div className="group relative flex items-start gap-3 px-4 py-3 transition-colors duration-[var(--dur-1)] hover:bg-surface-2">
+    <div className="group relative flex items-start gap-3">
       <Monogram id={a.user.id} name={a.user.username} size={32} />
-      <div className="min-w-0 flex-1">
-        <p className="text-[14px] leading-5 text-ink-2">
+      <div className="min-w-0 flex-1 pt-px">
+        <p className="text-[15px] leading-[1.4] text-ink-2">
           {/* The whole row is one link (stretched); the bet title below is the visible link text. */}
-          <Link href={href} className="font-medium text-ink after:absolute after:inset-0 after:content-['']">
+          <Link href={href} className="text-ink after:absolute after:-inset-y-2 after:inset-x-0 after:content-['']">
             {a.user.username}
           </Link>{" "}
           <Verb text={verb} />
+          <Time at={a.createdAt} />
         </p>
-        {a.bet && <p className="mt-0.5 truncate text-label text-ink-2 underline decoration-transparent underline-offset-2 group-hover:decoration-line-strong">{stripEmoji(a.bet.title)}</p>}
+        {a.bet && <p className="mt-0.5 truncate text-[13px] text-ink-3 underline decoration-transparent underline-offset-2 group-hover:decoration-line-strong">{stripEmoji(a.bet.title)}</p>}
       </div>
-      <Time at={a.createdAt} type={a.type} />
     </div>
   );
 }
 
-function JoinedRow({ run }: { run: Extract<LedgerRow<ActivityItem>, { kind: "joined" }> }) {
+function JoinedRow({ run }: { run: Extract<Row, { kind: "joined" }> }) {
   const people = [...new Map(run.items.map((i) => [i.user.id, i.user])).values()];
   const n = joinedCount(run.items);
   const first = run.items[0];
   return (
-    <div className="relative flex items-start gap-3 px-4 py-3 transition-colors duration-[var(--dur-1)] hover:bg-surface-2">
-      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[9px] bg-surface-2 text-ink-2" aria-hidden>
-        <UserPlusIcon size={16} />
+    <div className="relative flex items-start gap-3">
+      <span className="flex w-8 shrink-0 -space-x-4" aria-hidden>
+        {people.slice(0, 2).map((p) => (
+          <Monogram key={p.id} id={p.id} name={p.username} size={people.length > 1 ? 24 : 32} className={people.length > 1 ? "ring-2 ring-bg" : undefined} />
+        ))}
       </span>
-      <p className="min-w-0 flex-1 text-[14px] leading-5 text-ink-2">
-        <Link href={hrefFor(first)} className="font-medium text-ink after:absolute after:inset-0 after:content-['']">
+      <p className="min-w-0 flex-1 pt-px text-[15px] leading-[1.4] text-ink-2">
+        <Link href={hrefFor(first)} className="text-ink after:absolute after:-inset-y-2 after:inset-x-0 after:content-['']">
           {n} {n === 1 ? "person" : "people"}
         </Link>{" "}
         {run.verb} <span className="text-ink-3">·</span> {joinedNames(people.map((p) => p.username))}
+        <Time at={run.createdAt} />
       </p>
-      <Time at={run.createdAt} type="" />
     </div>
   );
 }

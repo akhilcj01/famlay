@@ -1,10 +1,12 @@
 import { clampProb, logistic, logit } from "./american";
 
 /**
- * Bayesian win probability from a head-to-head record using a Beta prior.
- * Default prior is Jeffreys (0.5, 0.5): 7 of 10 -> 68.2%. Small samples get pulled toward 50%.
+ * Win probability from a head-to-head record with a Beta prior.
+ * Default prior is Laplace (1, 1), the rule of succession the voice-to-bet contract uses
+ * (team/research/voice-to-bet-spec.md): (W + 1) / (N + 2). 7 of 10 -> 8/12 = 66.7%, 3 of 10 ->
+ * 4/12 = 33.3%, 1 of 1 -> 2/3. Small samples get pulled toward 50%; no games is 50%.
  */
-export function bayesianWinProb(wins: number, games: number, priorA = 0.5, priorB = 0.5): number {
+export function bayesianWinProb(wins: number, games: number, priorA = 1, priorB = 1): number {
   const w = Math.max(0, Math.min(wins, games));
   const n = Math.max(0, games);
   return (w + priorA) / (n + priorA + priorB);

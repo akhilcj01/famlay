@@ -41,7 +41,7 @@ function useNow(ms = 30_000) {
  */
 export function DebtList({ debts, meId }: { debts: Debt[]; meId: string | null }) {
   return (
-    <ul className="divide-y divide-line rounded-[14px] border border-line bg-surface-1">
+    <ul className="mt-1 divide-y divide-line">
       {debts.map((t) => (
         <DebtRow key={t.id} t={t} meId={meId} />
       ))}
@@ -96,24 +96,24 @@ function DebtRow({ t, meId }: { t: Debt; meId: string | null }) {
   const who = t.from.id === meId ? `You owe ${t.to.username}` : t.to.id === meId ? `${t.from.username} owes you` : `${t.from.username} owes ${t.to.username}`;
 
   return (
-    <motion.li layout transition={{ duration: DUR[3], ease: EASE_OUT }} className="px-4 py-3">
+    <motion.li layout transition={{ duration: DUR[3], ease: EASE_OUT }} className="py-3">
       <div className="flex items-center gap-3">
         <Monogram id={t.from.id} name={t.from.username} size={32} />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-body">{who}</p>
-          {(t.note || settleable) && <p className="truncate text-label text-ink-3">{[t.note, settleable ? IOU_DISCLAIMER : null].filter(Boolean).join(" · ")}</p>}
+          <p className={cn("truncate text-[15px] leading-5", mine ? "text-ink" : "text-ink-2")}>{who}</p>
+          {(t.note || settleable) && <p className="mt-0.5 truncate text-[13px] text-ink-3">{[t.note, settleable ? IOU_DISCLAIMER : null].filter(Boolean).join(" · ")}</p>}
         </div>
         <span className={cn("num-md shrink-0", paid && "text-ink-3 line-through")}>{minus(formatStake(t.amount, t.stakeType))}</span>
       </div>
 
       {/* The action line only exists when there's something to do or say (no empty band under a points row). */}
       {(paid || (mine && settleable)) && (
-      <div className="mt-2 flex min-h-11 items-center justify-end gap-3 pl-11">
+      <div className="mt-1 flex min-h-11 items-center justify-end gap-3 pl-11">
         <AnimatePresence mode="wait" initial={false}>
           {paid ? (
             <motion.div key="paid" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: DUR[2] }} className="flex flex-1 items-center justify-between gap-3">
-              <span className="flex items-center gap-1.5 text-label text-ink-2">
-                <CheckIcon size={16} weight="fill" className="text-ink" aria-hidden />
+              <span className="flex items-center gap-1.5 text-[13px] text-ink-2">
+                <CheckIcon size={16} className="text-ink" aria-hidden />
                 <span suppressHydrationWarning>
                   Paid {shortDate(t.paidAt!)}
                   {final && " · final"}
@@ -122,17 +122,17 @@ function DebtRow({ t, meId }: { t: Debt; meId: string | null }) {
               {left &&
                 (arm === "unpay" ? (
                   <span className="flex items-center gap-2">
-                    <button type="button" onClick={() => setArm(null)} className="h-11 px-2 text-label text-ink-2 hover:text-ink">
+                    <button type="button" onClick={() => setArm(null)} className="h-11 px-2 text-[13px] text-ink-2 hover:text-ink">
                       Keep it
                     </button>
-                    <button type="button" disabled={busy} onClick={unpay} className="press h-9 rounded-[6px] border border-line-strong px-3 text-label font-medium disabled:opacity-50">
+                    <button type="button" disabled={busy} onClick={unpay} className="press relative h-9 rounded-full border border-line bg-surface-2 px-4 text-[13px] font-medium after:absolute after:-inset-y-1 after:inset-x-0 hover:bg-surface-3 disabled:opacity-50">
                       {busy ? "Saving…" : "Mark unpaid"}
                     </button>
                   </span>
                 ) : (
-                  <button type="button" onClick={() => setArm("unpay")} className="h-11 text-label text-ink-2 hover:text-ink">
+                  <button type="button" onClick={() => setArm("unpay")} className="h-11 text-[13px] text-ink-3 hover:text-ink">
                     Not settled?{" "}
-                    <span className="num-sm text-ink-2" suppressHydrationWarning>
+                    <span className="num text-ink-2" suppressHydrationWarning>
                       Undo · {left}
                     </span>
                   </button>
@@ -147,7 +147,7 @@ function DebtRow({ t, meId }: { t: Debt; meId: string | null }) {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className={cn("press h-11 rounded-[10px] px-4 text-label font-medium", arm === "pay" ? "bg-ink text-bg" : "border border-line-strong hover:bg-surface-3")}
+              className={cn("press relative h-9 rounded-full px-4 text-[13px] font-medium after:absolute after:-inset-y-1 after:inset-x-0", arm === "pay" ? "bg-ink text-bg" : "border border-line bg-surface-2 text-ink hover:bg-surface-3")}
             >
               {busy ? "Saving…" : arm === "pay" ? "Confirm: mark paid" : "Mark paid"}
             </motion.button>
@@ -155,13 +155,13 @@ function DebtRow({ t, meId }: { t: Debt; meId: string | null }) {
         </AnimatePresence>
       </div>
       )}
-      {arm === "unpay" && <p className="mt-1 text-right text-label text-ink-2">Mark this unpaid? {other} will see the IOU come back.</p>}
-      {arm === "pay" && !busy && <p className="mt-1 text-right text-label text-ink-2">Callit doesn&apos;t move money. This records that you two squared up. {other} will see it.</p>}
+      {arm === "unpay" && <p className="mt-1 text-right text-[13px] text-ink-3">Mark this unpaid? {other} will see the IOU come back.</p>}
+      {arm === "pay" && !busy && <p className="mt-1 text-right text-[13px] text-ink-3">Callit doesn&apos;t move money. This records that you two squared up. {other} will see it.</p>}
       {msg && (
-        <p className={cn("mt-1 text-right text-label", msg.error ? "text-no" : "text-ink-2")} role={msg.error ? "alert" : "status"}>
+        <p className={cn("mt-1 text-right text-[13px]", msg.error ? "text-no" : "text-ink-2")} role={msg.error ? "alert" : "status"}>
           {msg.error ?? msg.info}
           {msg.error && (
-            <button type="button" onClick={pay} className="ml-2 font-medium text-ink underline underline-offset-2">
+            <button type="button" onClick={pay} className="ml-2 text-ink underline decoration-line-strong underline-offset-4">
               Retry
             </button>
           )}
@@ -197,13 +197,13 @@ export function SettleUpAll({ ids, label }: { ids: string[]; label: string }) {
             else router.refresh();
           });
         }}
-        className="press flex h-[52px] w-full items-center justify-center gap-2 rounded-[10px] bg-ink text-body font-medium text-bg disabled:opacity-50"
+        className="press flex h-12 w-full items-center justify-center gap-2 rounded-full bg-ink text-[15px] font-medium text-bg disabled:opacity-50"
       >
         {!busy && !arm && <CheckCircleIcon size={20} aria-hidden />}
         {busy ? "Saving…" : arm ? `Confirm: clear ${ids.length} IOU${ids.length === 1 ? "" : "s"}` : label}
       </button>
-      {arm && !busy && <p className="mt-2 text-label text-ink-2">Callit doesn&apos;t move money. This records that you two squared up off the app.</p>}
-      {error && <p className="mt-2 text-label text-no">{error}</p>}
+      {arm && !busy && <p className="mt-2 text-[13px] text-ink-3">Callit doesn&apos;t move money. This records that you two squared up off the app.</p>}
+      {error && <p className="mt-2 text-[13px] text-no">{error}</p>}
     </div>
   );
 }

@@ -15,7 +15,7 @@ const FRESH_MS = 3 * 24 * 60 * 60 * 1000;
  * Your result on a settled bet (§4.5): "You called it" / "Tough one", the net in num-hero, and
  * your record on this bet. The count-up and one 24-particle burst play once per viewer per
  * settlement (localStorage seen flag); revisits and reduced motion get the static block.
- * It sits in the page flow, never over the header.
+ * It sits on the bare canvas in the page flow, never over the header.
  */
 export function Celebrate({
   betId,
@@ -50,17 +50,21 @@ export function Celebrate({
     mv.set(0);
     const c = animate(mv, net, { duration: DUR[5], ease: EASE_OUT });
     if (won) resultBurst();
-    return () => c.stop();
+    return () => {
+      // Never leave the count-up stranded mid-way (an effect re-run stops it): land on the real number.
+      c.stop();
+      mv.set(net);
+    };
   }, [betId, userId, settledAt, won, net, mv, reduce]);
 
   const headline = won ? "You called it" : net < -0.004 ? "Tough one" : "Push";
   return (
-    <section className="rounded-[14px] border border-line bg-surface-1 p-4" aria-label="Your result">
-      <p className="text-label text-ink-2">{headline}</p>
+    <section aria-label="Your result">
+      <p className="text-[13px] leading-5 text-ink-3">{headline}</p>
       <motion.p className={cn("num-hero mt-1", net > 0.004 ? "text-yes" : net < -0.004 ? "text-no" : "text-ink")} initial={false} animate={play ? { scale: [0.98, 1] } : undefined} transition={{ duration: DUR[3] }}>
         {text}
       </motion.p>
-      <p className="mt-2 text-label text-ink-2">
+      <p className="mt-2 text-[13px] text-ink-2">
         <span className="num">{record}</span>
         {isIouStake(stakeType) && <span className="text-ink-3"> · {IOU_DISCLAIMER}</span>}
       </p>

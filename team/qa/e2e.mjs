@@ -359,6 +359,13 @@ function uniqId(suffix, letter) {
   return `QA ${letter} ${suffix}`.slice(0, 20);
 }
 
+/** 18+ gate on every signup form: a fixed adult date of birth plus the required acknowledgement box. */
+const QA_DOB = "1990-01-15";
+async function fillAgeGate(page) {
+  await page.locator('input[name="dateOfBirth"]').fill(QA_DOB);
+  await page.locator('input[name="ageConfirmed"]').check();
+}
+
 async function fillSignup(page, { username, email, password }) {
   if (!page.url().includes("mode=signup") && (await page.getByRole("link", { name: /create account/i }).count())) {
     await page.getByRole("link", { name: /create account/i }).click();
@@ -367,6 +374,7 @@ async function fillSignup(page, { username, email, password }) {
   await page.locator('input[name="username"]').fill(username);
   await page.locator('input[name="email"]').fill(email);
   await page.locator('input[name="password"]').fill(password);
+  await fillAgeGate(page);
   const submit = page.getByRole("button", { name: /create account/i });
   await submit.scrollIntoViewIfNeeded();
   await submit.click();
@@ -979,6 +987,7 @@ async function playNamedH2H(runner, fx, { creatorKey, picks, winnerLabel, prompt
       await page.locator('input[name="username"]').fill(fx.users.a.username);
       await page.locator('input[name="email"]').fill(`other-${fx.suffix}@example.com`);
       await page.locator('input[name="password"]').fill(PASSWORD);
+      await fillAgeGate(page);
       const submit = page.getByRole("button", { name: /create account/i });
       await submit.scrollIntoViewIfNeeded();
       await submit.click();
@@ -1474,6 +1483,7 @@ async function playNamedH2H(runner, fx, { creatorKey, picks, winnerLabel, prompt
       await page.locator('input[name="username"]').fill(username);
       await page.locator('input[name="email"]').fill(email);
       await page.locator('input[name="password"]').fill(PASSWORD);
+      await fillAgeGate(page);
       await create.first().click();
       taps += 1;
       await page.waitForURL((u) => u.pathname.startsWith(`/b/${fx.bet.slug}`), { timeout: 25_000, waitUntil: "commit" }).catch(() => {});

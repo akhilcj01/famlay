@@ -53,42 +53,42 @@ export default async function Inbox() {
   return (
     <div data-testid="inbox">
       <h1 className="title-lg">Inbox</h1>
-      {rows.length > 0 && <p className="mt-1 text-body text-ink-2">Invites, sides taken and friends who joined.</p>}
+      {rows.length > 0 && <p className="mt-1 text-[15px] text-ink-2">Invites, sides taken and friends who joined.</p>}
       <PushControl publicKey={vapid?.publicKey ?? null} />
-      <p className="mt-2 text-label text-ink-3">
-        <Link href="/settings">Notification settings</Link>
+      <p className="mt-2 text-[13px] text-ink-3">
+        <Link href="/settings" className="inline-flex min-h-11 items-center underline decoration-line-strong underline-offset-4 hover:text-ink">Notification settings</Link>
       </p>
       {rows.length ? (
-        <ul className="raised mt-4 divide-y divide-line overflow-hidden rounded-[14px] border border-line bg-surface-1">
+        <ul className="mt-2 border-t border-line">
           {rows.map((r) => {
             const d = parseData(r.data);
             const ref = resolved.get(r.id);
             const line = inboxLines({ type: r.type, dedupeKey: r.dedupeKey, ...d, actor: ref?.actor ?? d.actor, question: ref?.question ?? d.question });
             const isNew = unread.includes(r.id);
             return (
-              <li key={r.id}>
+              <li key={r.id} className="border-b border-line">
                 {/* plain <a>: the open route has a side effect (marks opened), so no prefetch */}
                 <a
                   href={`/inbox/open/${r.id}`}
-                  className="flex items-start gap-3 px-4 py-3 transition-colors duration-[var(--dur-1)] hover:bg-surface-2 active:bg-surface-3"
+                  className="press flex min-h-[60px] items-start gap-3 py-3.5 transition-colors duration-[var(--dur-1)] hover:bg-surface-1"
                   data-unread={isNew || undefined}
                 >
                   <span className="relative shrink-0">
                     {line.who ? (
                       <Monogram id={ref?.actorId ?? inboxActorKey({ type: r.type, dedupeKey: r.dedupeKey, actor: line.who })} name={line.who} size={32} />
                     ) : (
-                      <span className="grid h-8 w-8 place-items-center rounded-[9px] bg-surface-2 text-ink-3" aria-hidden>
+                      <span className="grid h-8 w-8 place-items-center rounded-full bg-surface-2 text-ink-3" aria-hidden>
                         <BellIcon size={16} />
                       </span>
                     )}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className={cn("block text-[15px] leading-5", isNew ? "font-medium text-ink" : "font-medium text-ink-2")}>{line.primary}</span>
-                    {line.secondary && <span className="mt-0.5 block truncate text-label text-ink-2">{line.secondary}</span>}
+                    <span className={cn("block text-[15px] leading-5", isNew ? "font-medium text-ink" : "text-ink-2")}>{line.primary}</span>
+                    {line.secondary && <span className="mt-0.5 block truncate text-[13px] text-ink-3">{line.secondary}</span>}
                   </span>
                   <span className="flex shrink-0 items-center gap-2 pt-0.5">
                     {isNew && <span className="sr-only">New. </span>}
-                    <time dateTime={r.createdAt.toISOString()} className="num-mono text-[12px] leading-5 text-ink-3">
+                    <time dateTime={r.createdAt.toISOString()} className="num text-[12px] leading-5 text-ink-3">
                       {timeAgo(r.createdAt)}
                     </time>
                     <span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", isNew ? "bg-yes" : "bg-transparent")} />
@@ -99,14 +99,11 @@ export default async function Inbox() {
           })}
         </ul>
       ) : (
-        <div className="raised mt-4 rounded-[14px] border border-line bg-surface-1 px-4 py-6">
-          <span className="grid h-10 w-10 place-items-center rounded-[10px] bg-surface-2 text-ink-2" aria-hidden>
-            <BellIcon size={20} />
-          </span>
-          <p className="mt-3 text-[15px] font-medium">No notifications yet</p>
-          <p className="mt-1 text-label text-ink-2">Invites, sides taken and friends joining show up here.</p>
-          <Link href="/new" className="press mt-4 inline-flex h-11 items-center gap-2 rounded-[10px] bg-ink px-4 text-label font-medium text-bg">
-            <PlusIcon size={16} weight="bold" aria-hidden />
+        <div className="mt-4 border-y border-line py-6">
+          <p className="text-[15px] font-medium">No notifications yet</p>
+          <p className="mt-1 text-[13px] text-ink-2">Invites, sides taken and friends joining show up here.</p>
+          <Link href="/new" className="press mt-4 inline-flex h-11 items-center gap-2 rounded-full bg-ink px-5 text-[14px] font-medium text-bg">
+            <PlusIcon size={16} aria-hidden />
             Call a bet
           </Link>
         </div>

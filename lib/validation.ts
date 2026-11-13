@@ -3,6 +3,7 @@
  * Shared with the client where useful so forms can show the same messages.
  */
 import { z } from "zod";
+import { AGE_ACK_REQUIRED, AGE_GATE_LABEL, checkDateOfBirth } from "./age";
 import { MARKET_ODDS_SOURCES } from "./odds/types";
 import { DEFAULT_GROUP_ICON, GROUP_ICON_KEYS } from "./group-icons";
 import { DEFAULT_STAKE_TYPE, STAKES, STAKE_TYPES } from "./stakes";
@@ -42,7 +43,27 @@ const inviteFields = {
   inviter: z.string().trim().max(40).optional().catch(undefined),
   localHour: z.coerce.number().int().min(0).max(23).optional().catch(undefined),
 };
-export const signUpSchema = z.object({ email: zEmail, password: zPassword, username: zUsername, next: zNext, ...inviteFields });
+/**
+ * 18+ gate (legal-notes D.2 / D.4): `YYYY-MM-DD` to a UTC date. A real date, not in the future,
+ * and 18 or older right now on the server clock. There is no way to skip it.
+ */
+export const zDateOfBirth = z.string({ error: AGE_GATE_LABEL }).transform((raw, ctx) => {
+  const r = checkDateOfBirth(raw, new Date());
+  if (r.ok) return r.dob;
+  ctx.issues.push({ code: "custom", message: raw.trim() ? r.error : AGE_GATE_LABEL, input: raw });
+  return z.NEVER;
+});
+/** The D.2 acknowledgement checkbox: only a ticked box ("on") passes. */
+export const zAgeConfirmed = z.literal("on", { error: AGE_ACK_REQUIRED });
+export const signUpSchema = z.object({
+  email: zEmail,
+  password: zPassword,
+  username: zUsername,
+  dateOfBirth: zDateOfBirth,
+  ageConfirmed: zAgeConfirmed,
+  next: zNext,
+  ...inviteFields,
+});
 export const signInSchema = z.object({ email: zEmail, password: z.string().min(1, "Enter your password").max(128), next: zNext, ...inviteFields });
 
 /** Tap a side on an invite link (logged out: a 24h hold; signed in: the pick). */

@@ -26,9 +26,9 @@ import { ListeningStrip, MicButton } from "./MicButton";
 import { SPEECH_ERROR_COPY, useSpeech } from "@/lib/use-speech";
 import { GroupMark } from "./GroupMark";
 import { CategoryPills } from "./create/CategoryPills";
-import { CREATE_CATEGORIES } from "./create/icons";
+import { CREATE_PILLS } from "./create/icons";
 import { CreateMicButton } from "./create/MicButton";
-import type { CreateCategoryId } from "./create/types";
+import type { CreatePillId } from "./create/types";
 import { SourceTag } from "./market/SourceTag";
 import type { MarketView } from "./market/types";
 
@@ -42,21 +42,14 @@ const TEMPLATES: { id: FormTemplate; title: string; blurb: string }[] = [
 ];
 
 /** D9 category pills -> the existing templates (presentational mapping, no new logic). */
-const CATEGORY_TEMPLATE: Partial<Record<CreateCategoryId, FormTemplate>> = { video_game: "VIDEO_GAME", pickup_basketball: "SHOOTING", one_v_one: "H2H", custom: "CUSTOM" };
+const CATEGORY_TEMPLATE: Partial<Record<CreatePillId, FormTemplate>> = { "fifa-fc": "VIDEO_GAME", "pickup-basketball": "SHOOTING", "hoops-1v1": "H2H", custom: "CUSTOM" };
 /** The rest start the text box with a prompt to finish. */
-const CATEGORY_STARTER: Partial<Record<CreateCategoryId, string>> = {
-  sports_game: "Who wins tonight: ",
+const CATEGORY_STARTER: Partial<Record<CreatePillId, string>> = {
   golf: "Golf, 18 holes: ",
-  pool: "Pool, race to 3: ",
   poker: "Poker night, who cashes out up: ",
-  board_game: "Board game night: ",
-  fantasy: "Fantasy this week: ",
   eating: "Who eats it faster: ",
-  gym: "Gym: most pushups in 2 minutes, ",
-  running: "Running: ",
   trivia: "Trivia night: ",
   chores: "Chores: ",
-  life: "Life bet: ",
 };
 
 /** Example prompts across categories. {me} and {f} get swapped for real names. */
@@ -513,7 +506,7 @@ export function Wizard({
                   <h2 className="mb-2 mt-8 text-[13px] font-medium text-ink-2">Or pick a type</h2>
                   {/* D9: bet types as pills. Four map onto the existing templates; the rest start the text box with a prompt. */}
                   <CategoryPills
-                    categories={CREATE_CATEGORIES}
+                    pills={CREATE_PILLS}
                     onSelect={(id) => {
                       const t = CATEGORY_TEMPLATE[id];
                       if (t) {

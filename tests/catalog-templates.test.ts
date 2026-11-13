@@ -185,6 +185,20 @@ describe("catalog tiles never ask a question", () => {
     expect(renamed.participants).toContain("Jordan");
   });
 
+  it("fc26-career-match: people are the sides, Brighton is only a club label (PRD 6.2)", async () => {
+    const { prompt } = tapTile("fc26-career-match");
+    expect(prompt).toContain("(Brighton)");
+    const r = await parseCatalogTemplate(prompt, { me: ME, friends: [], otherSide: "Maya", userId: null, useAi: false });
+    expect(r.behavior).toBe("bet");
+    if (r.behavior !== "bet") return;
+    expect(r.participants).toEqual([ME, "Maya"]);
+    const winner = r.markets.find((m) => m.kind === "moneyline")!;
+    expect(winner.outcomes.map((o) => o.label)).toEqual([ME, "Maya"]);
+    // No club is ever a participant or a side of any market.
+    const sides = [...r.participants, ...r.markets.flatMap((m) => m.outcomes.map((o) => o.label))];
+    for (const club of ["Brighton", "Liverpool"]) expect(sides).not.toContain(club);
+  });
+
   it("'Try instead' chips (catalog ids) run in template mode too", async () => {
     for (const [category, ideas] of Object.entries(TRY_INSTEAD)) {
       for (const idea of ideas) {

@@ -56,14 +56,14 @@ export function PickSlip({
           key="slip"
           role="dialog"
           aria-label="Pick slip"
-          initial={reduce ? { opacity: 0 } : { y: "100%" }}
-          animate={reduce ? { opacity: 1 } : { y: 0 }}
-          exit={reduce ? { opacity: 0 } : { y: "100%", transition: { duration: DUR[3], ease: EASE_IN } }}
+          initial={reduce ? { opacity: 0 } : { opacity: 0, y: 24 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={reduce ? { opacity: 0 } : { opacity: 0, y: 24, transition: { duration: DUR[2], ease: EASE_IN } }}
           transition={reduce ? { duration: DUR[3] } : SPRING_SHEET}
-          className="raised fixed inset-x-0 bottom-0 z-[60] rounded-t-[14px] border-t border-line bg-surface-1 px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-2 lg:hidden"
+          // The one glass surface on the page: it floats above the bottom nav, never over it.
+          className="fixed inset-x-3 bottom-[calc(84px+env(safe-area-inset-bottom))] z-[60] mx-auto max-w-md lg:hidden"
         >
-          <div className="mx-auto mb-3 h-1 w-9 rounded-full bg-line-strong" aria-hidden />
-          {body}
+          <div className="border border-line bg-surface-2/95 shadow-[inset_0_1px_0_rgb(255_255_255/0.04),0_12px_32px_-12px_rgb(0_0_0/0.7)] backdrop-blur-xl rounded-[14px] px-4 pb-3 pt-3.5">{body}</div>
         </motion.div>
       )}
     </AnimatePresence>
@@ -125,43 +125,43 @@ function SlipBody({
 
   return (
     <div>
-      <p className="text-label text-ink-2">{market.label}</p>
-      <p className="mt-0.5 flex items-baseline justify-between gap-3">
-        <span className="truncate text-body font-medium">{fmtSideLabel(outcome.label)}</span>
-        <span className="num-md shrink-0">{fmtOdds(outcome.odds)}</span>
+      <p className="truncate text-[13px] text-ink-3">{market.label}</p>
+      <p className="mt-1 flex items-baseline justify-between gap-3">
+        <span className="truncate text-[17px] leading-6 text-ink">{fmtSideLabel(outcome.label)}</span>
+        <span className="num-lg shrink-0">{fmtOdds(outcome.odds)}</span>
       </p>
 
       {already && market.myOdds != null ? (
-        <p className="mt-4 rounded-[10px] bg-surface-2 px-3 py-3 text-label">
+        <p className="mt-3 border-t border-line pt-3 text-[13px] text-ink">
           You&apos;re in: {fmtSideLabel(already.label)} at <span className="num">{fmtOdds(market.myOdds)}</span>
         </p>
       ) : (
         <>
-          <dl className="mt-4 divide-y divide-line rounded-[10px] bg-surface-2 text-label">
-            <div className="flex items-center justify-between gap-3 px-3 py-2.5">
-              <dt className="text-ink-2">Stake</dt>
+          <dl className="mt-3 divide-y divide-line border-t border-line text-[13px]">
+            <div className="flex items-center justify-between gap-3 py-2.5">
+              <dt className="text-ink-3">Stake</dt>
               <dd className="text-right">{view.stake}</dd>
             </div>
             {view.visible ? (
               <>
                 {view.units && (
-                  <div className="px-3 py-2.5">
+                  <div className="py-2.5">
                     <dt className="sr-only">Your side</dt>
                     <dd className="num-md">{view.units}</dd>
                   </div>
                 )}
-                <div className="flex items-center justify-between gap-3 px-3 py-2.5">
-                  <dt className="text-ink-2">If you win</dt>
-                  <dd className="num font-medium text-yes">{view.win}</dd>
+                <div className="flex items-center justify-between gap-3 py-2.5">
+                  <dt className="text-ink-3">If you win</dt>
+                  <dd className="num text-yes">{view.win}</dd>
                 </div>
-                <div className="flex items-center justify-between gap-3 px-3 py-2.5">
-                  <dt className="text-ink-2">If you lose</dt>
-                  <dd className="num font-medium text-no">{view.lose}</dd>
+                <div className="flex items-center justify-between gap-3 py-2.5">
+                  <dt className="text-ink-3">If you lose</dt>
+                  <dd className="num text-no">{view.lose}</dd>
                 </div>
               </>
             ) : (
               // §4.6: viewers outside the bet get the stake type only, never amounts, units or a win/lose line.
-              <div className="px-3 py-2.5">
+              <div className="py-2.5">
                 <dt className="sr-only">Amounts</dt>
                 <dd className="text-ink-2">{view.note}</dd>
               </div>
@@ -171,25 +171,25 @@ function SlipBody({
               there only for the creator before anyone else picked; otherwise it's explanation only. */}
           {view.visible && view.suggestPoints && !switchError && <SwitchToPointsRow stakeType={stakeType} onSwitch={switchBetId ? switchToPoints : undefined} />}
           {switchError && (
-            <p className="mt-2 text-label text-ink-2" role="status">
+            <p className="mt-2 text-[13px] text-ink-2" role="status">
               {switchError}
             </p>
           )}
-          <p className="mt-2 text-micro text-ink-3">
+          <p className="mt-1 text-[12px] leading-[1.45] text-ink-3">
             Odds lock at the current price.{isIouStake(stakeType) ? ` ${IOU_DISCLAIMER}.` : ""}
           </p>
           {moved && (
-            <p className="mt-2 text-label text-ink" role="status">
+            <p className="mt-2 text-[13px] text-ink" role="status">
               Line moved to <span className="num">{fmtOdds(outcome.odds)}</span>. Lock at the new price?
             </p>
           )}
           {error && (
-            <p className="mt-2 text-label text-no" role="alert">
+            <p className="mt-2 text-[13px] text-no" role="alert">
               {error === "This bet is closed" ? "This bet just closed. Your pick wasn't placed." : `${error} Try again.`}
             </p>
           )}
-          <div className="mt-4 flex gap-2">
-            <button type="button" onClick={onCancel} className="press h-[52px] rounded-[10px] border border-line-strong px-4 text-body font-medium text-ink-2 hover:text-ink">
+          <div className="mt-3 flex gap-2">
+            <button type="button" onClick={onCancel} className="press h-12 rounded-full border border-line px-5 text-[15px] text-ink-2 hover:text-ink">
               Cancel
             </button>
             {loggedIn ? (
@@ -198,13 +198,13 @@ function SlipBody({
                 onClick={lock}
                 disabled={busy}
                 aria-busy={busy}
-                className={cn("press flex h-[52px] flex-1 items-center justify-center gap-2 rounded-[10px] bg-ink text-body font-medium text-bg", busy && "opacity-70")}
+                className={cn("press flex h-12 flex-1 items-center justify-center gap-2 rounded-full bg-ink text-[15px] font-medium text-bg", busy && "opacity-70")}
               >
-                <LockSimpleIcon size={18} weight="bold" aria-hidden />
+                <LockSimpleIcon size={18} aria-hidden />
                 {busy ? "Locking…" : moved ? `Lock at ${fmtOdds(outcome.odds)}` : "Lock it in"}
               </button>
             ) : (
-              <Link href={`/welcome?next=${encodeURIComponent(next)}`} className="press flex h-[52px] flex-1 items-center justify-center rounded-[10px] bg-ink text-body font-medium text-bg">
+              <Link href={`/welcome?next=${encodeURIComponent(next)}`} className="press flex h-12 flex-1 items-center justify-center rounded-full bg-ink text-[15px] font-medium text-bg">
                 Join to lock this pick
               </Link>
             )}
@@ -224,11 +224,11 @@ export function SwitchToPointsRow({ stakeType, onSwitch, className }: { stakeTyp
   const copy = countStakeMismatch(stakeType);
   if (!copy) return null;
   return (
-    <p className={cn("mt-2 flex flex-wrap items-baseline gap-x-1 text-label text-ink-2", className)}>
+    <p className={cn("mt-2 flex flex-wrap items-baseline gap-x-1 text-[13px] leading-[1.45] text-ink-2", className)}>
       <span>{copy}</span>
       {!onSwitch && <span>The stake is set for this bet, so it rounds to whole {isStakeType(stakeType) ? STAKES[stakeType].label.toLowerCase() : "units"}.</span>}
       {onSwitch && (
-        <button type="button" onClick={onSwitch} className="min-h-11 font-medium text-ink underline-offset-2 hover:underline">
+        <button type="button" onClick={onSwitch} className="min-h-11 text-ink underline decoration-line-strong underline-offset-4">
           Switch to points
         </button>
       )}
@@ -238,5 +238,5 @@ export function SwitchToPointsRow({ stakeType, onSwitch, className }: { stakeTyp
 
 /** Desktop rail wrapper: sticky panel to the right of the market list. */
 export function SlipRail({ children }: { children: ReactNode }) {
-  return <aside className="sticky top-[72px] hidden self-start rounded-[14px] border border-line bg-surface-1 p-4 lg:block">{children}</aside>;
+  return <aside className="glass sticky top-[72px] hidden self-start rounded-[14px] p-5 lg:block">{children}</aside>;
 }

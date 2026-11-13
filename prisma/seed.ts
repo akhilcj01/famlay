@@ -1,9 +1,22 @@
+import { existsSync } from "node:fs";
 import { PrismaClient } from "@prisma/client";
 import { awardBadgesFor } from "../lib/badges";
 import { castVote, createBet, markPaid, placePick, proposeLine, proposeSettlement, settleBet } from "../lib/bets";
 import { parseBetText } from "../lib/nl/parse";
 import { defaultTitle, generateLines } from "../lib/odds";
 import type { BetInput, OddsResult } from "../lib/odds/types";
+import { seedRefusal } from "../lib/seed-guard";
+
+// Dev only (PRD R11). Refuse before a client exists: never in production, never against Postgres.
+// Prisma reads .env by itself later, so load it here first or a Postgres URL in .env would slip by.
+if (!process.env.DATABASE_URL && existsSync(".env")) process.loadEnvFile(".env");
+const refusal = seedRefusal(process.env);
+if (refusal) {
+  console.error(`[seed] ${refusal}`);
+  process.exit(1);
+}
+// `tsx prisma/seed.ts --check` only runs the guard: npm run setup calls it before `db push`.
+if (process.argv.includes("--check")) process.exit(0);
 
 const db = new PrismaClient();
 const daysAgo = (d: number, h = 0) => new Date(Date.now() - d * 86400_000 - h * 3600_000);

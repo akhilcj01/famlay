@@ -61,7 +61,8 @@ describe("bet-on-anything fallback parser", () => {
   it("an H2H record routes into the Bayesian model", () => {
     const r = valid("Akhil won 7 of the last 10 vs TJ at FIFA");
     expect(r.input.template).toBe("H2H");
-    expect(r.markets[0].outcomes[0].prob).toBeCloseTo(0.682, 2);
+    // Laplace: (7+1)/(10+2) = 8/12.
+    expect(r.markets[0].outcomes[0].prob).toBeCloseTo(8 / 12, 6);
   });
 
   it("FC teams are labels on the people's two-way match, never players; only the asked markets", () => {

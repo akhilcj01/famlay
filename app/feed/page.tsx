@@ -15,15 +15,15 @@ export default async function Feed() {
   return (
     <div>
       <Live topic="feed" />
-      <div className="flex items-baseline justify-between">
+      <div className="flex items-baseline justify-between pt-2 lg:pt-0">
         <h1 className="title-lg">Activity</h1>
-        <span className="flex items-center gap-1.5 text-micro text-ink-2">
+        <span className="flex items-center gap-1.5 text-[13px] text-ink-3">
           <span aria-hidden className="live-dot h-1.5 w-1.5 rounded-full bg-yes" /> Live
         </span>
       </div>
-      <p className="mt-1 text-body text-ink-2">Picks, results and who joined, across your bets and groups.</p>
-      <div className="mt-4">
-        <ActivityList items={items} viewerId={user.id} />
+      <p className="mt-1 max-w-[44ch] text-[13px] leading-[1.5] text-ink-3">Picks, results and who joined, across your bets and groups.</p>
+      <div className="mt-8">
+        <ActivityList items={items} viewerId={user.id} grouped />
       </div>
     </div>
   );

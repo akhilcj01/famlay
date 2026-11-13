@@ -1,8 +1,9 @@
+import { ArrowRightIcon } from "@phosphor-icons/react/ssr";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { joinGroupAction } from "@/app/actions";
 import { GroupMark } from "@/components/GroupMark";
-import { Avatar, ButtonLink } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { APP } from "@/lib/config";
 import { prisma } from "@/lib/db";
@@ -33,35 +34,44 @@ export default async function Join({ params }: { params: Promise<{ code: string 
   ]);
   if (!group) notFound();
   const already = user && group.members.some((m) => m.userId === user.id);
+  const n = group.members.length;
   return (
-    <div className="pt-8 text-center">
-      <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-mute">You&apos;re invited to</p>
-      <GroupMark id={group.id} iconKey={group.iconKey} size={96} className="mx-auto mt-4 !grid" />
-      <h1 className="mt-4 text-3xl font-medium tracking-tight">{group.name}</h1>
-      <div className="mt-4 flex justify-center -space-x-1.5">
-        {group.members.slice(0, 8).map((m) => (
-          <Avatar key={m.id} id={m.user.id} name={m.user.username} size={32} className="ring-2 ring-bg" />
-        ))}
+    <div className="pt-6 lg:pt-10">
+      <p className="text-[13px] text-ink-3">You&apos;re invited to</p>
+      <div className="mt-4 flex items-center gap-4">
+        <GroupMark id={group.id} iconKey={group.iconKey} size={64} />
+        <div className="min-w-0">
+          <h1 className="text-[28px] font-medium leading-[1.15] tracking-[-0.02em] text-balance">{group.name}</h1>
+          <p className="mt-1 text-[13px] text-ink-2">A group on {APP.name}</p>
+        </div>
       </div>
-      <p className="mt-2 text-sm text-mute">
-        {group.members.map((m) => m.user.username).slice(0, 4).join(", ")}
-        {group.members.length > 4 ? ` +${group.members.length - 4}` : ""} {group.members.length === 1 ? "is" : "are"} on {APP.name}
-      </p>
-      <div className="mt-8">
+
+      {/* Count only, never the roster (link-preview-spec 1.5). */}
+      <div className="mt-8 flex items-end justify-between gap-4 border-y border-line py-5">
+        <p className="num-hero text-ink">{n}</p>
+        <p className="pb-1 text-right text-[13px] leading-[1.45] text-ink-2">
+          {n === 1 ? "friend" : "friends"} already in.
+          <span className="block text-ink-3">One leaderboard, one bet board.</span>
+        </p>
+      </div>
+
+      <div className="mt-6">
         {!user ? (
-          <ButtonLink href={`/welcome?next=/join/${code}`} className="w-full py-4">
+          <Link href={`/welcome?next=/join/${code}`} className="press flex h-12 w-full items-center justify-center rounded-full bg-ink text-[15px] font-medium text-bg">
             Pick a username to join
-          </ButtonLink>
+          </Link>
         ) : already ? (
-          <ButtonLink href={`/groups/${group.id}`} className="w-full py-4">
-            Open group →
-          </ButtonLink>
+          <Link href={`/groups/${group.id}`} className="press flex h-12 w-full items-center justify-center gap-2 rounded-full bg-ink text-[15px] font-medium text-bg">
+            Open group
+            <ArrowRightIcon size={16} aria-hidden />
+          </Link>
         ) : (
           <form action={joinGroupAction}>
             <input type="hidden" name="code" value={code} />
-            <button className="w-full rounded-xl bg-yes py-4 text-sm font-medium uppercase tracking-wider text-black">Join as {user.username}</button>
+            <button className="press h-12 w-full rounded-full bg-ink text-[15px] font-medium text-bg">Join as {user.username}</button>
           </form>
         )}
+        <p className="mt-3 text-[13px] text-ink-3">No real money. Bets are IOUs between friends.</p>
       </div>
     </div>
   );

@@ -1,9 +1,8 @@
-import { ScalesIcon } from "@phosphor-icons/react/ssr";
+import { CaretRightIcon } from "@phosphor-icons/react/ssr";
 import Link from "next/link";
 import { Suspense } from "react";
-import { QuoteStrip, type Quote } from "@/components/QuoteStrip";
 import { redirect } from "next/navigation";
-import { ActivityList, activityInclude } from "@/components/ActivityList";
+import { ActivityList } from "@/components/ActivityList";
 import { betCardInclude } from "@/components/BetCard";
 import { ColdStart } from "@/components/ColdStart";
 import { HomeComposer } from "@/components/home/HomeComposer";
@@ -13,7 +12,6 @@ import { LedgerStack, LedgerStackSkeleton } from "@/components/home/LedgerStack"
 import { SeasonStrip } from "@/components/home/SeasonStrip";
 import { Live } from "@/components/Live";
 import { SuggestedBets } from "@/components/SuggestedBets";
-import { SectionTitle } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { BADGES } from "@/lib/badges";
 import { coldStartIdeas } from "@/lib/cold-start";
@@ -22,16 +20,15 @@ import { inviteCategoryFor } from "@/lib/invite";
 import { prisma } from "@/lib/db";
 import { aiEnabled } from "@/lib/env";
 import { loadSuggestions } from "@/lib/personalize";
-import { moveFromHistory } from "@/lib/market-view";
 import { userRecord } from "@/lib/stats";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Home: a stack of ledgers (DIRECTION §3.2, §4.14). Line control, my season, the quote strip, then
- * every friend and group ledger in one surface; needs-you rows, ideas and a compact activity list
- * under it. At 1280 a right column holds open picks, rival standings and latest results.
- * The ledger view-model is lib/home-ledgers.ts; the UI lives in components/home/*.
+ * Home: my season as the one hero, the line capsule, then every friend and group ledger as hairline
+ * rows on the canvas. Open bets, latest results, rival standings and a short activity list follow
+ * (a second column at 1280). The ledger view-model is lib/home-ledgers.ts; the UI lives in
+ * components/home/*.
  */
 export default async function Home() {
   const user = await getCurrentUser();
@@ -64,69 +61,75 @@ export default async function Home() {
   const netByBet = new Map<string, number>();
   myPicks.forEach((p) => netByBet.set(p.betId, (netByBet.get(p.betId) ?? 0) + p.net));
   const needsSettle = open.filter((b) => b.creatorId === user.id);
-  // Quote strip: the lead market's prices on each open bet, with movement only where OddsTick history exists.
-  const quoteOutcomes = open.flatMap((b) => b.markets.slice(0, 1).flatMap((m) => m.outcomes.map((o) => ({ b, o }))));
-  const ticks = quoteOutcomes.length
-    ? await prisma.oddsTick.findMany({ where: { outcomeId: { in: quoteOutcomes.map((x) => x.o.id) } }, orderBy: { createdAt: "asc" }, select: { outcomeId: true, prob: true } })
-    : [];
-  const historyOf = new Map<string, number[]>();
-  for (const t of ticks) historyOf.set(t.outcomeId, [...(historyOf.get(t.outcomeId) ?? []), t.prob]);
-  const ticker: Quote[] = quoteOutcomes.map(({ b, o }) => ({ k: `${b.id}${o.id}`, slug: b.slug, label: o.label, odds: o.odds, move: moveFromHistory(historyOf.get(o.id) ?? [], o.prob) }));
   const results = recent.map((b) => ({ id: b.id, slug: b.slug, title: b.title, status: b.status, settledAt: b.settledAt, stakeType: b.stakeType, net: netByBet.has(b.id) ? netByBet.get(b.id)! : null }));
+  const label = "text-[13px] text-ink-3";
 
   return (
     <div className="bleed-desktop">
       <Live topic="feed" />
       <HomeLeadMoment user={user} />
       <h1 className="sr-only">Home</h1>
-      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_304px] lg:items-start lg:gap-x-10">
+      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,360px)] lg:items-start lg:gap-x-16">
         <div className="min-w-0">
-          <HomeComposer />
-          <SeasonStrip username={user.username} rec={rec} />
-          {ticker.length > 0 && <QuoteStrip quotes={ticker} />}
+          <SeasonStrip username={user.username} rec={rec} open={open.length} />
+          <div className="mt-6">
+            <HomeComposer />
+          </div>
+          {suggestions.length > 0 && (
+            <section className="mt-2" aria-label="Ideas for you">
+              <SuggestedBets initial={suggestions} ai={aiEnabled()} />
+            </section>
+          )}
 
-          <SectionTitle action={owed > 0 ? <span className="num-sm text-ink-2">{owed} open IOU{owed === 1 ? "" : "s"}</span> : undefined}>Ledgers</SectionTitle>
-          <Suspense fallback={<LedgerStackSkeleton />}>
-            <LedgerStack userId={user.id} />
-          </Suspense>
+          <section className="mt-10">
+            <div className="mb-2 flex items-baseline justify-between">
+              <h2 className={label}>Ledgers</h2>
+              {owed > 0 && (
+                <span className={`num ${label}`}>
+                  {owed} open IOU{owed === 1 ? "" : "s"}
+                </span>
+              )}
+            </div>
+            <Suspense fallback={<LedgerStackSkeleton />}>
+              <LedgerStack userId={user.id} />
+            </Suspense>
+          </section>
 
           {needsSettle.length > 0 && (
-            <>
-              <SectionTitle>Waiting on you to settle</SectionTitle>
-              <ul className="raised divide-y divide-line overflow-hidden rounded-[14px] border border-line bg-surface-1">
+            <section className="mt-10">
+              <h2 className={`mb-2 ${label}`}>Waiting on you to settle</h2>
+              <ul className="divide-y divide-line border-t border-line">
                 {needsSettle.slice(0, 3).map((b) => (
-                  <li key={b.id} className="border-l-2 border-l-gold">
-                    <Link href={`/b/${b.slug}`} className="flex min-h-12 items-center gap-3 px-4 py-2.5 hover:bg-surface-2">
-                      <span className="min-w-0 flex-1 truncate text-body">{b.title}</span>
-                      <span className="flex shrink-0 items-center gap-1.5 text-label font-medium text-ink">
-                        <ScalesIcon size={16} aria-hidden />
+                  <li key={b.id}>
+                    <Link href={`/b/${b.slug}`} className="flex min-h-12 items-center gap-3 py-3">
+                      <span className="min-w-0 flex-1 truncate text-[15px] text-ink">{b.title}</span>
+                      <span className="flex shrink-0 items-center gap-1 text-[13px] text-ink">
                         Settle
+                        <CaretRightIcon size={12} className="text-ink-3" aria-hidden />
                       </span>
                     </Link>
                   </li>
                 ))}
               </ul>
-            </>
+            </section>
           )}
         </div>
 
-        <aside className="mt-7 lg:sticky lg:top-[72px] lg:row-span-2 lg:mt-0" aria-label="Your open picks and standings">
+        <aside className="mt-10 min-w-0 lg:mt-0" aria-label="Your open picks and standings">
           <Suspense fallback={<HomeRailSkeleton />}>
-            <HomeRail userId={user.id} results={results} badges={{ have: badges.length, of: BADGES.length }} />
+            <HomeRail userId={user.id} open={open} results={results} badges={{ have: badges.length, of: BADGES.length }}>
+              <section>
+                <div className="mb-4 flex items-baseline justify-between border-b border-line pb-2">
+                  <h2 className={label}>Live activity</h2>
+                  <Link href="/feed" className="relative text-[13px] text-ink-2 after:absolute after:-inset-x-2 after:-inset-y-3.5 after:content-[''] hover:text-ink">
+                    See all
+                  </Link>
+                </div>
+                <ActivityList items={activity} viewerId={user.id} />
+              </section>
+            </HomeRail>
           </Suspense>
         </aside>
-
-        <div className="min-w-0">
-          {suggestions.length > 0 && (
-            <>
-              <SectionTitle>Ideas for you</SectionTitle>
-              <SuggestedBets initial={suggestions} ai={aiEnabled()} />
-            </>
-          )}
-
-          <SectionTitle action={<Link href="/feed" className="flex h-11 items-center text-label text-ink-2 hover:text-ink">See all</Link>}>Live activity</SectionTitle>
-          <ActivityList items={activity} viewerId={user.id} />
-        </div>
       </div>
     </div>
   );

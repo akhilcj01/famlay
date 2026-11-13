@@ -12,13 +12,13 @@ async function RivalRows({ userId }: { userId: string }) {
   const rows = (await homeRows(userId)).filter((r) => r.kind === "friend");
   if (!rows.length)
     return (
-      <div className="rounded-[14px] border border-line bg-surface-1 px-4 py-5">
-        <p className="text-body font-medium">No rivalries yet</p>
-        <p className="mt-1 text-label text-ink-2">Take the other side of a friend&apos;s line and your head-to-head starts here.</p>
+      <div className="border-y border-line py-5">
+        <p className="text-[15px] font-medium">No rivalries yet</p>
+        <p className="mt-1 text-[13px] text-ink-2">Take the other side of a friend&apos;s line and your head-to-head starts here.</p>
       </div>
     );
   return (
-    <ul className="raised divide-y divide-line overflow-hidden rounded-[14px] border border-line bg-surface-1" aria-label="Rivalries">
+    <ul className="-mx-4 divide-y divide-line border-y border-line" aria-label="Rivalries">
       {rows.map((r, i) => (
         <LedgerRowView key={r.id} row={r} index={i} />
       ))}
@@ -32,8 +32,8 @@ export default async function Rivals() {
   return (
     <div>
       <h1 className="title-lg">Rivals</h1>
-      <p className="mt-1 text-body text-ink-2">You vs each friend: your record when you took opposite sides, and who owes who.</p>
-      <div className="mt-4">
+      <p className="mt-1 text-[15px] text-ink-2">You vs each friend: your record when you took opposite sides, and who owes who.</p>
+      <div className="mt-5">
         <Suspense fallback={<LedgerStackSkeleton />}>
           <RivalRows userId={user.id} />
         </Suspense>

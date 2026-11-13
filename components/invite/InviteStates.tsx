@@ -12,15 +12,15 @@ export function InviteClosed({ signedIn }: { signedIn: boolean }) {
   return (
     <div data-invite-landing={signedIn ? undefined : ""} className="pt-6 lg:-mx-14 lg:w-[560px]" aria-live="polite">
       <h1 className="title-lg">This link is closed.</h1>
-      <p className="mt-2 text-body text-ink-2">Ask whoever sent it for a fresh link, or start your own.</p>
+      <p className="mt-2 text-[15px] leading-[1.5] text-ink-2">Ask whoever sent it for a fresh link, or start your own.</p>
       <Link
         href={signedIn ? "/" : "/welcome?mode=signup&next=%2F"}
-        className="press mt-6 flex h-[52px] w-full items-center justify-center gap-2 rounded-[10px] bg-ink text-body font-medium text-bg"
+        className="press mt-6 inline-flex h-12 items-center justify-center gap-2 rounded-full bg-ink px-6 text-[15px] font-medium text-bg"
       >
         Start a line
-        <ArrowRightIcon size={18} weight="bold" aria-hidden />
+        <ArrowRightIcon size={18} aria-hidden />
       </Link>
-      <p className="mt-6 text-micro text-ink-3">For fun and IOU tracking only. No real-money gambling.</p>
+      <p className="mt-6 text-[12px] text-ink-3">For fun and IOU tracking only. No real-money gambling.</p>
     </div>
   );
 }
@@ -44,37 +44,37 @@ export function InviteLocked({
   const more = takers.length - shown.length;
   return (
     <div data-invite-landing={signedIn ? undefined : ""} className="pt-2 lg:-mx-14 lg:w-[560px]">
-      <div className="raised rounded-[14px] border border-line bg-surface-1 p-4">
-        <p className="title-md text-ink-2 line-clamp-2">{title}</p>
+      <div className="pt-4">
+        <p className="line-clamp-2 text-[13px] leading-5 text-ink-3">{title}</p>
         <div aria-live="polite">
-          <h1 className="mt-3 title-lg">This bet locked before you joined.</h1>
+          <h1 className="mt-2 title-lg">This bet locked before you joined.</h1>
           {takers.length ? (
-            <ul className="mt-3 space-y-2">
+            <ul className="mt-5 divide-y divide-line border-t border-line">
               {shown.map((t) => (
-                <li key={t.id} className="flex items-center gap-2 text-body">
+                <li key={t.id} className="flex items-center gap-2.5 py-3 text-[15px] text-ink-2">
                   <Monogram id={t.id} name={t.username} size={24} />
                   <span>
                     {t.username} took {t.side}.
                   </span>
                 </li>
               ))}
-              {more > 0 && <li className="text-label text-ink-2">{more === 1 ? "1 more is in." : `${more} more are in.`}</li>}
+              {more > 0 && <li className="py-3 text-[13px] text-ink-3">{more === 1 ? "1 more is in." : `${more} more are in.`}</li>}
             </ul>
           ) : (
-            <p className="mt-2 text-body text-ink-2">Nobody picked a side.</p>
+            <p className="mt-2 text-[15px] text-ink-2">Nobody picked a side.</p>
           )}
         </div>
       </div>
-      <Link href={makeHref} className="press mt-6 flex h-[52px] w-full items-center justify-center gap-2 rounded-[10px] bg-ink text-body font-medium text-bg">
+      <Link href={makeHref} className="press mt-6 inline-flex h-12 items-center justify-center gap-2 rounded-full bg-ink px-6 text-[15px] font-medium text-bg">
         Make your own line
-        <ArrowRightIcon size={18} weight="bold" aria-hidden />
+        <ArrowRightIcon size={18} aria-hidden />
       </Link>
       {resultHref && (
-        <Link href={resultHref} className="mt-2 flex h-11 w-full items-center justify-center text-label font-medium text-ink-2 hover:text-ink">
+        <Link href={resultHref} className="ml-4 inline-flex h-11 items-center text-[13px] text-ink-2 underline-offset-4 hover:text-ink hover:underline">
           See the result
         </Link>
       )}
-      <p className="mt-6 text-micro text-ink-3">For fun and IOU tracking only. No real-money gambling.</p>
+      <p className="mt-6 text-[12px] text-ink-3">For fun and IOU tracking only. No real-money gambling.</p>
     </div>
   );
 }

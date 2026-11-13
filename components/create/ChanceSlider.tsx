@@ -34,9 +34,9 @@ export function ChanceSlider({ sides, chance, chanceOn, chanceSource, reasoning,
   const leftPct = clampPct(((chance ?? 0.5) * 100 * (onRight ? -1 : 1)) + (onRight ? 100 : 0));
 
   const footer = (
-    <p className="mt-1.5 flex min-w-0 items-center gap-2">
-      <span className="inline-flex h-6 shrink-0 items-center rounded-full border border-line px-2.5 text-[12px] text-ink-2">{CHANCE_SOURCE_LABEL[chanceSource]}</span>
-      {reasoning && <span className="min-w-0 text-[13px] leading-snug text-ink-3">{reasoning}</span>}
+    <p className="mt-1 text-[13px] leading-[1.5] text-ink-3">
+      <span className="text-ink-2">{CHANCE_SOURCE_LABEL[chanceSource]}.</span>
+      {reasoning ? ` ${reasoning}` : ""}
     </p>
   );
 
@@ -82,11 +82,12 @@ export function ChanceSlider({ sides, chance, chanceOn, chanceSource, reasoning,
 
   const col = (s: VoiceSide, pct: number, right?: boolean) => (
     <div className={cn("min-w-0", right && "text-right")}>
-      <div className={cn("flex items-baseline gap-2", right && "justify-end")}>
-        <span className="truncate text-[13px] text-ink-2">{s.label}</span>
-        <span className="num text-[22px] leading-none tracking-[-0.02em] text-ink">{pct}%</span>
-      </div>
-      <span className="num mt-1 block text-[12px] text-ink-3">{odds?.[s.label] ?? fairAmerican(pct)}</span>
+      <span className="block truncate text-[13px] text-ink-2">{s.label}</span>
+      <span className="num-hero mt-1 block text-ink">
+        {pct}
+        <span className="ml-0.5 align-top text-[24px] leading-[1.3] text-ink-3">%</span>
+      </span>
+      <span className="num mt-1.5 block text-[12px] text-ink-3">{odds?.[s.label] ?? fairAmerican(pct)}</span>
     </div>
   );
 
@@ -115,15 +116,17 @@ export function ChanceSlider({ sides, chance, chanceOn, chanceSource, reasoning,
         onPointerMove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && fromPointer(e)}
         className={cn("group relative mt-2 h-11 touch-none select-none rounded-full outline-offset-2", interactive ? "cursor-grab active:cursor-grabbing" : "cursor-default")}
       >
-        <span className="absolute inset-x-0 top-1/2 flex h-1.5 -translate-y-1/2 gap-1">
+        <span className="absolute inset-x-0 top-1/2 flex h-2 -translate-y-1/2 gap-[3px]">
           <span className="h-full rounded-full bg-ink" style={{ width: `${leftPct}%` }} />
-          <span className="h-full flex-1 rounded-full bg-line-strong" />
+          <span className="h-full flex-1 rounded-full bg-surface-3" />
         </span>
-        <span
-          aria-hidden
-          className="absolute top-1/2 h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full border border-line-strong bg-ink shadow-[0_2px_8px_rgb(0_0_0/0.5)] transition-transform duration-[var(--dur-1)] group-active:scale-110"
-          style={{ left: `${leftPct}%` }}
-        />
+        {interactive && (
+          <span
+            aria-hidden
+            className="absolute top-1/2 h-7 w-7 -translate-x-1/2 -translate-y-1/2 rounded-full border border-bg bg-ink shadow-[0_2px_10px_rgb(0_0_0/0.55)] transition-transform duration-[var(--dur-1)] ease-[var(--ease-out)] group-active:scale-[1.12]"
+            style={{ left: `${leftPct}%` }}
+          />
+        )}
       </div>
       {footer}
     </div>

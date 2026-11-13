@@ -1,4 +1,4 @@
-import { CaretLeftIcon, CaretRightIcon, PencilSimpleIcon } from "@phosphor-icons/react/ssr";
+import { CaretLeftIcon, CaretRightIcon, PencilSimpleIcon, PlusIcon, XIcon } from "@phosphor-icons/react/ssr";
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { updateGroupAction } from "@/app/actions";
@@ -8,13 +8,13 @@ import { GroupIconPicker } from "@/components/GroupIconPicker";
 import { GroupMark } from "@/components/GroupMark";
 import { Leaderboard } from "@/components/Leaderboard";
 import { Live } from "@/components/Live";
-import { ShareBar } from "@/components/ShareBar";
-import { ButtonLink, Empty, SectionTitle } from "@/components/ui";
+import { GroupInvite } from "@/components/GroupInvite";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { redactActivity } from "@/lib/feed";
 import { groupLeaderboard } from "@/lib/stats";
 import { absoluteUrl } from "@/lib/url";
+import { cn } from "@/lib/util";
 
 export const dynamic = "force-dynamic";
 
@@ -36,60 +36,86 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
     prisma.activity.findMany({ where: { groupId: id }, include: activityInclude, orderBy: { createdAt: "desc" }, take: 8 }).then((rows) => redactActivity(prisma, user.id, rows)),
   ]);
 
+  const label = "text-[13px] text-ink-3";
   return (
-    <div>
+    <div className="bleed-desktop">
       <Live topic={`group:${id}`} />
-      <Link href="/groups" className="-ml-1 inline-flex min-h-11 items-center gap-1 pr-2 text-label text-ink-2 hover:text-ink">
+      <Link href="/groups" className="press -ml-1 inline-flex min-h-11 items-center gap-1 pr-2 text-[13px] text-ink-2 hover:text-ink">
         <CaretLeftIcon size={16} aria-hidden />
         Groups
       </Link>
-      <div className="mt-1 flex items-center gap-3">
-        <GroupMark id={group.id} iconKey={group.iconKey} size={64} />
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-2xl font-medium tracking-tight">{group.name}</h1>
-          <p className="text-label text-ink-3">
-            <span className="num-sm">{group.members.length}</span> {group.members.length === 1 ? "member" : "members"}
-          </p>
+
+      {/* League header: circle mark, name, quiet member count. The icon editor is a native disclosure (no JS, any member). */}
+      <div className="relative mt-1">
+        <div className="flex min-h-11 items-center gap-3 pr-12">
+          <GroupMark id={group.id} iconKey={group.iconKey} size={40} />
+          <div className="min-w-0 flex-1">
+            <h1 className="title-lg truncate">{group.name}</h1>
+            <p className="text-[13px] text-ink-3">
+              <span className="num">{group.members.length}</span> {group.members.length === 1 ? "member" : "members"}
+            </p>
+          </div>
         </div>
+        <details className="group/edit">
+          <summary className="press absolute right-0 top-0 grid h-11 w-11 cursor-pointer list-none place-items-center rounded-full text-ink-3 hover:bg-surface-2 hover:text-ink [&::-webkit-details-marker]:hidden">
+            <PencilSimpleIcon size={18} className="group-open/edit:hidden" aria-hidden />
+            <XIcon size={18} className="hidden group-open/edit:block" aria-hidden />
+            <span className="sr-only group-open/edit:hidden">Edit icon</span>
+            <span className="sr-only hidden group-open/edit:inline">Close</span>
+          </summary>
+          <form action={updateGroupAction} className="mt-4 flex flex-col gap-3 border-y border-line py-4 lg:flex-row lg:items-end lg:gap-6">
+            <input type="hidden" name="groupId" value={group.id} />
+            <GroupIconPicker initial={group.iconKey} legend="Group icon" className="lg:flex-1" />
+            <button className="press h-11 self-start rounded-full border border-line-strong px-5 text-[14px] font-medium text-ink hover:bg-surface-2 lg:mb-1 lg:self-auto">Save icon</button>
+          </form>
+        </details>
       </div>
+      {error === "rate" && <p className="mt-3 text-[13px] text-no">Slow down a sec and try again.</p>}
 
-      {/* Edit the group mark (D8). A native disclosure: no JS, any member can change it. */}
-      <details className="group/edit mt-3">
-        <summary className="press inline-flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-[10px] border border-line-strong px-3 text-label font-medium text-ink-2 hover:text-ink [&::-webkit-details-marker]:hidden">
-          <PencilSimpleIcon size={16} aria-hidden />
-          <span className="group-open/edit:hidden">Edit icon</span>
-          <span className="hidden group-open/edit:inline">Close</span>
-        </summary>
-        <form action={updateGroupAction} className="raised mt-2 space-y-4 rounded-[14px] border border-line bg-surface-1 p-4">
-          <input type="hidden" name="groupId" value={group.id} />
-          <GroupIconPicker initial={group.iconKey} legend="Group icon" />
-          <button className="press h-11 w-full rounded-[10px] bg-ink text-[15px] font-medium text-bg">Save icon</button>
-        </form>
-      </details>
-      {error === "rate" && <p className="mt-3 rounded-[10px] bg-no-tint px-3 py-2 text-label text-no">Slow down a sec and try again.</p>}
+      <GroupInvite className="mt-4 lg:max-w-[480px]" url={await absoluteUrl(`/join/${group.inviteCode}`)} title={`Join ${group.name}`} highlight={isNew === "1"} />
 
-      <SectionTitle>Invite link</SectionTitle>
-      <ShareBar url={await absoluteUrl(`/join/${group.inviteCode}`)} title={`Join ${group.name}`} highlight={isNew === "1"} />
+      <div className="mt-9 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:grid-rows-[auto_auto_auto_1fr] lg:gap-x-14">
+        <section className="min-w-0 lg:col-start-1">
+          <div className="mb-4 flex min-h-9 items-center justify-between gap-3">
+            <h2 className={label}>Leaderboard</h2>
+            <Link href={`/groups/${id}/wrapped`} className="chip press">
+              Wrapped <CaretRightIcon size={12} aria-hidden />
+            </Link>
+          </div>
+          <Leaderboard rows={board} meId={user.id} />
+        </section>
 
-      <SectionTitle action={<Link href={`/groups/${id}/wrapped`} className="inline-flex items-center gap-0.5 text-xs font-medium text-ink-2 hover:text-ink">Wrapped <CaretRightIcon size={12} aria-hidden /></Link>}>Leaderboard</SectionTitle>
-      <Leaderboard rows={board} meId={user.id} />
+        <section className="mt-10 min-w-0 lg:col-start-1">
+          <div className="mb-3 flex min-h-9 items-center justify-between gap-3">
+            <h2 className={label}>
+              Open bets{open.length > 0 && <span className="num ml-2 text-ink-2">{open.length}</span>}
+            </h2>
+            <Link href="/new" className="chip press">
+              <PlusIcon size={14} aria-hidden />
+              <span>
+                <span className="sr-only">+ </span>New
+              </span>
+            </Link>
+          </div>
+          {open.length ? <BetList>{open.map((b) => <BetCard key={b.id} bet={b} template={b.template} />)}</BetList> : <p className="border-y border-line py-5 text-[15px] text-ink-2">No open bets in this group.</p>}
+        </section>
 
-      <SectionTitle action={<ButtonLink href="/new" className="!px-3 !py-1.5 text-xs">+ New</ButtonLink>}>Open bets</SectionTitle>
-      {open.length ? <BetList>{open.map((b) => <BetCard key={b.id} bet={b} template={b.template} />)}</BetList> : <Empty>No open bets in this group.</Empty>}
+        <section className="mt-10 min-w-0 lg:col-start-2 lg:row-span-4 lg:row-start-1 lg:mt-0">
+          <h2 className={cn(label, "mb-3 lg:mb-4 lg:flex lg:min-h-9 lg:items-center")}>Group activity</h2>
+          <ActivityList items={activity} viewerId={user?.id ?? null} />
+        </section>
 
-      <SectionTitle>Group activity</SectionTitle>
-      <ActivityList items={activity} viewerId={user?.id ?? null} />
-
-      {settled.length > 0 && (
-        <>
-          <SectionTitle>History</SectionTitle>
-          <BetList>
-            {settled.map((b) => (
-              <BetCard key={b.id} bet={b} template={b.template} />
-            ))}
-          </BetList>
-        </>
-      )}
+        {settled.length > 0 && (
+          <section className="mt-10 min-w-0 lg:col-start-1">
+            <h2 className={cn(label, "mb-3")}>History</h2>
+            <BetList>
+              {settled.map((b) => (
+                <BetCard key={b.id} bet={b} template={b.template} />
+              ))}
+            </BetList>
+          </section>
+        )}
+      </div>
     </div>
   );
 }

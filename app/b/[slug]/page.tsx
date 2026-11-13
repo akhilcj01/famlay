@@ -10,7 +10,6 @@ import { InviteClosed, InviteLocked } from "@/components/invite/InviteStates";
 import type { PendingLine } from "@/components/LinePanel";
 import { Live } from "@/components/Live";
 import { LeadMomentGate } from "@/components/lead/LeadMoment";
-import { LeadMarket } from "@/components/market/LeadMarket";
 import { Monogram } from "@/components/market/Monogram";
 import { SlipIdle } from "@/components/market/SlipIdle";
 import { SourceTag } from "@/components/market/SourceTag";
@@ -320,33 +319,45 @@ export default async function BetPage({ params, searchParams }: { params: Promis
 
   const header = (
     <>
-      <div className="-mx-2 flex items-center gap-2">
-        <Link href="/" className="press grid h-11 w-11 place-items-center rounded-[10px] text-ink-2 hover:bg-surface-2 hover:text-ink" aria-label="Back">
+      <div className="-mx-2 flex items-center justify-between">
+        <Link href="/" className="press grid h-11 w-11 place-items-center rounded-full text-ink-2 hover:bg-surface-2 hover:text-ink" aria-label="Back">
           <CaretLeftIcon size={20} />
         </Link>
-        <span className="rounded-[6px] bg-surface-2 px-2 py-1 text-micro text-ink-2">{categoryText(bet.category)}</span>
+        <ShareButton url={shareUrl} title={bet.title} imageUrl={imageUrl} defaultOpen={isNew === "1"} betId={bet.id} canReset={isCreator} offerGroup={offerGroup} defaultGroupName={me ? `${me.username.slice(0, 31)}'s group` : ""} />
+      </div>
+
+      {/* Status is a dot plus a word. "Open" in sentence case so it never collides with the "Live" odds-source tag. */}
+      <p className="mt-3 flex flex-wrap items-center gap-x-1.5 text-[13px] leading-5 text-ink-3">
         {open ? (
-          // Bet status reads "Open" in sentence case so it never collides with the "Live" odds-source tag
-          // (SourceTag) on the tiles below. The dot pulses (opacity only) and is static under reduced motion.
-          <span className="flex items-center gap-1.5 rounded-[6px] bg-surface-2 px-2 py-1 text-micro font-medium text-ink">
+          <span className="flex items-center gap-1.5 text-ink">
             <span className="live-dot h-1.5 w-1.5 rounded-full bg-yes" aria-hidden />
             Open
           </span>
         ) : bet.status === "VOID" ? (
-          <span className="rounded-[6px] bg-surface-2 px-2 py-1 text-micro font-medium text-ink-2">Void</span>
+          <span className="flex items-center gap-1.5 text-ink-2">
+            <span className="h-1.5 w-1.5 rounded-full bg-ink-3" aria-hidden />
+            Void
+          </span>
         ) : (
-          <span className="rounded-[6px] bg-surface-2 px-2 py-1 text-micro font-medium text-ink-2">Settled{bet.settledAt ? ` · ${shortDate(bet.settledAt)}` : ""}</span>
+          <span className="flex items-center gap-1.5 text-ink-2">
+            <span className="h-1.5 w-1.5 rounded-full bg-ink-3" aria-hidden />
+            Settled{bet.settledAt ? ` · ${shortDate(bet.settledAt)}` : ""}
+          </span>
         )}
-        {bet.settleMode === "VOTE" && <span className="hidden text-micro text-ink-3 min-[400px]:inline">Group vote</span>}
-        <span className="ml-auto">
-          <ShareButton url={shareUrl} title={bet.title} imageUrl={imageUrl} defaultOpen={isNew === "1"} betId={bet.id} canReset={isCreator} offerGroup={offerGroup} defaultGroupName={me ? `${me.username.slice(0, 31)}'s group` : ""} />
-        </span>
-      </div>
+        <span aria-hidden>·</span>
+        <span>{categoryText(bet.category)}</span>
+        {bet.settleMode === "VOTE" && (
+          <>
+            <span aria-hidden>·</span>
+            <span>Group vote</span>
+          </>
+        )}
+      </p>
 
-      <h1 className="mt-3 title-lg">{bet.title}</h1>
-      <p className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-label text-ink-2">
+      <h1 className="mt-2 title-lg text-balance">{bet.title}</h1>
+      <p className="mt-3 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] leading-5 text-ink-3">
         <Monogram id={bet.creator.id} name={creatorName} size={20} />
-        <Link href={`/u/${encodeURIComponent(creatorName)}`} className="font-medium text-ink hover:underline">
+        <Link href={`/u/${encodeURIComponent(creatorName)}`} className="text-ink-2 hover:text-ink">
           {creatorName}
         </Link>
         <span>set the line · {timeAgo(bet.createdAt)}</span>
@@ -359,15 +370,16 @@ export default async function BetPage({ params, searchParams }: { params: Promis
           </>
         )}
       </p>
-      <p className="mt-3 flex flex-wrap items-center gap-2">
-        <span className="rounded-[6px] border border-line px-2 py-1 text-micro text-ink">{stakeLabel}</span>
-        {insider && isIouStake(bet.stakeType) && <span className="text-micro text-ink-3">{IOU_DISCLAIMER}</span>}
+      <p className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+        <span className="inline-flex h-6 items-center rounded-full border border-line px-2.5 text-[12px] text-ink-2">{stakeLabel}</span>
+        {insider && isIouStake(bet.stakeType) && <span className="text-[12px] text-ink-3">{IOU_DISCLAIMER}</span>}
       </p>
 
-      {bet.status === "VOID" && <p className="mt-4 text-label text-ink-2">Voided by {creatorName} · nothing changed hands</p>}
+      {bet.status === "VOID" && <p className="mt-4 text-[13px] text-ink-2">Voided by {creatorName} · nothing changed hands</p>}
 
+      {/* In the page flow under the meta line: the celebration never covers the header. */}
       {bet.status === "SETTLED" && myPicks.length > 0 && (
-        <div className="mt-5">
+        <div className="mt-7">
           <Celebrate
             betId={bet.id}
             userId={me?.id ?? null}
@@ -379,10 +391,13 @@ export default async function BetPage({ params, searchParams }: { params: Promis
           />
         </div>
       )}
-
-      {markets[0] && bet.status !== "VOID" && <LeadMarket market={markets[0]} />}
     </>
   );
+
+  // Side monograms: a side named after someone this page already names takes that person's color.
+  const personIds: Record<string, string> = {};
+  const known = [bet.creator, ...(me ? [{ id: me.id, username: me.username }] : []), ...bet.markets.flatMap((m) => m.picks.map((p) => p.user))];
+  for (const u of known) personIds[u.username.trim().toLowerCase()] = u.id;
 
   const debts = (amounts ? bet.transfers : []).map((t) => ({
     id: t.id,
@@ -394,18 +409,19 @@ export default async function BetPage({ params, searchParams }: { params: Promis
     to: t.to,
   }));
 
+  const sectionLabel = "text-[13px] leading-5 text-ink-3";
   const after = (
     <>
       {why.length > 0 && (
-        <section className="mt-8">
-          <h2 className="title-md">Why this line</h2>
+        <section className="mt-6 border-t border-line pt-5">
+          <h2 className={sectionLabel}>Why this line</h2>
           <details className="group mt-2">
-            <summary className="flex cursor-pointer list-none items-start gap-2 text-body text-ink-2 [&::-webkit-details-marker]:hidden">
+            <summary className="flex cursor-pointer list-none items-start gap-3 text-[15px] leading-[1.5] text-ink-2 [&::-webkit-details-marker]:hidden">
               <span className="min-w-0 flex-1 group-open:text-ink">{why[0]}</span>
-              {why.length > 1 && <span className="shrink-0 text-label text-ink-3 group-open:hidden">More</span>}
+              {why.length > 1 && <span className="shrink-0 text-[13px] leading-[22px] text-ink-3 group-open:hidden">More</span>}
             </summary>
             {why.length > 1 && (
-              <ul className="mt-2 space-y-1.5 text-body text-ink-2">
+              <ul className="mt-2 space-y-1.5 text-[15px] leading-[1.5] text-ink-2">
                 {why.slice(1).map((w, i) => (
                   <li key={i}>{w}</li>
                 ))}
@@ -415,7 +431,7 @@ export default async function BetPage({ params, searchParams }: { params: Promis
               <ul className="mt-3 space-y-1">
                 {research.sources.map((s) => (
                   <li key={s.url}>
-                    <a href={s.url} target="_blank" rel="noreferrer" className="block truncate text-label text-ink-2 underline decoration-line-strong underline-offset-2 hover:text-ink">
+                    <a href={s.url} target="_blank" rel="noreferrer" className="block truncate text-[13px] text-ink-2 underline decoration-line-strong underline-offset-4 hover:text-ink">
                       {s.title || new URL(s.url).hostname}
                     </a>
                   </li>
@@ -427,14 +443,14 @@ export default async function BetPage({ params, searchParams }: { params: Promis
         </section>
       )}
 
-      <section className="mt-8">
-        <h2 className="title-md">
-          Who&apos;s in <span className="num text-ink-3">{people.size || ""}</span>
+      <section className="mt-6 border-t border-line pt-5">
+        <h2 className={sectionLabel}>
+          Who&apos;s in <span className="num">{people.size || ""}</span>
         </h2>
         {people.size === 0 ? (
-          <p className="mt-2 text-body text-ink-2">{open ? "No picks yet. Be first." : "Nobody picked a side."}</p>
+          <p className="mt-2 text-[15px] text-ink-2">{open ? "No picks yet. Be first." : "Nobody picked a side."}</p>
         ) : (
-          <ul className="mt-2 divide-y divide-line rounded-[14px] border border-line bg-surface-1">
+          <ul className="mt-1 divide-y divide-line">
             {[...people.entries()]
               // Outsiders get pick order: sorting by net would leak who came out ahead.
               .sort((a, b) => (a[1].net == null || b[1].net == null ? 0 : b[1].net - a[1].net))
@@ -442,19 +458,19 @@ export default async function BetPage({ params, searchParams }: { params: Promis
                 const s = streaks.get(id);
                 return (
                   <li key={id}>
-                    <Link href={`/u/${encodeURIComponent(p.username)}`} className="flex items-center gap-3 px-4 py-3 hover:bg-surface-2">
+                    <Link href={`/u/${encodeURIComponent(p.username)}`} className="press group/row flex min-h-14 items-center gap-3 py-2.5">
                       <Monogram id={id} name={p.username} size={32} />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-body font-medium">
+                        <span className={cn("block truncate text-[15px] leading-5 group-hover/row:text-ink", id === me?.id ? "text-ink" : "text-ink-2")}>
                           {id === me?.id ? "You" : p.username}
                           {s && (
-                            <span className="num ml-2 text-label font-medium text-gold" title={streakLabel(s, p.username)}>
+                            <span className="num ml-2 text-[13px] text-gold" title={streakLabel(s, p.username)}>
                               {streakText(s)}
                               <span className="sr-only"> ({streakLabel(s, p.username)})</span>
                             </span>
                           )}
                         </span>
-                        <span className="block truncate text-label text-ink-2">{p.picks.join(", ")}</span>
+                        <span className="num mt-0.5 block truncate text-[13px] text-ink-3">{p.picks.join(", ")}</span>
                       </span>
                       {bet.status === "SETTLED" && p.net != null && (
                         <span className={cn("num-md shrink-0", p.net > 0.004 ? "text-yes" : p.net < -0.004 ? "text-no" : "text-ink-2")}>{minus(formatStake(p.net, bet.stakeType, true))}</span>
@@ -467,9 +483,17 @@ export default async function BetPage({ params, searchParams }: { params: Promis
         )}
       </section>
 
+      {amounts && debts.length > 0 && (
+        <section className="mt-6 border-t border-line pt-5">
+          <h2 className={sectionLabel}>Who owes who</h2>
+          <DebtList meId={me?.id ?? null} debts={debts} />
+          <p className="mt-3 text-[12px] leading-[1.5] text-ink-3">{APP.name} never moves money. Square up however you like, then mark it paid.</p>
+        </section>
+      )}
+
       {(open || bet.status === "SETTLED") && (isCreator || isParticipant || (bet.settleMode === "VOTE" && open)) && (
-        <section className="mt-8">
-          {(isCreator || proposal) && <h2 className="mb-3 title-md">{bet.status === "SETTLED" ? "Result" : proposal ? "Result vote" : "Settle"}</h2>}
+        <section className="mt-6 border-t border-line pt-5">
+          {(isCreator || proposal) && <h2 className={cn(sectionLabel, "mb-3")}>{bet.status === "SETTLED" ? "Result" : proposal ? "Result vote" : "Settle"}</h2>}
           <SettlePanel
             betId={bet.id}
             mode={bet.settleMode}
@@ -482,14 +506,6 @@ export default async function BetPage({ params, searchParams }: { params: Promis
             markets={active.map((m) => ({ id: m.id, label: m.label, outcomes: m.outcomes.map((o) => ({ key: o.key, label: o.label })) }))}
             proposal={proposal}
           />
-        </section>
-      )}
-
-      {amounts && debts.length > 0 && (
-        <section className="mt-8">
-          <h2 className="mb-3 title-md">Who owes who</h2>
-          <DebtList meId={me?.id ?? null} debts={debts} />
-          <p className="mt-2 text-label text-ink-3">{APP.name} never moves money. Square up however you like, then mark it paid.</p>
         </section>
       )}
     </>
@@ -526,6 +542,7 @@ export default async function BetPage({ params, searchParams }: { params: Promis
         before={header}
         after={after}
         railIdle={railIdle}
+        personIds={personIds}
       />
     </div>
   );

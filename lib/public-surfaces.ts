@@ -18,6 +18,10 @@ import { groupStory, userStory, wrappedCardData } from "./wrapped-data";
  * TEAM RULE: a new public or share page (or OG image, or JSON a share page fetches) goes in this list.
  * So does every leaderboard (group standings, home rail standings): those show no amounts to ANY
  * viewer, the group's own members and the viewer's own row included.
+ *
+ * NOT listed, on purpose: POST /api/voice-bet and POST /api/transcribe (like /api/parse and
+ * /api/odds). They answer 401 without a session, are never linked or shared, and return only what
+ * the caller just said (a parse or a transcript): no bet, stake or amount of anyone else's.
  */
 
 /**

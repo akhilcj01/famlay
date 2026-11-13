@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { ChartLineUpIcon, PencilLineIcon, ReceiptIcon } from "@phosphor-icons/react/ssr";
 import { redirect } from "next/navigation";
 import { demoLoginAction } from "@/app/actions";
 import { AuthForm } from "@/components/AuthForm";
@@ -20,48 +19,52 @@ export default async function Welcome({ searchParams }: { searchParams: Promise<
   if (await getCurrentUser()) redirect(next);
   const demo = demoLoginEnabled() ? await prisma.user.findMany({ where: { isDemo: true }, orderBy: { createdAt: "asc" }, take: 8 }) : [];
   return (
-    <div className="pt-4">
-      <div className="text-center">
-        <div className="mx-auto grid h-16 w-16 place-items-center rounded-[14px] bg-ink text-3xl font-medium text-bg">{APP.name[0]}</div>
-        <h1 className="mt-5 text-4xl font-medium tracking-tight">{APP.name}</h1>
-        <p className="mt-2 text-sm text-mute">{APP.description}</p>
-      </div>
-
-      <div className="mt-6 grid grid-cols-3 gap-2 text-center text-[11px] text-mute">
-        {(
-          [
-            [PencilLineIcon, "Describe any bet"],
-            [ChartLineUpIcon, "AI sets live odds"],
-            [ReceiptIcon, "Ledger keeps score"],
-          ] as const
-        ).map(([Glyph, t]) => (
-          <div key={t} className="flex flex-col items-center rounded-[10px] border border-line bg-surface-1 px-2 py-3">
-            <Glyph size={20} className="text-ink-2" aria-hidden />
-            <div className="mt-2 font-medium text-ink/80">{t}</div>
+    <div className="bleed-desktop pb-6 pt-6 lg:grid lg:grid-cols-[1fr_400px] lg:items-start lg:gap-24 lg:pt-14">
+      <div>
+        {/* The product in one picture: a sentence in, a line out. */}
+        <p className="max-w-[26ch] text-[15px] leading-[1.45] text-ink-3">&ldquo;AJ vs TJ, one on one. AJ won 8 of the last 10, but tonight he&rsquo;s on one foot.&rdquo;</p>
+        <div className="mt-5 flex items-end justify-between" aria-hidden>
+          <div>
+            <span className="block text-[13px] text-ink-2">AJ</span>
+            <span className="num-hero mt-1 block text-[72px]">
+              65<span className="ml-0.5 align-top text-[26px] leading-[1.3] text-ink-3">%</span>
+            </span>
           </div>
-        ))}
-      </div>
-
-      <div className="mt-6">
-        <AuthForm mode={mode} next={next} />
-      </div>
-
-      {demo.length > 0 && (
-        <div className="mt-6 rounded-[14px] border border-dashed border-gold/40 p-4">
-          <p className="text-center text-[11px] font-medium uppercase tracking-[0.18em] text-gold">Dev only · continue as a demo user</p>
-          <div className="mt-3 flex flex-wrap justify-center gap-2">
-            {demo.map((u) => (
-              <form key={u.id} action={demoLoginAction}>
-                <input type="hidden" name="id" value={u.id} />
-                <input type="hidden" name="next" value={next} />
-                <button className="flex items-center gap-2 rounded-full border border-line bg-panel py-1 pl-1 pr-3 text-sm font-medium hover:border-mute/50">
-                  <Avatar id={u.id} name={u.username} size={24} /> {u.username}
-                </button>
-              </form>
-            ))}
+          <div className="text-right">
+            <span className="block text-[13px] text-ink-2">TJ</span>
+            <span className="num-hero mt-1 block text-[72px] text-ink-2">
+              35<span className="ml-0.5 align-top text-[26px] leading-[1.3] text-ink-3">%</span>
+            </span>
           </div>
         </div>
-      )}
+        <div className="mt-3 flex h-2 gap-[3px]" aria-hidden>
+          <span className="bar-in h-full w-[65%] rounded-full bg-ink" />
+          <span className="h-full flex-1 rounded-full bg-surface-3" />
+        </div>
+        <h1 className="mt-10 max-w-[14ch] text-[34px] font-medium leading-[1.05] tracking-[-0.035em] lg:text-[44px]">Bet your friends on anything.</h1>
+        <p className="mt-3 max-w-[38ch] text-[15px] leading-[1.5] text-ink-2">Say the bet out loud. {APP.name} sets the line, your friends pick a side, and the record of who is up never goes away. Bragging rights only: no real money.</p>
+      </div>
+
+      <div className="mt-10 lg:mt-0">
+        <AuthForm mode={mode} next={next} />
+
+        {demo.length > 0 && (
+          <div className="mt-8 border-t border-line pt-5">
+            <p className="text-[13px] text-ink-3">Dev only · continue as a demo user</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {demo.map((u) => (
+                <form key={u.id} action={demoLoginAction}>
+                  <input type="hidden" name="id" value={u.id} />
+                  <input type="hidden" name="next" value={next} />
+                  <button className="chip pl-1.5">
+                    <Avatar id={u.id} name={u.username} size={24} /> {u.username}
+                  </button>
+                </form>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

@@ -4,14 +4,14 @@ import { fmtImplied, fmtOdds, fmtSideLabel, moveFromHistory } from "@/lib/market
 import { cn } from "@/lib/util";
 import { Delta } from "./Delta";
 import { AvatarStack } from "./Monogram";
-import { PriceButton } from "./PriceButton";
-import { Sparkline } from "./Sparkline";
+import { PriceButton, priceCapsule } from "./PriceButton";
+import { Stamp } from "./SplitBar";
 import type { OutcomeView } from "./types";
 
 /**
- * One outcome (§4.2 item 4): label + pickers, implied % in num-lg with Delta and a small
- * sparkline when there's real history, and the PriceButton. A 2px implied-% bar runs underneath
- * in neutral ink, never green.
+ * One outcome as a row on the canvas: name (and who's on it), implied % in num-lg with its move
+ * since open, then the price capsule. `share` draws a thin share-of-the-market bar underneath
+ * (3+ outcome markets); two-way markets get one split bar from MarketTile instead.
  */
 export function OutcomeRow({
   outcome,
@@ -23,6 +23,7 @@ export function OutcomeRow({
   note,
   onPick,
   quoteOnly,
+  share,
 }: {
   outcome: OutcomeView;
   tone: "yes" | "no" | "neutral";
@@ -36,46 +37,40 @@ export function OutcomeRow({
   onPick?: () => void;
   /** show the price as a quote, not a button (invite landing: the action card is the one way to pick) */
   quoteOnly?: boolean;
+  share?: boolean;
 }) {
   const move = moveFromHistory(outcome.history, outcome.prob);
   const pct = Math.min(99, Math.max(1, Math.round(outcome.prob * 100)));
   return (
-    <div className={cn("relative py-3", state === "lost" && "opacity-40")}>
-      <div className="flex items-center gap-3">
+    <div className={cn("py-1.5", state === "lost" && "opacity-40")}>
+      <div className="flex min-h-11 items-center gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <span className="truncate text-body font-medium">{fmtSideLabel(outcome.label)}</span>
-            {state === "won" && <span className="shrink-0 rounded-[4px] border border-yes/60 px-1 text-micro font-medium text-yes">WON</span>}
-          </div>
-          {note && <p className="mt-0.5 truncate text-label text-ink-2">{note}</p>}
-          <div className="mt-1 flex h-5 items-center gap-2">
+            <span className="truncate text-[15px] leading-5 text-ink">{fmtSideLabel(outcome.label)}</span>
+            {state === "won" && <Stamp kind="won" />}
             <AvatarStack people={outcome.pickers} />
-            {move && <Sparkline values={outcome.history} height={16} className="w-14" label={`${outcome.label} price history`} />}
           </div>
+          {note && <p className="mt-0.5 truncate text-[13px] text-ink-3">{note}</p>}
         </div>
-        <div className="flex shrink-0 flex-col items-end">
-          <span className="num-lg" aria-label={`${pct} percent implied`}>
+        <div className="flex shrink-0 items-baseline gap-1.5">
+          <Delta move={move} />
+          <span className="num-lg w-[52px] text-right" aria-label={`${pct} percent implied`}>
             {fmtImplied(outcome.prob)}
           </span>
-          <Delta move={move} className="mt-0.5" />
         </div>
         {quoteOnly ? (
-          <span
-            className={cn(
-              "num-md flex h-11 min-w-24 shrink-0 items-center justify-center rounded-[10px] px-3 transition-shadow duration-[var(--dur-2)]",
-              selected ? "bg-surface-3 text-ink shadow-[inset_0_0_0_1.5px_var(--color-ink)]" : "text-ink-2",
-            )}
-            aria-label={`${fmtSideLabel(outcome.label)} at ${fmtOdds(outcome.odds)}${selected ? ", your pick" : ""}`}
-          >
+          <span className={priceCapsule({ tone: "neutral", selected, quiet: !selected })} aria-label={`${fmtSideLabel(outcome.label)} at ${fmtOdds(outcome.odds)}${selected ? ", your pick" : ""}`}>
             {fmtOdds(outcome.odds)}
           </span>
         ) : (
           <PriceButton odds={outcome.odds} tone={tone} selected={selected} locked={locked} disabled={disabled} onClick={onPick} label={outcome.label} />
         )}
       </div>
-      <div className="mt-2.5 h-0.5 w-full overflow-hidden rounded-full bg-line-strong" aria-hidden>
-        <div className={cn("h-full rounded-full transition-[width] duration-[400ms]", state === "won" ? "bg-yes" : "bg-ink-3")} style={{ width: `${pct}%` }} />
-      </div>
+      {share && (
+        <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-surface-3" aria-hidden>
+          <div className={cn("h-full rounded-full transition-[width] duration-[var(--dur-4)]", state === "won" ? "bg-yes" : "bg-ink")} style={{ width: `${pct}%` }} />
+        </div>
+      )}
     </div>
   );
 }

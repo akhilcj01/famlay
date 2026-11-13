@@ -3,8 +3,8 @@ import { transcribeAudio } from "@/lib/ai/openai";
 import { withSafeRoute } from "@/lib/api";
 import { getCurrentUser } from "@/lib/auth";
 import { aiEnabled } from "@/lib/env";
-import { RateLimitError, enforce } from "@/lib/ratelimit";
 import { checkSameOrigin } from "@/lib/security";
+import { VOICE_USER_LIMIT_COPY, voiceGate } from "@/lib/voice/limits";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -12,27 +12,37 @@ export const maxDuration = 60;
 /** ~60s of compressed speech fits well under this. */
 const MAX_AUDIO_BYTES = 5 * 1024 * 1024;
 
+const noStore = { "cache-control": "no-store" };
+/** The client reads `fallback: "browser"` and switches to the browser's own speech recognition (or typing). */
+const unavailable = (code: "no_key" | "daily_cap" | "ai_daily_limit", status: 503 | 429 = 503) =>
+  NextResponse.json({ error: "Voice upload isn't available right now. Use the browser mic or type it.", code, fallback: "browser" }, { status, headers: noStore });
+
 /**
- * POST multipart { audio: Blob } -> { text }
+ * POST multipart/form-data { audio: Blob } -> 200 { text }
  *
- * Voice-to-bet fallback for browsers without SpeechRecognition (iOS in-app browsers, Firefox): the
- * client records with MediaRecorder (stops itself at 60s) and uploads the clip here. Signed in,
- * same-origin, rate limited like /api/parse, plus the per-user daily AI cap. The audio is passed to
- * OpenAI (gpt-4o-mini-transcribe) and never stored or logged.
+ * Speech to text for browsers without SpeechRecognition: the client records with MediaRecorder
+ * (up to ~60s, 5MB) and uploads the clip. The audio goes to OpenAI through lib/ai/openai.ts and is
+ * never stored or logged; the key never leaves the server.
+ *
+ * Errors are `{ error, code?, fallback? }`:
+ *   401 not signed in            403 cross-site
+ *   503 code "no_key"            no OPENAI_API_KEY: fall back to browser speech recognition
+ *   503 code "daily_cap"         the global daily cap is spent: same fallback
+ *   429                          over 20 uploads per hour, or (code "ai_daily_limit") the user's daily AI cap
+ *   400 / 413 / 415              bad upload, too long, unsupported format
+ *   502                          the transcription call failed
  */
 export const POST = withSafeRoute("POST /api/transcribe", async function post(req: Request) {
   if (!checkSameOrigin(req.headers)) return NextResponse.json({ error: "Cross-site request blocked" }, { status: 403 });
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in first" }, { status: 401 });
-  try {
-    await enforce("lines", user.id);
-  } catch (e) {
-    if (e instanceof RateLimitError) return NextResponse.json({ error: e.message }, { status: 429 });
-    throw e;
-  }
+  if (!aiEnabled()) return unavailable("no_key");
+  const gate = await voiceGate("transcribe", user.id);
+  if (gate === "user_limit") return NextResponse.json({ error: VOICE_USER_LIMIT_COPY }, { status: 429, headers: noStore });
+  if (gate === "global_cap") return unavailable("daily_cap");
+
   const len = Number(req.headers.get("content-length") ?? 0);
   if (len > MAX_AUDIO_BYTES + 64 * 1024) return NextResponse.json({ error: "That clip is too long. Keep it under a minute." }, { status: 413 });
-  if (!aiEnabled()) return NextResponse.json({ error: "Voice upload isn't available right now. Type it instead." }, { status: 503 });
 
   let file: File | null = null;
   try {
@@ -49,8 +59,9 @@ export const POST = withSafeRoute("POST /api/transcribe", async function post(re
 
   const r = await transcribeAudio(file, { userId: user.id });
   if (!r.ok) {
-    if (r.reason === "rate_limited") return NextResponse.json({ error: "Voice is out for today. Type it instead." }, { status: 429 });
-    return NextResponse.json({ error: "Couldn't hear that. Type it instead." }, { status: r.reason === "disabled" ? 503 : 502 });
+    if (r.reason === "disabled") return unavailable("no_key");
+    if (r.reason === "rate_limited") return unavailable("ai_daily_limit", 429);
+    return NextResponse.json({ error: "Couldn't hear that. Try again or type it." }, { status: 502, headers: noStore });
   }
-  return NextResponse.json({ text: r.text.slice(0, 1200) }, { status: 200, headers: { "cache-control": "no-store" } });
+  return NextResponse.json({ text: r.text.slice(0, 1200) }, { status: 200, headers: noStore });
 });

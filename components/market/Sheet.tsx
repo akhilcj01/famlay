@@ -86,8 +86,8 @@ export function Sheet({
             tabIndex={-1}
             className={
               dialog
-                ? "raised absolute inset-x-0 bottom-0 flex max-h-[88dvh] flex-col rounded-t-[14px] border-t border-line bg-surface-1 outline-none md:inset-x-auto md:bottom-auto md:left-1/2 md:top-1/2 md:max-h-[85dvh] md:w-[400px] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-[14px] md:border"
-                : "raised absolute inset-x-0 bottom-0 flex max-h-[88dvh] flex-col rounded-t-[14px] border-t border-line bg-surface-1 outline-none md:inset-y-0 md:left-auto md:right-0 md:max-h-none md:w-[420px] md:rounded-none md:border-l md:border-t-0"
+                ? "raised absolute inset-x-0 bottom-0 flex max-h-[88dvh] flex-col rounded-t-[14px] border-t border-line bg-glass-2 backdrop-blur-xl outline-none md:inset-x-auto md:bottom-auto md:left-1/2 md:top-1/2 md:max-h-[85dvh] md:w-[400px] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-[14px] md:border"
+                : "raised absolute inset-x-0 bottom-0 flex max-h-[88dvh] flex-col rounded-t-[14px] border-t border-line bg-glass-2 backdrop-blur-xl outline-none md:inset-y-0 md:left-auto md:right-0 md:max-h-none md:w-[420px] md:rounded-none md:border-l md:border-t-0"
             }
             initial={reduce ? { opacity: 0 } : off}
             animate={reduce ? { opacity: 1 } : on}
@@ -96,10 +96,10 @@ export function Sheet({
           >
             <div className="mx-auto mt-2 h-1 w-9 rounded-full bg-line-strong md:hidden" aria-hidden />
             <div className="flex items-center justify-between gap-3 px-4 pb-2 pt-3 md:pt-5">
-              <h2 id={id} className="title-md">
+              <h2 id={id} className="text-[17px] leading-6 tracking-[-0.01em] text-ink">
                 {title}
               </h2>
-              <button type="button" data-close onClick={onClose} className="press -mr-2 grid h-11 w-11 place-items-center rounded-[10px] text-ink-2 hover:text-ink" aria-label="Close">
+              <button type="button" data-close onClick={onClose} className="press -mr-2 grid h-11 w-11 place-items-center rounded-full text-ink-2 hover:bg-surface-3 hover:text-ink" aria-label="Close">
                 <XIcon size={20} />
               </button>
             </div>

@@ -252,7 +252,7 @@ export function h2hOdds(input: H2HInput, vig = 0): OddsResult {
   const losses = Math.max(0, input.games - input.wins);
   const why = [
     input.games > 0
-      ? `${input.playerA} is ${input.wins}-${losses} vs ${input.playerB}. Bayesian smoothing (Jeffreys prior) → ${pct(base)} per game, not a raw ${pct(input.wins / input.games)}.`
+      ? `${input.playerA} is ${input.wins}-${losses} vs ${input.playerB}. Bayesian smoothing (Laplace prior) → ${pct(base)} per game, not a raw ${pct(input.wins / input.games)}.`
       : `No record yet, so we start at a coin flip.`,
   ];
   if (input.skill)

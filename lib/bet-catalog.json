@@ -39,7 +39,7 @@
 {"id":"fc26-ultimate-team","category":"video-games","title":"FC 26 Ultimate Team friendly","prompt":"FC 26 UT friendly, my 88 rated squad vs his 91, O/U 3.5","tags":["fc26","ultimate-team"]},
 {"id":"fc26-corners-cards","category":"video-games","title":"FC 26 corners and cards","prompt":"FC 26, O/U 8.5 corners and will there be a red card","tags":["fc26","props"]},
 {"id":"fc26-both-teams-score","category":"video-games","title":"FC 26 both teams to score","prompt":"FC 26 clubs, both teams to score, O/U 3.5","tags":["fc26"]},
-{"id":"fc26-career-match","category":"video-games","title":"FC 26 career mode match","prompt":"FC 26 career, I manage Brighton vs Liverpool at home, world class difficulty","tags":["fc26","career"]},
+{"id":"fc26-career-match","category":"video-games","title":"FC 26 career mode match","prompt":"FC 26 career mode, me (Brighton) vs TJ, world class difficulty","tags":["fc26","career"]},
 {"id":"nba2k-myteam-game","category":"video-games","title":"NBA 2K MyTEAM game","prompt":"2K MyTEAM, my squad is slightly worse, O/U 215.5 points","tags":["nba2k","myteam"]},
 {"id":"nba2k-play-now-teams","category":"video-games","title":"NBA 2K Play Now teams","prompt":"2K Play Now, Celtics vs Lakers, 5-minute quarters, I have Boston","tags":["nba2k","play-now"]},
 {"id":"nba2k-first-to-20","category":"video-games","title":"NBA 2K first to 20","prompt":"2K, first team to 20 points, I will take the Warriors","tags":["nba2k"]},

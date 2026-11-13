@@ -51,6 +51,11 @@ model User {
   rivalShared  RivalryShare[]   @relation("rivalShareFriend")
   /// IANA timezone (e.g. "America/Chicago") for quiet hours; null falls back to America/New_York
   tz           String?
+  /// Private. Calendar date of birth (midnight UTC) from the 18+ signup gate. null for accounts
+  /// created before 0008 and for dev-only demo users. Never select into a public or share payload.
+  dateOfBirth  DateTime?
+  /// When the user ticked the 18+ / not-real-money acknowledgement at signup (legal-notes D.2).
+  ageConfirmedAt DateTime?
 }
 
 model Session {

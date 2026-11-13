@@ -73,16 +73,23 @@ describe("American odds", () => {
 });
 
 describe("Head-to-head", () => {
-  it("smooths 7 of 10 to ~68%", () => {
+  it("Laplace-smooths 7 of 10 to (7+1)/(10+2) = 8/12", () => {
     const p = bayesianWinProb(7, 10);
-    expect(p).toBeGreaterThan(0.67);
-    expect(p).toBeLessThan(0.7);
+    expect(p).toBeCloseTo(8 / 12, 12);
+    expect(p).toBeGreaterThan(0.66);
+    expect(p).toBeLessThan(0.67);
+    // The contract's worked examples (voice-to-bet-spec.md): 3 of 10 -> 4/12, 8 of 10 -> 9/12.
+    expect(bayesianWinProb(3, 10)).toBeCloseTo(4 / 12, 12);
+    expect(bayesianWinProb(8, 10)).toBe(0.75);
   });
   it("starts at 50% with no games", () => {
     expect(bayesianWinProb(0, 0)).toBe(0.5);
   });
-  it("pulls a 1-0 record well short of 100%", () => {
-    expect(bayesianWinProb(1, 1)).toBe(0.75);
+  it("pulls a 1-0 record well short of 100%: (1+1)/(1+2) = 2/3", () => {
+    expect(bayesianWinProb(1, 1)).toBeCloseTo(2 / 3, 12);
+  });
+  it("still takes an explicit prior (Jeffreys 0.5, 0.5: 7 of 10 -> 7.5/11)", () => {
+    expect(bayesianWinProb(7, 10, 0.5, 0.5)).toBeCloseTo(7.5 / 11, 12);
   });
   it("elo helpers are inverses", () => {
     expect(eloExpected(0)).toBe(0.5);
@@ -241,9 +248,9 @@ describe("H2H and custom templates", () => {
   it("Akhil has won 7 of last 10 vs TJ", () => {
     const r = generateLines({ template: "H2H", activity: "FIFA", playerA: "Akhil", playerB: "TJ", wins: 7, games: 10, skill: 0, bestOf: 1 });
     const p = r.markets[0].outcomes[0].prob;
-    expect(p).toBeGreaterThan(0.67);
-    expect(p).toBeLessThan(0.7);
-    expect(r.markets[0].outcomes[0].odds).toBeLessThan(-200);
+    // Laplace (7+1)/(10+2) = 8/12, which is exactly 2 to 1: -200.
+    expect(p).toBeCloseTo(8 / 12, 9);
+    expect(r.markets[0].outcomes[0].odds).toBe(-200);
   });
   it("best-of series adds markets", () => {
     const r = generateLines({ template: "H2H", activity: "Ping pong", playerA: "A", playerB: "B", wins: 6, games: 10, skill: 0, bestOf: 5 });

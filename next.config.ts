@@ -54,6 +54,7 @@ function assertPublicAppUrl(phase: string) {
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  devIndicators: false,
   htmlLimitedBots: PREVIEW_BOTS,
   experimental: {
     serverActions: {

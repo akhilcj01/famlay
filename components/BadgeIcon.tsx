@@ -73,8 +73,8 @@ export function BadgeIcon({ icon, tier, unlocked, size = 48, className }: { icon
     >
       <Glyph size={s.glyph} weight={unlocked ? "fill" : "regular"} style={{ color: unlocked ? metal : "var(--color-ink-3)" }} />
       {!unlocked && (
-        <span className="absolute -bottom-0.5 -right-0.5 grid place-items-center rounded-full bg-surface-3 p-[3px] ring-2 ring-surface-1">
-          <LockSimpleIcon size={s.lock} weight="bold" className="text-ink-3" />
+        <span className="absolute -bottom-0.5 -right-0.5 grid place-items-center rounded-full bg-surface-3 p-[3px] ring-2 ring-bg">
+          <LockSimpleIcon size={s.lock} className="text-ink-3" />
         </span>
       )}
     </span>

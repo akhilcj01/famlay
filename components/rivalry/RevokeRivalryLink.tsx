@@ -64,7 +64,7 @@ export function RevokeRivalryLink({ friendId, friendName, className }: { friendI
           disarm();
         }
       }}
-      className={cn("flex min-h-14 items-center gap-3 rounded-[14px] border border-line bg-surface-1 py-1.5 pl-4 pr-1.5", className)}
+      className={cn("flex min-h-14 items-center gap-3 border-y border-line py-1.5", className)}
     >
       {armed || pending ? (
         <LinkBreakIcon size={20} className="shrink-0 text-no" aria-hidden />
@@ -72,10 +72,10 @@ export function RevokeRivalryLink({ friendId, friendName, className }: { friendI
         <LinkIcon size={20} className="shrink-0 text-ink-2" aria-hidden />
       )}
       <div className="min-w-0 flex-1 py-1">
-        <p id={titleId} className="break-words text-label font-medium text-ink">
+        <p id={titleId} className="break-words text-[13px] font-medium text-ink">
           {title}
         </p>
-        <p id={descId} className={cn("mt-0.5 break-words text-label", error ? "text-no" : "text-ink-2")}>
+        <p id={descId} className={cn("mt-0.5 break-words text-[13px]", error ? "text-no" : "text-ink-3")}>
           {error || desc}
         </p>
       </div>
@@ -84,7 +84,7 @@ export function RevokeRivalryLink({ friendId, friendName, className }: { friendI
           <button
             type="button"
             onClick={disarm}
-            className="press inline-flex h-11 items-center rounded-[10px] px-3 text-label font-medium text-ink-2 hover:bg-surface-2 hover:text-ink"
+            className="press inline-flex h-11 items-center rounded-full px-3 text-[13px] font-medium text-ink-2 hover:bg-surface-2 hover:text-ink"
           >
             Keep
           </button>
@@ -97,7 +97,7 @@ export function RevokeRivalryLink({ friendId, friendName, className }: { friendI
           aria-busy={pending || undefined}
           aria-describedby={descId}
           className={cn(
-            "press inline-flex h-11 items-center whitespace-nowrap rounded-[10px] px-3 text-label font-medium disabled:opacity-60",
+            "press inline-flex h-11 items-center whitespace-nowrap rounded-full px-3 text-[13px] font-medium disabled:opacity-60",
             armed || pending ? "bg-no-tint text-no" : "text-ink-2 hover:bg-surface-2 hover:text-ink",
           )}
         >

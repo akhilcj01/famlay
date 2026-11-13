@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useActionState, useCallback, useEffect, useId, useMemo, useState, useTransition } from "react";
 import { holdPickAction, signInAction, signUpAction, type ActionResult } from "@/app/actions";
+import { AgeGateFields } from "@/components/AuthForm";
 import { MarketTile } from "@/components/market/MarketTile";
 import { Monogram } from "@/components/market/Monogram";
 import { Sheet } from "@/components/market/Sheet";
@@ -111,6 +112,13 @@ export function InviteLanding({
     if (hold.state === "held") setAnnounce("Your pick is held for 24 hours.");
   }, [hold.state]);
 
+  // Side monograms take the color of a person the landing already names (the inviter, people on the bet).
+  const personIds = useMemo(() => {
+    const ids: Record<string, string> = {};
+    for (const u of [...market.picks.map((p) => p.user), ...(inviter ? [inviter] : [])]) ids[u.username.trim().toLowerCase()] = u.id;
+    return ids;
+  }, [market.picks, inviter]);
+
   const next = `/b/${slug}?s=${encodeURIComponent(token)}${inviterParam ? `&i=${encodeURIComponent(inviterParam)}` : ""}`;
 
   return (
@@ -118,37 +126,35 @@ export function InviteLanding({
       {/* Top-right "Sign in" sits in the app header slot (the header's Join is hidden on this page). */}
       <div className="pointer-events-none fixed inset-x-0 top-0 z-40">
         <div className="mx-auto flex h-[52px] max-w-md items-center justify-end px-4 lg:max-w-[1040px] lg:px-6">
-          <button type="button" onClick={() => setSheet("signin")} className="pointer-events-auto flex h-11 items-center gap-1.5 text-label font-medium text-ink hover:text-ink-2">
+          <button type="button" onClick={() => setSheet("signin")} className="press pointer-events-auto flex h-11 items-center gap-1.5 rounded-full px-2 text-[13px] text-ink-2 hover:text-ink">
             <SignInIcon size={18} aria-hidden />
             Sign in
           </button>
         </div>
       </div>
 
-      <p className="flex items-center gap-2.5 text-body">
+      <p className="flex items-center gap-2 pt-2 text-[13px] leading-5 text-ink-2">
         {inviter ? (
-          <Monogram id={inviter.id} name={inviter.username} size={32} />
+          <Monogram id={inviter.id} name={inviter.username} size={24} />
         ) : (
-          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[9px] bg-surface-2 text-ink-3" aria-hidden>
-            <UserIcon size={16} />
+          <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-surface-2 text-ink-3" aria-hidden>
+            <UserIcon size={14} />
           </span>
         )}
         <span>{inviter ? `${inviter.username} invited you` : "A friend invited you"}</span>
       </p>
 
-      <div className="raised mt-4 rounded-[14px] border border-line bg-surface-1">
-        <div className="px-4 pt-4">
-          <h1 className="title-lg line-clamp-3 text-balance">{title}</h1>
-          <p className="mt-3 flex flex-wrap items-center gap-2">
-            <span className="rounded-[6px] border border-line px-2 py-1 text-micro text-ink">{stakeChip}</span>
-            {iouNote && <span className="text-micro text-ink-3">{iouNote}</span>}
-          </p>
-        </div>
+      <div className="mt-4">
+        <h1 className="title-lg line-clamp-3 text-balance">{title}</h1>
+        <p className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+          <span className="inline-flex h-6 items-center rounded-full border border-line px-2.5 text-[12px] text-ink-2">{stakeChip}</span>
+          {iouNote && <span className="text-[12px] text-ink-3">{iouNote}</span>}
+        </p>
         {/* One way to pick (§4.14): with 2-3 sides the action card's take buttons are the picker and the
             tile shows prices as quotes; longer lists keep the tile's own price buttons and no dock buttons. */}
-        <MarketTile market={market} open selectedOutcomeId={selected} onPick={dockSides || holding ? undefined : tapSide} quoteOnly={dockSides} notes={notes} hideMeta className="pt-3" />
+        <MarketTile market={market} hero flush personIds={personIds} open selectedOutcomeId={selected} onPick={dockSides || holding ? undefined : tapSide} quoteOnly={dockSides} notes={notes} hideMeta className="mt-8" />
       </div>
-      {moreLines > 0 && <p className="mt-2 px-1 text-label text-ink-3">{moreLines === 1 ? "1 more line" : `${moreLines} more lines`} on the bet once you&apos;re in.</p>}
+      {moreLines > 0 && <p className="mt-4 border-t border-line pt-4 text-[13px] text-ink-3">{moreLines === 1 ? "1 more line" : `${moreLines} more lines`} on the bet once you&apos;re in.</p>}
 
       {/*
         Bottom action dock (§4.12 A, §4.13). Sticky: it sits in the flow right under the tile
@@ -159,31 +165,31 @@ export function InviteLanding({
       */}
       <div
         data-invite-actions
-        className="raised sticky bottom-[max(12px,env(safe-area-inset-bottom))] z-30 mt-4 rounded-[14px] border border-line bg-surface-1 px-4 pb-3 pt-3 lg:static"
+        className="border border-line bg-surface-2/95 shadow-[inset_0_1px_0_rgb(255_255_255/0.04),0_12px_32px_-12px_rgb(0_0_0/0.7)] backdrop-blur-xl sticky bottom-[max(12px,env(safe-area-inset-bottom))] z-30 mt-6 rounded-[14px] px-4 pb-2 pt-3.5 lg:static"
       >
         <div className="mx-auto max-w-md lg:max-w-none" aria-live="polite">
           {holdError ? (
-            <p className="text-label text-no">{holdError}</p>
+            <p className="text-[13px] text-no">{holdError}</p>
           ) : hold.state === "held" && side ? (
             <motion.div initial={reduce ? { opacity: 0 } : { opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: DUR[3] }}>
-              <p className="text-body">
-                Your pick: <span className="font-medium">{side}</span>. Lock it in with an account.
+              <p className="text-[15px] text-ink-2">
+                Your pick: <span className="text-ink">{side}</span>. Lock it in with an account.
               </p>
-              <p className="mt-0.5 text-label text-ink-2">
+              <p className="mt-0.5 text-[13px] text-ink-3">
                 Your pick is held for 24h · <span className="num">{expiresIn(hold.expiresAt, now)}</span>
               </p>
-              <button type="button" onClick={() => setSheet("signup")} className="press mt-3 h-12 w-full rounded-[10px] bg-ink text-body font-medium text-bg">
+              <button type="button" onClick={() => setSheet("signup")} className="press mt-3 h-12 w-full rounded-full bg-ink text-[15px] font-medium text-bg">
                 Lock in {side}
               </button>
             </motion.div>
           ) : (
             <>
               {hold.state === "expired" && !pendingSide ? (
-                <p className="text-label">
-                  This hold expired. <span className="text-ink-2">Pick a side again.</span>
+                <p className="text-[13px] text-ink">
+                  This hold expired. <span className="text-ink-3">Pick a side again.</span>
                 </p>
               ) : (
-                <p className="text-label text-ink-2">Pick a side to lock it in.</p>
+                <p className="text-[13px] text-ink-3">Pick a side to lock it in.</p>
               )}
               {dockSides && (
                 <div className={cn("mt-2.5 grid gap-2", market.outcomes.length === 3 ? "grid-cols-3" : "grid-cols-2")}>
@@ -198,12 +204,12 @@ export function InviteLanding({
                         aria-pressed={on}
                         aria-label={`Pick ${fmtSideLabel(o.label)} at ${fmtOdds(o.odds)}`}
                         className={cn(
-                          "press flex h-12 min-w-0 items-center justify-between gap-2 rounded-[10px] border px-3 text-left transition-[background-color,border-color] duration-[var(--dur-2)]",
-                          on ? "border-ink bg-surface-3 shadow-[inset_0_0_0_0.5px_var(--color-ink)]" : "border-line-strong bg-surface-2 hover:bg-surface-3",
+                          "press flex h-12 min-w-0 items-center justify-between gap-2 rounded-full border px-4 text-left transition-colors duration-[var(--dur-1)]",
+                          on ? "border-ink bg-ink text-bg" : "border-line bg-surface-2 text-ink hover:bg-surface-3",
                         )}
                       >
-                        <span className="truncate text-label font-medium">{fmtSideLabel(o.label)}</span>
-                        <span className="num-mono shrink-0 text-[13px] text-ink">{fmtOdds(o.odds)}</span>
+                        <span className="truncate text-[14px] font-medium">{fmtSideLabel(o.label)}</span>
+                        <span className={cn("num shrink-0 text-[13px]", on ? "text-bg/70" : "text-ink-2")}>{fmtOdds(o.odds)}</span>
                       </button>
                     );
                   })}
@@ -218,14 +224,14 @@ export function InviteLanding({
               <button
                 type="button"
                 onClick={() => setSheet("signup")}
-                className="-ml-1 min-h-11 rounded-[6px] px-1 text-label text-ink-3 decoration-line-strong underline-offset-4 transition-colors duration-[var(--dur-1)] hover:text-ink-2 hover:underline focus-visible:underline"
+                className="-ml-1 min-h-11 rounded-full px-1 text-[13px] text-ink-2 decoration-line-strong underline-offset-4 transition-colors duration-[var(--dur-1)] hover:text-ink hover:underline focus-visible:underline"
               >
                 Create account first
               </button>
             ) : (
               <span />
             )}
-            <p className="text-micro text-ink-3">For fun and IOU tracking only. No real-money gambling.</p>
+            <p className="pb-1.5 text-[11px] text-ink-3">For fun and IOU tracking only. No real-money gambling.</p>
           </div>
         </div>
       </div>
@@ -248,7 +254,8 @@ export function InviteLanding({
   );
 }
 
-const field = "mt-1.5 h-12 w-full rounded-[10px] border border-line bg-surface-2 px-3.5 text-body outline-none focus:border-ink";
+const field = "mt-2 h-12 w-full rounded-[12px] border border-line bg-surface-2 px-4 text-[15px] outline-none transition-colors duration-[var(--dur-1)] placeholder:text-ink-3 focus:border-line-strong";
+const lab = "text-[13px] text-ink-3";
 
 /**
  * The account sheet over the bet (§4.12 state 2). Username, Email, Password (8+); no avatar.
@@ -318,9 +325,9 @@ function AuthSheet({
 
   return (
     <Sheet open={mode !== null} onClose={onClose} title={title} variant="dialog">
-      {side && <p className="text-label text-ink-2">{signup ? "Your pick locks in when you create your account." : "Your pick locks in when you sign in."}</p>}
+      {side && <p className="text-[13px] text-ink-3">{signup ? "Your pick locks in when you create your account." : "Your pick locks in when you sign in."}</p>}
       {side && expiresAt && (
-        <p className="mt-1 text-label text-ink-2" aria-live="polite">
+        <p className="mt-1 text-[13px] text-ink-3" aria-live="polite">
           Your pick is held for 24h · <span className="num">{expiresIn(expiresAt, now)}</span>
         </p>
       )}
@@ -328,7 +335,7 @@ function AuthSheet({
         {hidden}
         {signup && (
           <label className="block" htmlFor={`${id}-u`}>
-            <span className="text-label font-medium">Username</span>
+            <span className={lab}>Username</span>
             <input
               id={`${id}-u`}
               name="username"
@@ -344,7 +351,7 @@ function AuthSheet({
           </label>
         )}
         <label className="block" htmlFor={`${id}-e`}>
-          <span className="text-label font-medium">Email</span>
+          <span className={lab}>Email</span>
           <input
             id={`${id}-e`}
             name="email"
@@ -359,7 +366,7 @@ function AuthSheet({
           />
         </label>
         <label className="block" htmlFor={`${id}-p`}>
-          <span className="text-label font-medium">Password{signup ? " (8+)" : ""}</span>
+          <span className={lab}>Password{signup ? " (8+)" : ""}</span>
           <input
             id={`${id}-p`}
             name="password"
@@ -371,22 +378,24 @@ function AuthSheet({
             className={field}
           />
         </label>
+        {/* 18+ gate: sign-up only. The fields (dateOfBirth, ageConfirmed) are the shared ones from AuthForm. */}
+        {signup && <AgeGateFields />}
         {error && (
-          <p className="rounded-[10px] bg-no-tint px-3 py-2 text-label text-no" role="alert">
+          <p className="text-[13px] leading-[1.45] text-no" role="alert">
             {error}
           </p>
         )}
-        <button disabled={busy} className={cn("press h-[52px] w-full rounded-[10px] bg-ink text-body font-medium text-bg disabled:opacity-60")}>
+        <button disabled={busy} className="press h-12 w-full rounded-full bg-ink text-[15px] font-medium text-bg disabled:opacity-60">
           {pending ? "One sec…" : holding ? "Holding your pick…" : signup ? "Create account" : "Sign in"}
         </button>
-        <p className="text-center text-label text-ink-2">
+        <p className="text-[13px] text-ink-3">
           {signup ? "Have an account? " : "New here? "}
-          <button type="button" onClick={() => onMode(signup ? "signin" : "signup")} className="min-h-11 font-medium text-ink underline decoration-line-strong underline-offset-2">
+          <button type="button" onClick={() => onMode(signup ? "signin" : "signup")} className="min-h-11 text-ink underline decoration-line-strong underline-offset-4">
             {signup ? "Sign in" : "Create account"}
           </button>
         </p>
         {signup && (
-          <p className="text-center text-micro leading-relaxed text-ink-3">
+          <p className="text-[12px] leading-[1.5] text-ink-3">
             By joining you agree to the{" "}
             <Link href="/terms" className="underline">
               Terms
