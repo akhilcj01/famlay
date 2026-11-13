@@ -13,6 +13,7 @@ import { ButtonLink, Card, Empty, ResultDots, SectionTitle } from "@/components/
 import { getCurrentUser } from "@/lib/auth";
 import { BADGE_BY_ID, BADGES } from "@/lib/badges";
 import { coldStartIdeas } from "@/lib/cold-start";
+import { getFeedForViewer } from "@/lib/feed";
 import { inviteCategoryFor } from "@/lib/invite";
 import { prisma } from "@/lib/db";
 import { aiEnabled } from "@/lib/env";
@@ -48,12 +49,7 @@ export default async function Home() {
     userRecord(prisma, user.id),
     prisma.bet.findMany({ where: { status: "OPEN", ...visible }, include: betCardInclude, orderBy: { createdAt: "desc" }, take: 20 }),
     prisma.bet.findMany({ where: { status: { not: "OPEN" }, ...visible }, include: betCardInclude, orderBy: { settledAt: "desc" }, take: 5 }),
-    prisma.activity.findMany({
-      where: { OR: [{ groupId: { in: groupIds } }, { userId: user.id }, { bet: visible }] },
-      include: activityInclude,
-      orderBy: { createdAt: "desc" },
-      take: 6,
-    }),
+    getFeedForViewer(user.id, { take: 6 }),
     prisma.pick.findMany({ where: { userId: user.id }, select: { betId: true, net: true } }),
     loadSuggestions(prisma, user, 4),
     prisma.userBadge.findMany({ where: { userId: user.id }, orderBy: { unlockedAt: "desc" } }),

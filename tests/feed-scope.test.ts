@@ -1,7 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createBet, placePick } from "@/lib/bets";
-import { feedScope, knownPeople } from "@/lib/feed";
+import { feedScope, getFeedForViewer, knownPeople } from "@/lib/feed";
 import { buildMarket } from "@/lib/odds/models";
 import type { AnyInput } from "@/lib/odds/types";
 
@@ -96,5 +96,29 @@ describe("feed scope", () => {
     const fresh = await mk();
     const f = await feed(fresh);
     expect(f.map((a) => a.userId)).toEqual([fresh]);
+  });
+});
+
+describe("getFeedForViewer (home + /feed)", () => {
+  it("hides strangers' events and other groups' events", async () => {
+    const f = await getFeedForViewer(me, { db, take: 500 });
+    expect(f.filter((a) => a.userId === stranger || a.userId === outsiderFriend)).toEqual([]);
+    expect(f.filter((a) => a.groupId === otherGroup)).toEqual([]);
+  });
+
+  it("includes my own events and my group's events, with the activityInclude shape, newest first", async () => {
+    const f = await getFeedForViewer(me, { db, take: 500 });
+    expect(f.some((a) => a.userId === me && a.type === "BET_CREATED" && a.user?.id === me && a.bet?.slug)).toBe(true);
+    expect(f.some((a) => a.groupId === myGroup && a.userId === groupMate && a.type === "GROUP_JOINED" && a.group?.id === myGroup)).toBe(true);
+    const times = f.map((a) => a.createdAt.getTime());
+    expect(times).toEqual([...times].sort((x, y) => y - x));
+  });
+
+  it("take limits rows and cursor continues after the last row", async () => {
+    const all = await getFeedForViewer(me, { db, take: 500 });
+    const first = await getFeedForViewer(me, { db, take: 2 });
+    expect(first.map((a) => a.id)).toEqual(all.slice(0, 2).map((a) => a.id));
+    const next = await getFeedForViewer(me, { db, take: 2, cursor: first[1].id });
+    expect(next.map((a) => a.id)).toEqual(all.slice(2, 4).map((a) => a.id));
   });
 });

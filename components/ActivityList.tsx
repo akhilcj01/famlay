@@ -177,8 +177,5 @@ function JoinedRow({ run }: { run: Extract<LedgerRow<ActivityItem>, { kind: "joi
   );
 }
 
-export const activityInclude = {
-  user: { select: { id: true, username: true } },
-  bet: { select: { slug: true, title: true, creatorId: true, groupId: true } },
-  group: { select: { id: true } },
-};
+// Lives in lib/feed.ts (shared with getFeedForViewer); re-exported for existing page imports.
+export { activityInclude } from "@/lib/feed";

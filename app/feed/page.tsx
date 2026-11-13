@@ -1,9 +1,8 @@
 import { redirect } from "next/navigation";
-import { ActivityList, activityInclude } from "@/components/ActivityList";
+import { ActivityList } from "@/components/ActivityList";
 import { Live } from "@/components/Live";
 import { getCurrentUser } from "@/lib/auth";
-import { prisma } from "@/lib/db";
-import { feedScope } from "@/lib/feed";
+import { getFeedForViewer } from "@/lib/feed";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Feed" };
@@ -12,12 +11,7 @@ export default async function Feed() {
   const user = await getCurrentUser();
   if (!user) redirect("/welcome?next=/feed");
   // Scoped server-side: the viewer's groups plus people they know (lib/feed.ts).
-  const items = await prisma.activity.findMany({
-    where: await feedScope(prisma, user.id),
-    include: activityInclude,
-    orderBy: { createdAt: "desc" },
-    take: 60,
-  });
+  const items = await getFeedForViewer(user.id, { take: 60 });
   return (
     <div>
       <Live topic="feed" />

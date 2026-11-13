@@ -1,4 +1,12 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { prisma } from "@/lib/db";
+
+/** Row shape every activity list renders (components/ActivityList re-exports this). */
+export const activityInclude = {
+  user: { select: { id: true, username: true } },
+  bet: { select: { slug: true, title: true, creatorId: true, groupId: true } },
+  group: { select: { id: true } },
+};
 
 /**
  * Who the viewer "knows" for the activity feed: people they share a group with, plus anyone
@@ -45,4 +53,22 @@ export function feedWhere(viewerId: string, known: { groupIds: string[]; userIds
 
 export async function feedScope(db: PrismaClient, viewerId: string): Promise<Prisma.ActivityWhereInput> {
   return feedWhere(viewerId, await knownPeople(db, viewerId));
+}
+
+/**
+ * The viewer's activity feed: rows matching feedScope, newest first, with the activityInclude
+ * shape. `cursor` is the id of the last row already shown (keyset-style "load more").
+ */
+export async function getFeedForViewer(
+  viewerId: string,
+  opts: { take?: number; cursor?: string; db?: PrismaClient } = {},
+) {
+  const db = opts.db ?? prisma;
+  return db.activity.findMany({
+    where: await feedScope(db, viewerId),
+    include: activityInclude,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: opts.take ?? 60,
+    ...(opts.cursor ? { cursor: { id: opts.cursor }, skip: 1 } : {}),
+  });
 }
