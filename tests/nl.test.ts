@@ -145,3 +145,13 @@ describe("AI output normalization", async () => {
     expect(ms[2].outcomes.map((o) => o.key)).toEqual(["yes", "no"]);
   });
 });
+
+describe("stated lines survive structured templates", () => {
+  it("an H2H record bet keeps the user's O/U line", () => {
+    const r = parseBetText("me vs TJ FC 26, I won 7 of last 10, also O/U 3.5", { me: "Akhil", friends: ["TJ"] });
+    expect(r.input.template).toBe("H2H");
+    const t = r.markets.find((m) => m.kind === "total");
+    expect(t?.line).toBe(3.5);
+    expect(t?.outcomes[0].prob).toBeCloseTo(0.5, 1);
+  });
+});

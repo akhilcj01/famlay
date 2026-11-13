@@ -207,6 +207,19 @@ function unitLabel(unit: string) {
   return unit ? cap(unit) : "Total";
 }
 
+/**
+ * A total at the user's stated line with no rates to price it: the line is the fair number. A
+ * symmetric pmf around it keeps the editor's ± buttons working.
+ */
+function statedTotal(key: string, ou: NonNullable<Extracted["ou"]>, vig: number): Market {
+  const unit = ou.unit || "total";
+  const center = Math.max(0.5, ou.line);
+  const n = Math.max(Math.ceil(center * 2) + 2, ou.of ?? 0);
+  const dist = Array.from({ length: n + 1 }, (_, k) => Math.exp(-((k - center) ** 2) / (2 * Math.max(1, center * 0.35) ** 2)));
+  const s = dist.reduce((a, b) => a + b, 0);
+  return totalMarket(key, `${unitLabel(unit)} ${ou.line}`, dist.map((d) => d / s), ou.line, unit, vig);
+}
+
 export function parseBetText(raw: string, ctx: ParseCtx = {}): ParsedBet {
   const x = extract(raw, ctx);
   const vig = ctx.vig ?? 0;
@@ -252,6 +265,11 @@ export function parseBetText(raw: string, ctx: ParseCtx = {}): ParsedBet {
     const r = h2hOdds(hi, vig);
     markets = r.markets;
     why.push(...r.why);
+    // A stated line is frozen even when the record drives the moneyline ("also O/U 3.5").
+    if (x.ou) {
+      markets.push(statedTotal("total_user", x.ou, vig));
+      why.push(`O/U ${x.ou.line} is your number, treated as the fair line.`);
+    }
     input = hi;
   }
   // 3) FC / FIFA with two real teams -> Poisson soccer
@@ -364,13 +382,7 @@ export function parseBetText(raw: string, ctx: ParseCtx = {}): ParsedBet {
     }
     if (x.ou) {
       const unit = x.ou.unit || "total";
-      // No rates given: the line you set is the fair number. A symmetric pmf around it keeps the
-      // editor's ± buttons working.
-      const center = Math.max(0.5, x.ou.line);
-      const n = Math.max(Math.ceil(center * 2) + 2, x.ou.of ?? 0);
-      const dist = Array.from({ length: n + 1 }, (_, k) => Math.exp(-((k - center) ** 2) / (2 * Math.max(1, center * 0.35) ** 2)));
-      const s = dist.reduce((a, b) => a + b, 0);
-      markets.push(totalMarket("total", `${unitLabel(unit)} ${x.ou.line}`, dist.map((d) => d / s), x.ou.line, unit, vig));
+      markets.push(statedTotal("total", x.ou, vig));
       why.push(
         `O/U ${x.ou.line} ${unit}${x.ou.of ? ` out of ${x.ou.of}` : ""}: with no shooting rates given, your number is treated as the fair line. Add stats like "AJ 8/20" to price it from data.`,
       );
