@@ -91,6 +91,82 @@ export type RivalryGame = {
   at: Date;
 };
 
+export type StreakKind = "W" | "L";
+export type H2HStreak = { kind: StreakKind; count: number };
+export type RivalStreak = H2HStreak & { opponentId: string };
+
+/**
+ * Current streak from one person's head-to-head results against one opponent.
+ * Pushes (and voided bets, which settle as pushes) are skipped: they neither extend nor break a
+ * streak, the same way summarizePicks() treats them. Ties on time fall back to input order.
+ */
+export function headToHeadStreak(games: { result: "W" | "L" | "P"; at: Date }[]): H2HStreak | null {
+  const decided = games
+    .map((g, i) => ({ ...g, i }))
+    .filter((g) => g.result !== "P")
+    .sort((a, b) => b.at.getTime() - a.at.getTime() || a.i - b.i);
+  if (!decided.length) return null;
+  const kind = decided[0].result as StreakKind;
+  let count = 0;
+  for (const g of decided) {
+    if (g.result !== kind) break;
+    count++;
+  }
+  return { kind, count };
+}
+
+export type StreakPick = { userId: string; marketId: string; outcomeId: string; result: string; settledAt: Date | null; createdAt: Date };
+
+/**
+ * Pure: current head-to-head streak for `meId` against every opponent, from settled picks.
+ * Same rule as rivalry(): a game counts only when both picked the same market on opposite
+ * sides; pending picks are ignored. Sorted longest streak first.
+ */
+export function rivalStreaks(meId: string, picks: StreakPick[]): RivalStreak[] {
+  const byMarket = new Map<string, StreakPick[]>();
+  for (const p of picks) {
+    if (p.result === "PENDING") continue;
+    const xs = byMarket.get(p.marketId) ?? [];
+    xs.push(p);
+    byMarket.set(p.marketId, xs);
+  }
+  const games = new Map<string, { result: "W" | "L" | "P"; at: Date }[]>();
+  for (const xs of byMarket.values()) {
+    const mine = xs.find((p) => p.userId === meId);
+    if (!mine) continue;
+    for (const theirs of xs) {
+      if (theirs.userId === meId || theirs.outcomeId === mine.outcomeId) continue;
+      const list = games.get(theirs.userId) ?? [];
+      list.push({ result: mine.result === "WIN" ? "W" : mine.result === "LOSS" ? "L" : "P", at: mine.settledAt ?? mine.createdAt });
+      games.set(theirs.userId, list);
+    }
+  }
+  const out: RivalStreak[] = [];
+  for (const [opponentId, list] of games) {
+    const s = headToHeadStreak(list);
+    if (s) out.push({ opponentId, ...s });
+  }
+  return out.sort((a, b) => b.count - a.count || (a.kind === b.kind ? 0 : a.kind === "W" ? -1 : 1) || a.opponentId.localeCompare(b.opponentId));
+}
+
+/** "Won last 4 vs TJ", "Lost the last one". */
+export function streakLabel(s: H2HStreak, opponent?: string): string {
+  const verb = s.kind === "W" ? "Won" : "Lost";
+  const base = s.count === 1 ? `${verb} the last one` : `${verb} last ${s.count}`;
+  return opponent ? `${base} vs ${opponent}` : base;
+}
+
+/** Loads settled picks on every market `userId` played and computes rivalStreaks(). */
+export async function rivalStreaksFor(db: PrismaClient, userId: string) {
+  const mine = await db.pick.findMany({ where: { userId, result: { not: "PENDING" } }, select: { marketId: true } });
+  if (!mine.length) return [];
+  const picks = await db.pick.findMany({
+    where: { marketId: { in: mine.map((p) => p.marketId) }, result: { not: "PENDING" } },
+    select: { userId: true, marketId: true, outcomeId: true, result: true, settledAt: true, createdAt: true },
+  });
+  return rivalStreaks(userId, picks);
+}
+
 /** One-on-one ledger: net balance from transfers + record on markets where you took opposite sides. */
 export async function rivalry(db: PrismaClient, meId: string, themId: string) {
   const transfers = await db.transfer.findMany({
@@ -149,7 +225,7 @@ export async function rivalry(db: PrismaClient, meId: string, themId: string) {
   const wins = games.filter((g) => g.result === "W").length;
   const losses = games.filter((g) => g.result === "L").length;
   const unpaid = transfers.filter((t) => !t.paidAt);
-  return { net, outstanding, unpaid, transfers, wins, losses, open, games, last10: games.slice(0, 10) };
+  return { net, outstanding, unpaid, transfers, wins, losses, open, games, last10: games.slice(0, 10), streak: headToHeadStreak(games) };
 }
 
 /** Everyone you've taken the other side against, or exchanged stakes with. */

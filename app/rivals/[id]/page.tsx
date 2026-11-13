@@ -8,7 +8,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { canUnmarkPaid } from "@/lib/bets";
 import { prisma } from "@/lib/db";
 import { STAKES, formatStake, type StakeType } from "@/lib/stakes";
-import { rivalry } from "@/lib/stats";
+import { rivalry, streakLabel } from "@/lib/stats";
 import { cn, timeAgo } from "@/lib/util";
 
 export const dynamic = "force-dynamic";
@@ -44,6 +44,9 @@ export default async function Rivalry({ params }: { params: Promise<{ id: string
               <AnimatedNumber value={r.losses} className="text-no" />
             </p>
             <p className="mt-1 text-[11px] uppercase tracking-widest text-mute">All-time</p>
+            {r.streak && (
+              <p className={cn("num mt-1.5 text-xs font-bold", r.streak.kind === "W" ? "text-yes" : "text-no")}>{streakLabel(r.streak)}</p>
+            )}
           </div>
           <div className="text-center">
             <Avatar emoji={them.emoji} size="xl" />

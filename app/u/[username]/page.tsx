@@ -11,7 +11,8 @@ import { getCurrentUser } from "@/lib/auth";
 import { badgeViews } from "@/lib/badges-view";
 import { prisma } from "@/lib/db";
 import { STAKES, type StakeType } from "@/lib/stakes";
-import { userRecord } from "@/lib/stats";
+import { rivalStreaksFor, streakLabel, userRecord } from "@/lib/stats";
+import { cn } from "@/lib/util";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +30,7 @@ export default async function Profile({ params }: { params: Promise<{ username: 
   ]);
   if (!u) notFound();
   const isMe = me?.id === u.id;
-  const [rec, created, bets, picks, badges] = await Promise.all([
+  const [rec, created, bets, picks, badges, streaks] = await Promise.all([
     userRecord(prisma, u.id),
     prisma.bet.count({ where: { creatorId: u.id } }),
     prisma.bet.findMany({
@@ -40,7 +41,14 @@ export default async function Profile({ params }: { params: Promise<{ username: 
     }),
     prisma.pick.findMany({ where: { userId: u.id }, select: { betId: true, net: true, result: true } }),
     badgeViews(prisma, u.id),
+    rivalStreaksFor(prisma, u.id),
   ]);
+  // Only streaks worth bragging about (2+), longest first; names for the top three.
+  const topStreaks = streaks.filter((x) => x.count >= 2).slice(0, 3);
+  const opponents = topStreaks.length
+    ? await prisma.user.findMany({ where: { id: { in: topStreaks.map((x) => x.opponentId) } }, select: { id: true, username: true } })
+    : [];
+  const nameOf = new Map(opponents.map((o) => [o.id, o.username]));
   const unlocked = badges.filter((b) => b.unlockedAt);
   const netByBet = new Map<string, number>();
   picks.forEach((p) => netByBet.set(p.betId, (netByBet.get(p.betId) ?? 0) + p.net));
@@ -83,6 +91,28 @@ export default async function Profile({ params }: { params: Promise<{ username: 
           {pendingPicks > 0 && <span className="ml-1 text-sm text-mute">· {pendingPicks} live</span>}
         </Stat>
       </div>
+
+      {topStreaks.length > 0 && (
+        <>
+          <SectionTitle>Head-to-head streaks</SectionTitle>
+          <div className="divide-y divide-line rounded-2xl border border-line bg-panel">
+            {topStreaks.map((x) => {
+              const name = nameOf.get(x.opponentId);
+              if (!name) return null;
+              const href = me && me.id === u.id ? `/rivals/${x.opponentId}` : `/u/${encodeURIComponent(name)}`;
+              return (
+                <Link key={x.opponentId} href={href} className="flex items-center gap-3 px-3.5 py-2.5">
+                  <span className={cn("num w-9 shrink-0 text-lg font-black", x.kind === "W" ? "text-yes" : "text-no")}>
+                    {x.kind}
+                    {x.count}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-sm text-ink/90">{streakLabel(x, name)}</span>
+                </Link>
+              );
+            })}
+          </div>
+        </>
+      )}
 
       {isMe && (
         <ButtonLink href="/wrapped" variant="ghost" className="mt-2 w-full">
