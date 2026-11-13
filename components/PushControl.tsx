@@ -1,6 +1,7 @@
 "use client";
 
-import { BellSimpleIcon, BellSimpleSlashIcon, ExportIcon } from "@phosphor-icons/react";
+import { BellIcon, ExportIcon, InfoIcon } from "@phosphor-icons/react";
+import { cn } from "@/lib/util";
 import { useEffect, useState } from "react";
 import { isIosUserAgent, pushAllowedOn } from "@/lib/push-platform";
 
@@ -66,10 +67,10 @@ export function PushControl({ publicKey }: { publicKey: string | null }) {
         await sub.unsubscribe().catch(() => {});
         return setState("ios-tab");
       }
-      if (!res.ok || !body.ok) throw new Error(body.error ?? "Could not turn on pings");
+      if (!res.ok || !body.ok) throw new Error(body.error ?? "Couldn't turn on notifications");
       setState("on");
     } catch (e) {
-      setNote(e instanceof Error && e.message.length < 80 ? e.message : "Could not turn on pings. Try again.");
+      setNote(e instanceof Error && e.message.length < 80 ? e.message : "Couldn't turn on notifications. Try again.");
       setState("off");
     }
   }
@@ -89,30 +90,38 @@ export function PushControl({ publicKey }: { publicKey: string | null }) {
 
   if (state === "checking" || state === "unsupported") return null;
 
+  // One calm inline card (§4.13): surface-2, hairline, 14px text, one Phosphor icon, one clear action.
+  const card = "mt-4 flex items-start gap-3 rounded-[10px] border border-line bg-surface-2 px-3.5 py-3 text-[14px] leading-5";
+
   if (state === "ios-tab")
     return (
-      <p data-push-hint className="mt-3 flex items-start gap-2 text-label text-ink-3">
-        <ExportIcon size={16} className="mt-px shrink-0" aria-hidden />
-        <span>Add to Home Screen to get alerts. In Safari, tap Share, then Add to Home Screen, and open Callit from there.</span>
-      </p>
+      <div data-push-hint className={card}>
+        <ExportIcon size={20} className="mt-px shrink-0 text-ink-2" aria-hidden />
+        <p className="min-w-0 text-ink-2">Add Callit to your Home Screen to get notifications: tap Share, then Add to Home Screen.</p>
+      </div>
     );
 
   if (state === "denied")
     return (
       <p className="mt-3 flex items-start gap-2 text-label text-ink-3">
-        <BellSimpleSlashIcon size={16} className="mt-px shrink-0" aria-hidden />
-        <span>Pings are blocked for Callit in this browser&apos;s settings. Everything still lands here.</span>
+        <InfoIcon size={16} className="mt-px shrink-0" aria-hidden />
+        <span>Notifications are blocked in this browser&apos;s settings. Everything still shows up here.</span>
       </p>
     );
 
   return (
-    <div className="mt-3 flex items-center justify-between gap-3 rounded-[10px] border border-line bg-panel px-3.5 py-3">
-      <p className="min-w-0 text-label text-ink-2">
-        {state === "on" ? "Pings are on for this device. Quiet 10 PM to 8 AM." : "Get a ping when someone takes the other side or invites you to a bet."}
-        {note && <span className="mt-1 block text-no">{note}</span>}
+    <div className={cn(card, "items-center")}>
+      <BellIcon size={20} weight={state === "on" ? "fill" : "regular"} className="shrink-0 text-ink-2" aria-hidden />
+      <p className="min-w-0 flex-1 text-ink-2">
+        {state === "on" ? "Notifications are on for this device. Quiet 10 PM to 8 AM." : "Get notified when someone takes the other side or invites you to a bet."}
+        {note && (
+          <span className="mt-1 block text-label text-ink" role="status">
+            {note}
+          </span>
+        )}
       </p>
       {state === "on" ? (
-        <button type="button" onClick={turnOff} className="press h-9 shrink-0 rounded-[10px] px-3 text-label font-semibold text-ink-2 hover:text-ink">
+        <button type="button" onClick={turnOff} className="press h-11 shrink-0 rounded-[10px] px-3 text-label font-semibold text-ink-2 hover:text-ink">
           Turn off
         </button>
       ) : (
@@ -120,10 +129,9 @@ export function PushControl({ publicKey }: { publicKey: string | null }) {
           type="button"
           onClick={turnOn}
           disabled={state === "busy"}
-          className="press flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] bg-ink px-3 text-label font-semibold text-bg disabled:opacity-60"
+          className="press h-11 shrink-0 rounded-[10px] bg-ink px-3.5 text-label font-semibold text-bg disabled:opacity-60"
         >
-          <BellSimpleIcon size={16} weight="bold" aria-hidden />
-          Turn on pings
+          {state === "busy" ? "One sec…" : "Turn on notifications"}
         </button>
       )}
     </div>

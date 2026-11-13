@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { ActivityList, activityInclude } from "@/components/ActivityList";
-import { BetCard, betCardInclude } from "@/components/BetCard";
+import { BetCard, BetList, betCardInclude } from "@/components/BetCard";
 import { Leaderboard } from "@/components/Leaderboard";
 import { Live } from "@/components/Live";
 import { ShareBar } from "@/components/ShareBar";
@@ -51,19 +51,19 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
       <Leaderboard rows={board} meId={user.id} />
 
       <SectionTitle action={<ButtonLink href="/new" className="!px-3 !py-1.5 text-xs">+ New</ButtonLink>}>Open bets</SectionTitle>
-      <div className="space-y-2.5">{open.length ? open.map((b) => <BetCard key={b.id} bet={b} template={b.template} />) : <Empty>No open bets in this group.</Empty>}</div>
+      {open.length ? <BetList>{open.map((b) => <BetCard key={b.id} bet={b} template={b.template} />)}</BetList> : <Empty>No open bets in this group.</Empty>}
 
       <SectionTitle>Group activity</SectionTitle>
-      <ActivityList items={activity} />
+      <ActivityList items={activity} viewerId={user?.id ?? null} />
 
       {settled.length > 0 && (
         <>
           <SectionTitle>History</SectionTitle>
-          <div className="space-y-2.5">
+          <BetList>
             {settled.map((b) => (
               <BetCard key={b.id} bet={b} template={b.template} />
             ))}
-          </div>
+          </BetList>
         </>
       )}
     </div>

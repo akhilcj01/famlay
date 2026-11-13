@@ -23,7 +23,7 @@ import { coldStartIdeas } from "@/lib/cold-start";
 import { prisma } from "@/lib/db";
 import { readHoldNonceHash } from "@/lib/hold-cookie";
 import { ensureShareToken, holdStateFor, resolveInviter, tokenMatches } from "@/lib/invite";
-import { categoryText, fmtOdds, fmtSideLabel, minus, settleRuleText, shortDate, sourceTagLabel, stakeSummary, streakText, whySourceLabel } from "@/lib/market-view";
+import { canSeeAmounts, categoryText, fmtOdds, fmtSideLabel, minus, settleRuleText, shortDate, sourceTagLabel, stakeSummary, streakText, whySourceLabel } from "@/lib/market-view";
 import { sparkPoints } from "@/lib/odds/live";
 import { storedOddsSource } from "@/lib/odds/source";
 import type { Research } from "@/lib/odds/types";
@@ -118,7 +118,7 @@ export default async function BetPage({ params, searchParams }: { params: Promis
   const participantIds = participantsOf(bet);
   const groupMember = me && bet.groupId ? await prisma.groupMember.findUnique({ where: { userId_groupId: { userId: me.id, groupId: bet.groupId } }, select: { userId: true } }) : null;
   /** §4.6: creator, pickers and the bet's group see amounts; public-link visitors don't. */
-  const insider = !!me && (participantIds.includes(me.id) || !!groupMember);
+  const insider = canSeeAmounts({ viewerId: me?.id, creatorId: bet.creatorId, pickerIds: participantIds, groupMember: !!groupMember });
   const isParticipant = !!me && participantIds.includes(me.id);
 
   // Share links carry the invite token (+ who shared it) for people on the bet; a visitor who came
@@ -451,7 +451,7 @@ export default async function BetPage({ params, searchParams }: { params: Promis
             isParticipant={isParticipant}
             disputed={bet.disputed}
             canReopen={!paidBy}
-            reopenBlockedReason={reopenBlockedReason}
+            reopenBlockedReason={insider ? reopenBlockedReason : null}
             markets={active.map((m) => ({ id: m.id, label: m.label, outcomes: m.outcomes.map((o) => ({ key: o.key, label: o.label })) }))}
             proposal={proposal}
           />
@@ -486,7 +486,8 @@ export default async function BetPage({ params, searchParams }: { params: Promis
         creatorName={creatorName}
         audience={audience}
         stakeType={bet.stakeType}
-        stakeAmount={bet.stakeAmount}
+        // Amounts reach the client only for viewers who may see them (§4.6); the slip shows "Stakes private" otherwise.
+        stakeAmount={insider ? bet.stakeAmount : null}
         stakeLabel={stakeLabel}
         shareUrl={shareUrl}
         title={bet.title}

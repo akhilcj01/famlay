@@ -1,12 +1,13 @@
+import { CaretRightIcon, ChartBarIcon, MedalIcon, PlusIcon, UsersThreeIcon } from "@phosphor-icons/react/ssr";
 import Link from "next/link";
+import { QuoteStrip, type Quote } from "@/components/QuoteStrip";
 import { redirect } from "next/navigation";
 import { ActivityList, activityInclude } from "@/components/ActivityList";
 import { AnimatedNumber } from "@/components/AnimatedNumber";
-import { BetCard, betCardInclude } from "@/components/BetCard";
+import { BetCard, BetList, betCardInclude } from "@/components/BetCard";
 import { ColdStart } from "@/components/ColdStart";
 import { Live } from "@/components/Live";
 import { StakeNumber } from "@/components/StakeNumber";
-import { StreakFlame } from "@/components/StreakFlame";
 import { SuggestedBets } from "@/components/SuggestedBets";
 import { ButtonLink, Card, Empty, ResultDots, SectionTitle } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
@@ -16,11 +17,14 @@ import { inviteCategoryFor } from "@/lib/invite";
 import { prisma } from "@/lib/db";
 import { aiEnabled } from "@/lib/env";
 import { loadSuggestions } from "@/lib/personalize";
-import { formatAmericanDisplay } from "@/lib/odds/american";
-import { STAKES, STAKE_TYPES } from "@/lib/stakes";
+import { moveFromHistory, streakText } from "@/lib/market-view";
+import { STAKE_TYPES } from "@/lib/stakes";
 import { userRecord } from "@/lib/stats";
 
 export const dynamic = "force-dynamic";
+
+/** Net by stake: the unit is the text in the number ("+40 pts", "+$25.68", "−2 meals", "+41¢"), never a glyph (§2.4). */
+const STAKE_NAME: Record<string, string> = { POINTS: "Points", MONEY: "IOU dollars", MEALS: "Meals", CENTS: "Cents" };
 
 export default async function Home() {
   const user = await getCurrentUser();
@@ -60,54 +64,60 @@ export default async function Home() {
   myPicks.forEach((p) => netByBet.set(p.betId, (netByBet.get(p.betId) ?? 0) + p.net));
   const needsSettle = open.filter((b) => b.creatorId === user.id);
   const nets = STAKE_TYPES.filter((t) => rec.net[t] != null);
-  const ticker = open.flatMap((b) => b.markets.slice(0, 1).flatMap((m) => m.outcomes.map((o) => ({ k: `${b.id}${o.id}`, label: o.label, odds: o.odds }))));
+  // Quote strip: the lead market's prices on each open bet, with movement only where OddsTick history exists.
+  const quoteOutcomes = open.flatMap((b) => b.markets.slice(0, 1).flatMap((m) => m.outcomes.map((o) => ({ b, o }))));
+  const ticks = quoteOutcomes.length
+    ? await prisma.oddsTick.findMany({ where: { outcomeId: { in: quoteOutcomes.map((x) => x.o.id) } }, orderBy: { createdAt: "asc" }, select: { outcomeId: true, prob: true } })
+    : [];
+  const historyOf = new Map<string, number[]>();
+  for (const t of ticks) historyOf.set(t.outcomeId, [...(historyOf.get(t.outcomeId) ?? []), t.prob]);
+  const ticker: Quote[] = quoteOutcomes.map(({ b, o }) => ({ k: `${b.id}${o.id}`, slug: b.slug, label: o.label, odds: o.odds, move: moveFromHistory(historyOf.get(o.id) ?? [], o.prob) }));
 
   return (
     <div>
       <Live topic="feed" />
-      <p className="text-sm text-mute">Welcome back,</p>
-      <h1 className="text-2xl font-black tracking-tight">
-        {user.username} {user.emoji}
-      </h1>
+      <p className="text-label text-ink-2">Welcome back,</p>
+      <h1 className="title-lg">{user.username}</h1>
 
-      {/* Ledger */}
-      <Card className="mt-4 overflow-hidden">
+      {/* Ledger (§3.2): one surface, hairlines, typographic streak, stake units as text. */}
+      <section aria-label="Your ledger" className="raised mt-4 overflow-hidden rounded-[14px] border border-line bg-surface-1">
         <div className="flex items-center justify-between border-b border-line px-4 py-3">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-mute">Your ledger</span>
-          <StreakFlame count={rec.streak.count} type={rec.streak.type} />
+          <h2 className="text-label font-semibold">Your ledger</h2>
+          {rec.streak.type && rec.streak.count >= 2 && (
+            <span className={`num-mono text-[13px] ${rec.streak.type === "W" ? "text-gold" : "text-no"}`} aria-label={`${rec.streak.type === "W" ? "Win" : "Loss"} streak of ${rec.streak.count}`}>
+              {streakText({ kind: rec.streak.type, count: rec.streak.count })}
+            </span>
+          )}
         </div>
         <div className="grid grid-cols-3 divide-x divide-line">
           <div className="px-4 py-3">
-            <p className="text-[11px] text-mute">Record</p>
-            <p className="num text-xl font-bold">
-              <AnimatedNumber value={rec.wins} className="text-yes" />
-              <span className="text-mute">-</span>
-              <AnimatedNumber value={rec.losses} className="text-no" />
+            <p className="text-micro text-ink-3">Record</p>
+            <p className="num mt-1 text-xl font-bold">
+              <AnimatedNumber value={rec.wins} />
+              <span className="text-ink-3">-</span>
+              <AnimatedNumber value={rec.losses} />
             </p>
           </div>
           <div className="px-4 py-3">
-            <p className="text-[11px] text-mute">Win rate</p>
-            <p className="num text-xl font-bold">
+            <p className="text-micro text-ink-3">Win rate</p>
+            <p className="num mt-1 text-xl font-bold">
               <AnimatedNumber value={rec.winPct * 100} preset="pct" />
             </p>
           </div>
           <div className="px-4 py-3">
-            <p className="text-[11px] text-mute">Best run</p>
-            <p className="num text-xl font-bold">
-              <AnimatedNumber value={rec.bestStreak} preset="streak" />
-            </p>
+            <p className="text-micro text-ink-3">Best run</p>
+            <p className="num mt-1 text-xl font-bold">W-{rec.bestStreak}</p>
           </div>
         </div>
-        <div className="flex flex-wrap gap-x-5 gap-y-2 border-t border-line px-4 py-3">
+        <div className="flex flex-wrap gap-x-6 gap-y-3 border-t border-line px-4 py-3">
           {nets.length ? (
             nets.map((t) => (
-              <div key={t} className="flex items-baseline gap-1.5">
-                <span className="text-sm">{STAKES[t].emoji}</span>
-                <StakeNumber amount={rec.net[t] ?? 0} type={t} className="text-lg font-bold" />
+              <div key={t} className="flex items-baseline" title={STAKE_NAME[t]}>
+                <StakeNumber amount={rec.net[t] ?? 0} type={t} className="text-lg font-semibold" />
               </div>
             ))
           ) : (
-            <span className="text-sm text-mute">No settled bets yet — your net will tick here.</span>
+            <span className="text-label text-ink-2">No settled bets yet. Your net shows here after the first result.</span>
           )}
         </div>
         {rec.recent.length > 0 && (
@@ -115,31 +125,22 @@ export default async function Home() {
             <ResultDots results={rec.recent} />
           </div>
         )}
-      </Card>
+      </section>
 
-      {ticker.length > 0 && (
-        <div className="relative mt-4 overflow-hidden rounded-xl border border-line bg-panel py-2 [mask-image:linear-gradient(90deg,transparent,black_10%,black_90%,transparent)]">
-          <div className="animate-ticker flex w-max gap-6 whitespace-nowrap px-3 text-xs">
-            {[...ticker, ...ticker].map((t, i) => (
-              <span key={i} className="flex items-center gap-1.5">
-                <span className="text-mute">{t.label}</span>
-                <span className={`num font-bold ${t.odds < 0 ? "text-yes" : "text-no"}`}>{formatAmericanDisplay(t.odds)}</span>
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
+      {ticker.length > 0 && <QuoteStrip quotes={ticker} />}
 
-      <ButtonLink href="/new" className="mt-4 w-full py-3.5 text-base">
-        + Call a new bet
-      </ButtonLink>
+      <Link href="/new" className="press mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-[10px] bg-ink text-body font-semibold text-bg">
+        <PlusIcon size={18} weight="bold" aria-hidden />
+        Call a new bet
+      </Link>
 
       {isNew && (
         <Card className="mt-4 p-4">
           <p className="text-sm font-bold">Get your crew in</p>
           <p className="mt-1 text-xs text-mute">Bets are better with friends. Start a group and drop the invite link in your group chat.</p>
           <ButtonLink href="/groups" variant="ghost" className="mt-3 w-full">
-            ◆ Start a group
+            <UsersThreeIcon size={18} aria-hidden />
+            Start a group
           </ButtonLink>
         </Card>
       )}
@@ -175,45 +176,54 @@ export default async function Home() {
       )}
 
       <SectionTitle>Open bets</SectionTitle>
-      <div className="space-y-2.5">
-        {open.length ? open.map((b) => <BetCard key={b.id} bet={b} template={b.template} />) : <Empty>Nothing open. Start one.</Empty>}
-      </div>
+      {open.length ? (
+        <BetList>
+          {open.map((b) => (
+            <BetCard key={b.id} bet={b} template={b.template} />
+          ))}
+        </BetList>
+      ) : (
+        <Empty>Nothing open. Start one.</Empty>
+      )}
 
-      <SectionTitle action={<Link href="/badges" className="text-xs font-semibold text-yes">All →</Link>}>
+      <SectionTitle action={<Link href="/badges" className="text-label text-ink-2 hover:text-ink">See all</Link>}>
         Badges · {badges.length}/{BADGES.length}
       </SectionTitle>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {badges.slice(0, 6).map((b) => {
           const d = BADGE_BY_ID.get(b.badge);
           return d ? (
-            <Link key={b.id} href="/badges" title={d.name} className="grid h-11 w-11 place-items-center rounded-full border border-gold/30 bg-panel-2 text-xl">
-              {d.icon}
+            <Link key={b.id} href="/badges" title={d.desc} className="press flex h-11 items-center gap-1.5 rounded-[10px] border border-line bg-surface-1 px-3 text-label hover:border-line-strong">
+              <MedalIcon size={16} className="text-gold" aria-hidden />
+              {d.name}
             </Link>
           ) : null;
         })}
         {badges.length === 0 && <Empty>Lock in your first pick to earn a badge.</Empty>}
       </div>
 
-      <Link href="/wrapped" className="mt-4 flex items-center gap-3 rounded-2xl border border-line bg-panel p-4 hover:border-yes/40">
-        <span className="grid h-11 w-11 place-items-center rounded-xl bg-yes text-lg font-black text-black">W</span>
-        <span className="min-w-0 flex-1">
-          <span className="block font-bold">Your Callit Wrapped</span>
-          <span className="block text-xs text-mute">Win rate, biggest hit, your nemesis. Share the cards.</span>
+      <Link href="/wrapped" className="press raised mt-4 flex items-center gap-3 rounded-[14px] border border-line bg-surface-1 p-4 hover:border-line-strong">
+        <span className="grid h-11 w-11 place-items-center rounded-[10px] bg-surface-2 text-ink" aria-hidden>
+          <ChartBarIcon size={20} />
         </span>
-        <span className="text-yes">→</span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-body font-semibold">Your Callit Wrapped</span>
+          <span className="block text-label text-ink-2">Win rate, biggest hit, your nemesis. Share the cards.</span>
+        </span>
+        <CaretRightIcon size={18} className="text-ink-3" aria-hidden />
       </Link>
 
-      <SectionTitle action={<Link href="/feed" className="text-xs font-semibold text-yes">All →</Link>}>Live activity</SectionTitle>
-      <ActivityList items={activity} />
+      <SectionTitle action={<Link href="/feed" className="text-label text-ink-2 hover:text-ink">See all</Link>}>Live activity</SectionTitle>
+      <ActivityList items={activity} viewerId={user.id} />
 
       {recent.length > 0 && (
         <>
           <SectionTitle>Recently settled</SectionTitle>
-          <div className="space-y-2.5">
+          <BetList>
             {recent.map((b) => (
               <BetCard key={b.id} bet={b} template={b.template} myNet={netByBet.has(b.id) ? netByBet.get(b.id)! : null} />
             ))}
-          </div>
+          </BetList>
         </>
       )}
     </div>

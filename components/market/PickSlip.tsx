@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
 import { pickAction, switchStakeToPointsAction } from "@/app/actions";
-import { countStakeMismatch, fmtOdds, fmtSideLabel, slipOutcome, stakeSummary } from "@/lib/market-view";
+import { countStakeMismatch, fmtOdds, fmtSideLabel, slipView } from "@/lib/market-view";
 import { DUR, EASE_IN, SPRING_SHEET } from "@/lib/motion";
 import { IOU_DISCLAIMER, STAKES, isIouStake, isStakeType } from "@/lib/stakes";
 import { cn } from "@/lib/util";
@@ -37,7 +37,8 @@ export function PickSlip({
   leg: SlipLeg | null;
   variant: "sheet" | "rail";
   stakeType: string;
-  stakeAmount: number;
+  /** null when the viewer can't see amounts (§4.6, canSeeAmounts): the server doesn't send it */
+  stakeAmount: number | null;
   loggedIn: boolean;
   slug: string;
   onCancel: () => void;
@@ -81,7 +82,7 @@ function SlipBody({
 }: {
   leg: SlipLeg;
   stakeType: string;
-  stakeAmount: number;
+  stakeAmount: number | null;
   loggedIn: boolean;
   slug: string;
   onCancel: () => void;
@@ -93,7 +94,7 @@ function SlipBody({
   const [busy, start] = useTransition();
   const { market, outcome } = leg;
   const moved = outcome.odds !== leg.seenOdds;
-  const { win, lose, units, suggestPoints } = slipOutcome(stakeAmount, outcome.odds, stakeType);
+  const view = slipView(stakeType, stakeAmount, outcome.odds);
   const already = market.myOutcomeId ? market.outcomes.find((o) => o.id === market.myOutcomeId) : null;
   const next = `/b/${slug}?pick=${outcome.id}`;
 
@@ -139,26 +140,36 @@ function SlipBody({
           <dl className="mt-4 divide-y divide-line rounded-[10px] bg-surface-2 text-label">
             <div className="flex items-center justify-between gap-3 px-3 py-2.5">
               <dt className="text-ink-2">Stake</dt>
-              <dd className="text-right">{stakeSummary(stakeType, stakeAmount)}</dd>
+              <dd className="text-right">{view.stake}</dd>
             </div>
-            {units && (
+            {view.visible ? (
+              <>
+                {view.units && (
+                  <div className="px-3 py-2.5">
+                    <dt className="sr-only">Your side</dt>
+                    <dd className="num-md">{view.units}</dd>
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-3 px-3 py-2.5">
+                  <dt className="text-ink-2">If you win</dt>
+                  <dd className="num font-semibold text-yes">{view.win}</dd>
+                </div>
+                <div className="flex items-center justify-between gap-3 px-3 py-2.5">
+                  <dt className="text-ink-2">If you lose</dt>
+                  <dd className="num font-semibold text-no">{view.lose}</dd>
+                </div>
+              </>
+            ) : (
+              // §4.6: viewers outside the bet get the stake type only, never amounts, units or a win/lose line.
               <div className="px-3 py-2.5">
-                <dt className="sr-only">Your side</dt>
-                <dd className="num-md">{units}</dd>
+                <dt className="sr-only">Amounts</dt>
+                <dd className="text-ink-2">{view.note}</dd>
               </div>
             )}
-            <div className="flex items-center justify-between gap-3 px-3 py-2.5">
-              <dt className="text-ink-2">If you win</dt>
-              <dd className="num font-semibold text-yes">{win}</dd>
-            </div>
-            <div className="flex items-center justify-between gap-3 px-3 py-2.5">
-              <dt className="text-ink-2">If you lose</dt>
-              <dd className="num font-semibold text-no">{lose}</dd>
-            </div>
           </dl>
           {/* Shown whenever stakeTerms(...).suggestPoints is true for the selected price. The action is
               there only for the creator before anyone else picked; otherwise it's explanation only. */}
-          {suggestPoints && !switchError && <SwitchToPointsRow stakeType={stakeType} onSwitch={switchBetId ? switchToPoints : undefined} />}
+          {view.visible && view.suggestPoints && !switchError && <SwitchToPointsRow stakeType={stakeType} onSwitch={switchBetId ? switchToPoints : undefined} />}
           {switchError && (
             <p className="mt-2 text-label text-ink-2" role="status">
               {switchError}

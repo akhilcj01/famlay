@@ -29,14 +29,15 @@ export default async function Feed() {
   return (
     <div>
       <Live topic="feed" />
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-black tracking-tight">Activity</h1>
-        <span className="flex items-center gap-1.5 text-[11px] font-semibold text-yes">
-          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-yes" /> Live
+      <div className="flex items-baseline justify-between">
+        <h1 className="title-lg">Activity</h1>
+        <span className="flex items-center gap-1.5 text-micro text-ink-2">
+          <span aria-hidden className="live-dot h-1.5 w-1.5 rounded-full bg-yes" /> Live
         </span>
       </div>
+      <p className="mt-1 text-body text-ink-2">Picks, results and who joined, across your bets and groups.</p>
       <div className="mt-4">
-        <ActivityList items={items} />
+        <ActivityList items={items} viewerId={user.id} />
       </div>
     </div>
   );

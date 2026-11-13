@@ -148,7 +148,7 @@ describe("typography helpers", () => {
     expect(monogram("Akhil")).toBe("A");
     expect(monogram("Sunday Run Club", 2)).toBe("SR");
     expect(monogram("tj_23", 2)).toBe("T2");
-    expect(monogram("🔥 Hoopers", 2)).toBe("HO");
+    expect(monogram("\u{1F525} Hoopers", 2)).toBe("HO");
   });
   it("assigns a stable identity color", () => {
     expect(identityColor("user-1")).toBe(identityColor("user-1"));
@@ -208,5 +208,41 @@ describe("friends price ladder", () => {
   });
   it("shows just the posted line when nobody is on it", () => {
     expect(ladderRows({ ...market, picks: [] })).toHaveLength(2);
+  });
+});
+
+describe("amount visibility (§4.6, pick slip)", () => {
+  const bet = { creatorId: "c", pickerIds: ["c", "p1"] };
+  it("lets the creator, pickers and group members see amounts, nobody else", async () => {
+    const { canSeeAmounts } = await import("@/lib/market-view");
+    expect(canSeeAmounts({ viewerId: "c", ...bet })).toBe(true);
+    expect(canSeeAmounts({ viewerId: "p1", ...bet })).toBe(true);
+    expect(canSeeAmounts({ viewerId: "g", ...bet, groupMember: true })).toBe(true);
+    expect(canSeeAmounts({ viewerId: "x", ...bet })).toBe(false);
+    expect(canSeeAmounts({ viewerId: null, ...bet })).toBe(false);
+    expect(canSeeAmounts({ viewerId: undefined, ...bet, groupMember: true })).toBe(false);
+  });
+
+  it("gives outsiders a private slip: no amounts, units, win/lose or switch nudge", async () => {
+    const { slipView, AMOUNTS_HIDDEN_NOTE } = await import("@/lib/market-view");
+    const hidden = slipView("MEALS", null, -200);
+    expect(hidden).toEqual({ visible: false, stake: "Stakes private", note: AMOUNTS_HIDDEN_NOTE });
+    expect(AMOUNTS_HIDDEN_NOTE).toBe("Amounts show once you're in the bet.");
+    expect(JSON.stringify(hidden)).not.toMatch(/meal|\d/);
+    expect(slipView("MONEY", undefined, 150)).toMatchObject({ visible: false, stake: "Stakes private" });
+    expect(slipView("POINTS", null, 150)).toMatchObject({ visible: false, stake: "For bragging rights" });
+    expect(slipView("MEALS", null, 150)).not.toHaveProperty("suggestPoints");
+  });
+
+  it("shows insiders exactly what they saw before", async () => {
+    const { slipView } = await import("@/lib/market-view");
+    expect(slipView("MEALS", 1, -200)).toEqual({ visible: true, stake: "Meals · whole units", ...slipOutcome(1, -200, "MEALS") });
+    expect(slipView("MEALS", 1, -200)).toMatchObject({ units: "You put up 2 meals to win 1", win: "+1 meal", lose: "−2 meals" });
+    expect(slipView("MONEY", 10, -362)).toMatchObject({ visible: true, stake: "Money · $10 per pick", win: "+$2.76", lose: "−$10" });
+  });
+
+  it("labels stake types as text chips", async () => {
+    const { stakeTypeLabel } = await import("@/lib/market-view");
+    expect(["POINTS", "MONEY", "MEALS", "CENTS", "???"].map(stakeTypeLabel)).toEqual(["Bragging", "IOU $", "Meals", "Cents", "Bragging"]);
   });
 });

@@ -1,4 +1,4 @@
-import { BellSimpleIcon, MedalIcon } from "@phosphor-icons/react/ssr";
+import { MedalIcon } from "@phosphor-icons/react/ssr";
 import { GeistMono } from "geist/font/mono";
 import { GeistSans } from "geist/font/sans";
 import type { Metadata, Viewport } from "next";
@@ -7,6 +7,8 @@ import Link from "next/link";
 import "./globals.css";
 import { BadgeToast } from "@/components/BadgeToast";
 import { BottomNav } from "@/components/BottomNav";
+import { HeaderBell } from "@/components/HeaderBell";
+import { SideRail } from "@/components/SideRail";
 import { ServiceWorker } from "@/components/ServiceWorker";
 import { Monogram } from "@/components/market/Monogram";
 import { getCurrentUser } from "@/lib/auth";
@@ -56,25 +58,21 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   });
   return (
     <html lang="en" className={`dark ${GeistSans.variable} ${GeistMono.variable} ${archivo.variable}`}>
-      <body className="font-sans">
+      <body className="font-sans" data-rail={user ? "" : undefined}>
         <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[90] focus:rounded-[10px] focus:bg-ink focus:px-3 focus:py-2 focus:text-bg">
           Skip to content
         </a>
+        {/* Desktop shell (§4.13): signed in, a fixed 240px rail sits left at lg+; everything else is offset by --rail-w (0 on phones, logged out, and the invite landing). */}
+        {user && <SideRail />}
+        <div className="pl-[var(--rail-w)]">
         <header className="sticky top-0 z-30 border-b border-line bg-bg/90 backdrop-blur-md">
-          <div className="mx-auto flex h-[52px] max-w-md items-center justify-between px-4 lg:max-w-[1040px]">
-            <Link href="/" className="flex h-11 items-center text-[19px] font-bold tracking-[-0.02em]" aria-label={`${APP.name} home`}>
+          <div className="mx-auto flex h-[52px] max-w-md items-center justify-between px-4 lg:max-w-[1040px] lg:px-6">
+            <Link href="/" data-header-wordmark className="flex h-11 items-center text-[19px] font-bold tracking-[-0.02em]" aria-label={`${APP.name} home`}>
               {APP.name}
             </Link>
             {user ? (
               <div className="flex items-center gap-1">
-                <Link
-                  href="/inbox"
-                  className="relative grid h-11 w-11 place-items-center rounded-[10px] text-ink-2 hover:text-ink"
-                  aria-label={unread ? `Inbox, ${unread} new` : "Inbox"}
-                >
-                  <BellSimpleIcon size={20} />
-                  {unread > 0 && <span aria-hidden className="absolute right-[11px] top-[11px] h-2 w-2 rounded-full bg-yes ring-2 ring-bg" />}
-                </Link>
+                <HeaderBell unread={unread} />
                 <Link href="/badges" className="grid h-11 w-11 place-items-center rounded-[10px] text-ink-2 hover:text-ink" aria-label="Badges">
                   <MedalIcon size={20} />
                 </Link>
@@ -90,10 +88,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             )}
           </div>
         </header>
-        <main id="main" className="mx-auto max-w-md px-4 pb-6 pt-4">
+        <main id="main" className="mx-auto max-w-md px-4 pb-6 pt-4 lg:max-w-[688px] lg:px-6 lg:pb-10 lg:pt-6">
           {children}
         </main>
-        <footer className="mx-auto max-w-md px-4 pb-32 pt-4 text-center text-[11px] leading-relaxed text-mute">
+        <footer className="mx-auto max-w-md px-4 pb-32 pt-4 text-center text-[11px] leading-relaxed text-mute lg:max-w-[688px] lg:px-6 lg:pb-10">
           <p>{APP.disclaimer}</p>
           <p className="mt-2 flex justify-center gap-4">
             <Link href="/terms" className="hover:text-ink">
@@ -107,6 +105,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             </Link>
           </p>
         </footer>
+        </div>
         {user && <BadgeToast badges={newBadges} userId={user.id} />}
         <BottomNav />
         <ServiceWorker />

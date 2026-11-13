@@ -1,26 +1,19 @@
 "use client";
 
-import { HouseIcon, PlusIcon, ReceiptIcon, SwordIcon, UsersThreeIcon, type Icon } from "@phosphor-icons/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
 import { cn } from "@/lib/util";
+import { NAV_ITEMS as items, isNavActive } from "./SideRail";
 
-const items: { href: string; label: string; icon: Icon }[] = [
-  { href: "/", label: "Home", icon: HouseIcon },
-  { href: "/feed", label: "Feed", icon: ReceiptIcon },
-  { href: "/new", label: "Call it", icon: PlusIcon },
-  { href: "/rivals", label: "Rivals", icon: SwordIcon },
-  { href: "/groups", label: "Groups", icon: UsersThreeIcon },
-];
-
+/** Phone tab bar. Hidden at lg and up, where SideRail takes over (§4.13). */
 export function BottomNav() {
   const path = usePathname();
   return (
-    <nav data-bottom-nav className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-bg/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md">
+    <nav data-bottom-nav className="fixed inset-x-0 bottom-0 z-40 border-t lg:hidden border-line bg-bg/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md">
       <div className="mx-auto grid max-w-md grid-cols-5">
         {items.map((it) => {
-          const active = it.href === "/" ? path === "/" : path.startsWith(it.href);
+          const active = isNavActive(it.href, path);
           const Glyph = it.icon;
           if (it.href === "/new")
             return (

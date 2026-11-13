@@ -175,11 +175,33 @@ body {
   }
 }
 
-/* Break out of the 448px shell column on desktop (bet page two-pane layout, §4.7). */
+/* Desktop shell (§4.13): the signed-in left rail's width. 0 on phones, logged out, and the invite landing. */
+:root {
+  --rail-w: 0px;
+}
+@media (width >= 64rem) {
+  body[data-rail] {
+    --rail-w: 240px;
+  }
+  body[data-rail] [data-header-wordmark] {
+    visibility: hidden;
+  }
+}
+body:has([data-invite-landing]) {
+  --rail-w: 0px;
+}
+body:has([data-invite-landing]) [data-side-rail] {
+  display: none;
+}
+body:has([data-invite-landing]) [data-header-wordmark] {
+  visibility: visible;
+}
+
+/* Break out of the shell column on desktop (bet page two-pane layout, §4.7), inside the space the rail leaves. */
 @utility bleed-desktop {
   @media (width >= 64rem) {
-    width: min(1040px, calc(100vw - 48px));
-    margin-left: calc((100% - min(1040px, calc(100vw - 48px))) / 2);
+    width: min(1040px, calc(100vw - var(--rail-w) - 48px));
+    margin-left: calc((100% - min(1040px, calc(100vw - var(--rail-w) - 48px))) / 2);
   }
 }
 
@@ -233,6 +255,11 @@ input[type="range"] {
 .animate-ticker {
   animation: ticker 40s linear infinite;
 }
+/* Quote strip (§4.13): hold still while someone reads or tabs through it. */
+.quote-strip:hover .animate-ticker,
+.quote-strip:focus-within .animate-ticker {
+  animation-play-state: paused;
+}
 
 @keyframes wrapfill {
   from { width: 0; }
@@ -246,6 +273,13 @@ input[type="range"] {
 }
 
 /* Invite landing (DIRECTION §4.12): pre-auth, so no bottom nav and the header's Join gives way to "Sign in". */
+/* Phones: the invite's action area is sticky (in flow under the tile, pinned to the bottom edge only
+   when the tile runs long), so the footer needs no bottom-nav clearance. */
+@media (width < 64rem) {
+  body:has([data-invite-actions]) footer {
+    padding-bottom: calc(24px + env(safe-area-inset-bottom));
+  }
+}
 body:has([data-invite-landing]) [data-bottom-nav],
 body:has([data-invite-landing]) [data-header-join] {
   display: none;

@@ -1,8 +1,9 @@
+import { ChartBarIcon, SwordIcon } from "@phosphor-icons/react/ssr";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { signOutAction } from "@/app/actions";
 import { AnimatedNumber } from "@/components/AnimatedNumber";
-import { BetCard, betCardInclude } from "@/components/BetCard";
+import { BetCard, BetList, betCardInclude } from "@/components/BetCard";
 import { StakeNumber } from "@/components/StakeNumber";
 import { BadgeGrid } from "@/components/BadgeGrid";
 import { StreakFlame } from "@/components/StreakFlame";
@@ -73,7 +74,8 @@ export default async function Profile({ params }: { params: Promise<{ username: 
 
       {!isMe && me && (
         <ButtonLink href={`/rivals/${u.id}`} variant="ghost" className="mt-4 w-full">
-          ⚔ You vs {u.username}
+          <SwordIcon size={18} aria-hidden />
+          You vs {u.username}
         </ButtonLink>
       )}
 
@@ -120,7 +122,8 @@ export default async function Profile({ params }: { params: Promise<{ username: 
 
       {isMe && (
         <ButtonLink href="/wrapped" variant="ghost" className="mt-2 w-full">
-          🎁 My Callit Wrapped
+          <ChartBarIcon size={18} aria-hidden />
+          My Callit Wrapped
         </ButtonLink>
       )}
 
@@ -154,13 +157,15 @@ export default async function Profile({ params }: { params: Promise<{ username: 
       )}
 
       <SectionTitle>Bets</SectionTitle>
-      <div className="space-y-2.5">
-        {bets.length ? (
-          bets.map((b) => <BetCard key={b.id} bet={b} template={b.template} myNet={netByBet.has(b.id) ? netByBet.get(b.id)! : null} />)
-        ) : (
-          <Empty>No bets yet.</Empty>
-        )}
-      </div>
+      {bets.length ? (
+        <BetList>
+          {bets.map((b) => (
+            <BetCard key={b.id} bet={b} template={b.template} myNet={isMe && netByBet.has(b.id) ? netByBet.get(b.id)! : null} />
+          ))}
+        </BetList>
+      ) : (
+        <Empty>No bets yet.</Empty>
+      )}
 
       {isMe && (
         <form action={signOutAction} className="mt-8">

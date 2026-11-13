@@ -177,6 +177,36 @@ export function slipOutcome(stakeAmount: number, odds: number, stakeType: string
   };
 }
 
+// ---------- Amount visibility (§4.6) ----------
+
+/**
+ * Who may see stake amounts, nets and win/lose numbers on a bet (§4.6): the creator, anyone with a
+ * pick on it, and members of the bet's group. Public-link visitors and signed-out viewers don't.
+ * The bet page decides once with this and passes amounts to client components only when true.
+ */
+export function canSeeAmounts(a: { viewerId: string | null | undefined; creatorId: string; pickerIds: readonly string[]; groupMember?: boolean }): boolean {
+  if (!a.viewerId) return false;
+  return a.viewerId === a.creatorId || a.pickerIds.includes(a.viewerId) || !!a.groupMember;
+}
+
+/** The line a pick slip shows in place of amounts for viewers who can't see them. */
+export const AMOUNTS_HIDDEN_NOTE = "Amounts show once you're in the bet.";
+
+export type SlipView =
+  | { visible: false; stake: string; note: string }
+  | { visible: true; stake: string; win: string; lose: string; units?: string; suggestPoints: boolean };
+
+/**
+ * Everything the pick slip prints about the stake, under the same rule as the stake chip.
+ * `stakeAmount` is null when the viewer can't see amounts (the server never sent it): then the slip
+ * gets "Stakes private" (or "For bragging rights") and one calm note, with no units, no win/lose
+ * numbers and no switch-to-points nudge.
+ */
+export function slipView(stakeType: string, stakeAmount: number | null | undefined, odds: number): SlipView {
+  if (stakeAmount == null) return { visible: false, stake: stakeSummary(stakeType, 0, false), note: AMOUNTS_HIDDEN_NOTE };
+  return { visible: true, stake: stakeSummary(stakeType, stakeAmount), ...slipOutcome(stakeAmount, odds, stakeType) };
+}
+
 /** The quiet row under a count stake when rounding drifts >25% from fair (§4.3). */
 export function countStakeMismatch(stakeType: string): string | null {
   if (!isCountStake(stakeType)) return null;
@@ -326,6 +356,11 @@ export function stakeSummary(stakeType: string, stakeAmount: number, showAmount 
     return `${formatStake(t.risk, stakeType)} to win ${t.win}`;
   }
   return `${STAKE_NAME[stakeType]} · ${formatStake(stakeAmount, stakeType)} per pick`;
+}
+
+/** Stake type as a short text chip for list cards (§2.4): no amounts, no glyphs. */
+export function stakeTypeLabel(stakeType: string): string {
+  return { MONEY: "IOU $", MEALS: "Meals", CENTS: "Cents" }[stakeType] ?? "Bragging";
 }
 
 /**

@@ -61,7 +61,8 @@ export function BetBoard({
   creatorName: string;
   audience: string;
   stakeType: string;
-  stakeAmount: number;
+  /** null for viewers who can't see amounts (§4.6): the server doesn't send it */
+  stakeAmount: number | null;
   stakeLabel: string;
   shareUrl: string;
   title: string;

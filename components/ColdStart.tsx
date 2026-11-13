@@ -10,7 +10,7 @@ import { templateHref } from "@/lib/catalog-bet";
 import type { ColdStartIdea } from "@/lib/cold-start";
 import { DUR, EASE_OUT } from "@/lib/motion";
 import { SPEECH_ERROR_COPY, useSpeech } from "@/lib/use-speech";
-import { MicButton } from "./MicButton";
+import { ListeningStrip, MicButton } from "./MicButton";
 import { Sheet } from "./market/Sheet";
 
 
@@ -38,16 +38,16 @@ export function ColdStart({ username, ideas }: { username: string; ideas: ColdSt
     <div className="bleed-desktop">
       {/*
         390: one column (heading, composer, ideas, standing actions).
-        1280 (§3.1 / §4.12 B): the left rail holds the composer, the center (max 640) holds the
-        heading, a two-column idea grid and the standing actions, the right rail one quiet line.
+        1280 (§3.1 / §4.12 B / §4.13): beside the app's nav rail, a 264px column holds the composer and
+        the rest holds the heading, a two-column idea grid, the standing actions and one quiet line.
       */}
-      <div className="lg:grid lg:grid-cols-[240px_minmax(0,640px)_200px] lg:items-start lg:justify-between lg:gap-x-8">
+      <div className="lg:grid lg:grid-cols-[264px_minmax(0,1fr)] lg:items-start lg:gap-x-10">
         <div className="lg:col-start-2 lg:row-start-1">
           <h1 className="title-lg">Start a line</h1>
           <p className="mt-1 text-body text-ink-2">Pick one, or send a link to a friend</p>
         </div>
 
-        <div className="mt-5 lg:sticky lg:top-[72px] lg:col-start-1 lg:row-span-3 lg:row-start-1 lg:mt-0">
+        <div className="mt-5 lg:sticky lg:top-[72px] lg:col-start-1 lg:row-span-4 lg:row-start-1 lg:mt-0">
           <Form
             action="/new"
             className="flex h-14 items-center gap-1 rounded-[14px] border border-line bg-surface-2 pl-4 pr-1.5 focus-within:border-ink lg:h-auto lg:flex-wrap lg:p-2"
@@ -69,6 +69,8 @@ export function ColdStart({ username, ideas }: { username: string; ideas: ColdSt
               placeholder={speech.listening ? "Listening…" : "What's the line today?"}
               className="title-md min-w-0 flex-1 bg-transparent outline-none placeholder:text-ink-3 lg:h-11 lg:basis-full lg:px-2 lg:text-[17px]"
             />
+            {/* While capturing, the level trace and timer sit inside the field next to Stop; the field itself never resizes. */}
+            {speech.listening && <ListeningStrip className="mr-1" />}
             <MicButton supported={speech.supported} listening={speech.listening} onToggle={() => speech.toggle(text)} />
             <button
               type="submit"
@@ -126,7 +128,7 @@ export function ColdStart({ username, ideas }: { username: string; ideas: ColdSt
           </Link>
         </div>
 
-        <aside className="hidden lg:col-start-3 lg:row-span-3 lg:row-start-1 lg:block lg:pt-2">
+        <aside className="hidden lg:col-start-2 lg:row-start-4 lg:mt-6 lg:block">
           <p className="text-label text-ink-2">No ledgers yet. Your record shows up after your first settled line.</p>
         </aside>
       </div>

@@ -639,6 +639,8 @@ Under the tiles, always, even if suggestions fail: "Start a group" (`UsersThree`
 
 **1280.** The left rail holds the composer, as in §3.1. Center (max 640px): heading, idea tiles in a two-column grid (max five), standing actions as a row under them. The right rail stays empty of season numbers; no fake record. A short "No ledgers yet" line is enough.
 
+**Clarify rule.** Cold-start tiles never show a clarify question. If the group has exactly one other member, they are prefilled as the other side. Otherwise the other side is an editable 'A friend' chip, and Send creates the invite link.
+
 **Behavior.** Tapping an idea fills the composer with the template `example_prompt` and returns an editable preview `MarketTile`. Bragging is preselected. Primary is "Send to group". Motion matches §4.11 (40ms stagger, dur-3; prices roll dur-4). Reduced motion: fade only, numbers appear at their final value. "Start a group" opens a one-field sheet, default name "{username}'s group", confirm "Create group". It is not required before the first bet. "Bet a friend by link" opens the empty composer on `/new`; after send, the share sheet's primary is Copy link / native Share (`Export`). If they tap "Send to group" with zero groups, the share sheet offers "Create group and send" with the default name already filled, one confirm, plus Copy link. A first bet may exist with no group; the share link is the invite. Do not add a screen for naming a group or adding contacts.
 
 **Tap budget (cold start).**
@@ -664,6 +666,44 @@ Optional stepper edits or opening the name field must still finish in 5 or fewer
 - [ ] Notifications are only `invited_to_bet`, `friend_joined`, and `other_side_taken`. No signup nag, no same-side push, no new types.
 - [ ] Cold start: composer plus 3 to 5 time-of-day tiles (Friday evening slate uses the five ids and titles above) plus "Start a group" and "Bet a friend by link". An idea tap fills the composer and returns an editable tile. Send-to-group path is 3 taps, never more than 5. A first bet is allowed with no group.
 - [ ] Layouts at 390 and 1280. Sentence-case copy. No emoji. Phosphor only (`X`, `SignIn`, `ArrowRight`, `Microphone`, `UsersThree`, `Link`, `Export`). Reduced motion fades only, no sheet slide and no price roll.
+
+---
+
+### 4.13 D3/D7: voice, desktop rail, inbox, ledger rows
+
+Shipped Nov 13 (Callit Design). Extends §3.1, §3.3, §3.4, §4.3, §4.6 and §4.12 A. Tokens are §2.1-2.5; no new colors.
+
+**1. Listening strip (composer, `components/MicButton.tsx` `ListeningStrip`, `lib/use-mic-level.ts`, `lib/mic-level.ts`).**
+- What: while capture runs, a 7-bar level trace (2px bars on a 5px pitch, 14px tall, `--ink`) and an elapsed timer (`0:04`, Geist Mono tabular, 12px, `--ink-2`) sit inside the field. `/new`: bottom-left of the textarea, in the line the char counter uses (the counter hides while listening). Cold start: inline between the input and Stop. Both slots are reserved, so the field never resizes.
+- Level: its own `getUserMedia({audio})` into an `AnalyserNode` (fftSize 1024). Every 70ms, RMS of the window → dB → level 0..1 (−54 dBFS floor, −12 dBFS full), light attack/release smoothing; the newest sample enters on the right and scrolls left, so a pause reads flat. Bars are written to the DOM from one rAF loop (no React re-render per frame). Tracks stop and the AudioContext closes on Stop, on end, and on unmount.
+- Fallback: no `getUserMedia`, permission denied, or iOS (a second capture can cut off Safari's recognition): a calm synthetic breath, 2.4s eased cosine, center bar leading. Never random. Reduced motion: a static mid-level arch, no animation; the timer still counts.
+- Why it deviates from §3.3 (32 bars, real-only): Akhil asked for a compact trace, and a dead-flat trace when the level is unavailable reads as broken. The synthetic breath only runs when the real level can't.
+- States: hidden and inert where Web Speech is unsupported (the mic keeps its invisible slot). Stop keeps the 1.5px `--no` ring; `--no` appears nowhere else in the strip. Field prompt is exactly "What's the line today?"; "Listening…" while capturing. The rotating example placeholder on `/new` is gone (the example chips below carry those).
+- Blocker to fix with a server restart: `next.config.ts` sends `Permissions-Policy: microphone=()`, which blocks the mic for our own origin (the real level, and Chrome's Web Speech). It should be `microphone=(self)`.
+
+**2. Desktop shell (`components/SideRail.tsx`, `app/layout.tsx`, `app/globals.css`).**
+- lg and up, signed in: a fixed 240px left rail (`--rail-w`). The wordmark row is 52px with the header's hairline, so rail and header read as one top edge; the header's own wordmark hides at lg. The same five destinations as the phone bar: Home, Feed, Call it (the one ink primary button), Rivals, Groups. 44px rows, Phosphor 20px; active = fill weight + `--ink` + `surface-2`, never color alone.
+- The bottom bar is `lg:hidden`, and so is its reserved footer padding. The content column is 640px, centered in the space right of the rail; `bleed-desktop` (bet page two-pane, cold start) subtracts `--rail-w`.
+- Signed out and the invite landing: no rail (`--rail-w: 0`), per §4.12 A.
+
+**3. Invite landing at 390 (`components/invite/InviteLanding.tsx`).**
+- The dead gap was a reserved `min-h` status box. Now: inviter row, tile, "N more lines" note, then a **sticky action card** (`surface-1`, hairline, radius 14, `position: sticky; bottom: max(12px, safe-area)`): it sits in the flow right under the tile so there is no dead gap, and pins to the bottom edge only when a long tile pushes it off screen, so the primary stays in reach. (A fixed dock was tried and rejected: on short bets it left the legal footer floating in an empty band above it.) Pick state: "Pick a side to lock it in." plus the sides again as 48px take buttons (label + odds in mono; only for 2 or 3 sides), then "Create account first" (text link) and the legal line. Held: "Your pick: {side} — lock it with an account", the hold countdown, and a full-width "Lock in {side}". Expired: "This hold expired. Pick a side again." plus the take buttons.
+- At lg the same block sits in flow under the tile as a card. All §4.12 A states, copy and the 2-tap budget are unchanged; the tile's own price buttons still work.
+
+**4. Pick slip privacy (§4.6; `canSeeAmounts`, `slipView` in `lib/market-view.ts`).**
+- One rule for the chip and the slip: creator, pickers and the bet's group see amounts. For everyone else the bet page sends `stakeAmount: null` to the client (the amount never reaches the browser), and the slip's Stake row reads "Stakes private" ("For bragging rights" for points), with one line: "Amounts show once you're in the bet." No units, no win/lose numbers, no switch-to-points row. Insiders see exactly what they saw before.
+
+**5. Ledger rows, bet cards, quote strip (`components/ActivityList.tsx`, `components/BetCard.tsx`, `components/QuoteStrip.tsx`, `lib/ledger-view.ts`).**
+- Ledger (feed, home, group): one `surface-1` with hairlines. Row: 32px monogram (identity color from user id), actor in `--ink` 500, verb in `--ink-2` with odds in tabular mono, the bet title on its own line in `--ink-2`, relative time in mono `--ink-3` on the right after a muted 16px Phosphor glyph (`LockSimple` locked, `Scales` settled, `UserPlus` joined, `PlusCircle` opened, `PencilSimpleLine` lines, `CheckCircle` paid, `Medal` badge, `Flag` dispute). Consecutive "joined" rows collapse: "5 people joined Callit · QA E, QA D +3". Emoji in stored rows (group and badge glyphs) are stripped at render. Amounts show only on rows for bets the viewer is in; otherwise "· $10 a pick" and the like are dropped.
+- Bet card: rows inside one `BetList` surface. Category text chip, stake type as text ("Bragging", "IOU $", "Meals", "Cents"; never an amount, since profiles are public), status chip in sentence case ("Open" with the pulse dot, "Settled · Nov 13", "Void", "Disputed"), the question, then the leading side with implied % and American odds in mono (U+2212) and the pickers' monograms. Your own net appears only on your settled bets (on a profile, only your own profile).
+- Quote strip (home): label `--ink-2`, odds mono `--ink`, a 12px bold up/down arrow and points only when OddsTick history shows movement, hairline separators, a mask-image edge fade (not a gradient fill). Each quote links to its bet. It pauses on hover and focus-within; under reduced motion it doesn't move and scrolls by hand. Speed is 4s per quote, at least 20s per loop.
+- Home: no emoji after the name, no stake glyphs on the ledger card (units are the text in the number: "+40 pts", "+$25.68", "−2 meals", "+41¢"), typographic streak `W-3`, badges as text chips with a gold `Medal`, suggested bets with a category text chip, ink primary "Call a new bet". Section heads are sentence case.
+
+**6. Bell and inbox (`components/HeaderBell.tsx`, `app/inbox/page.tsx`, `components/PushControl.tsx`).**
+- Bell: Phosphor `Bell`, regular 20px, fill on `/inbox`, 44px target, aria-label "Inbox, 3 unread". Unread: a 16px mono count on `--yes` ("9+" cap), with a 2px `--bg` ring. No count on `/inbox` itself (the rows carry it).
+- Rows: one surface, hairlines. Monogram of the actor, primary "AJ took the other side" / "TJ invited you to a bet" / "Rishi joined Callit", secondary the full bet question in `--ink-2`, time in mono `--ink-3`. Names and questions come from the ids in the dedupe key, not the 30-char push title. Unread: 6px `--yes` dot and `--ink` 600; read: `--ink-2` 500. Tap keeps `/inbox/open/{id}` (marks opened, follows the link).
+- Empty: "No notifications yet" / "Invites, sides taken and friends joining show up here." and one action, "Call a bet" → `/new`. The not-gambling footer stays.
+- Push: one inline card (`surface-2`, hairline, 14px, Phosphor icon): "Get notified when someone takes the other side or invites you to a bet." + "Turn on notifications"; on: "Notifications are on for this device. Quiet 10 PM to 8 AM." + "Turn off". iOS Safari tab: "Add Callit to your Home Screen to get notifications: tap Share, then Add to Home Screen." Blocked: one muted line with `Info`, "Notifications are blocked in this browser's settings. Everything still shows up here." No red anywhere.
 
 ---
 

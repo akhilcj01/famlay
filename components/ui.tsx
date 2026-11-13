@@ -18,7 +18,8 @@ export function Card({ children, className }: { children: ReactNode; className?:
 export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
     <div className="mb-3 mt-7 flex items-center justify-between">
-      <h2 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-mute">{children}</h2>
+      {/* Sentence-case section head (§2.1); no uppercase tracked labels. */}
+      <h2 className="text-[15px] font-semibold leading-5 text-ink">{children}</h2>
       {action}
     </div>
   );

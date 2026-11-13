@@ -10,7 +10,7 @@ import { MarketTile } from "@/components/market/MarketTile";
 import { Monogram } from "@/components/market/Monogram";
 import { Sheet } from "@/components/market/Sheet";
 import type { MarketView } from "@/components/market/types";
-import { fmtSideLabel } from "@/lib/market-view";
+import { fmtOdds, fmtSideLabel } from "@/lib/market-view";
 import { DUR } from "@/lib/motion";
 import { cn } from "@/lib/util";
 
@@ -74,6 +74,8 @@ export function InviteLanding({
   }, []);
 
   const selected = pendingSide ?? (hold.state === "held" ? hold.outcomeId : null);
+  // Two or three sides fit the dock as take buttons; longer lists keep the tile as the only picker.
+  const dockSides = market.outcomes.length >= 2 && market.outcomes.length <= 3;
   const side = useMemo(() => {
     const o = market.outcomes.find((x) => x.id === selected);
     return o ? fmtSideLabel(o.label) : null;
@@ -112,10 +114,10 @@ export function InviteLanding({
   const next = `/b/${slug}?s=${encodeURIComponent(token)}${inviterParam ? `&i=${encodeURIComponent(inviterParam)}` : ""}`;
 
   return (
-    <div data-invite-landing className="lg:-mx-14 lg:w-[560px]">
+    <div data-invite-landing className="lg:mx-auto lg:w-[560px]">
       {/* Top-right "Sign in" sits in the app header slot (the header's Join is hidden on this page). */}
       <div className="pointer-events-none fixed inset-x-0 top-0 z-40">
-        <div className="mx-auto flex h-[52px] max-w-md items-center justify-end px-4 lg:max-w-[1040px]">
+        <div className="mx-auto flex h-[52px] max-w-md items-center justify-end px-4 lg:max-w-[1040px] lg:px-6">
           <button type="button" onClick={() => setSheet("signin")} className="pointer-events-auto flex h-11 items-center gap-1.5 text-label font-semibold text-ink hover:text-ink-2">
             <SignInIcon size={18} aria-hidden />
             Sign in
@@ -144,43 +146,83 @@ export function InviteLanding({
         </div>
         <MarketTile market={market} open selectedOutcomeId={selected} onPick={holding ? undefined : tapSide} notes={notes} hideMeta className="pt-3" />
       </div>
-      {moreLines > 0 && <p className="mt-2 text-label text-ink-3">{moreLines === 1 ? "1 more line" : `${moreLines} more lines`} on the bet once you&apos;re in.</p>}
+      {moreLines > 0 && <p className="mt-2 px-1 text-label text-ink-3">{moreLines === 1 ? "1 more line" : `${moreLines} more lines`} on the bet once you&apos;re in.</p>}
 
-      <div className="mt-4 min-h-[64px]" aria-live="polite">
-        {holdError ? (
-          <p className="text-label text-no">{holdError}</p>
-        ) : hold.state === "held" && side ? (
-          <motion.div initial={reduce ? { opacity: 0 } : { opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: DUR[3] }}>
-            <p className="text-body">
-              Your pick: <span className="font-semibold">{side}</span> — lock it with an account
-            </p>
-            <p className="mt-1 text-label text-ink-2">
-              Your pick is held for 24h · <span className="num">{expiresIn(hold.expiresAt, now)}</span>
-            </p>
-            {!sheet && (
-              <button type="button" onClick={() => setSheet("signup")} className="press mt-3 h-11 w-full rounded-[10px] bg-ink text-label font-semibold text-bg">
+      {/*
+        Bottom action dock (§4.12 A, §4.13). Sticky: it sits in the flow right under the tile
+        (no dead gap) and pins to the bottom edge only when the tile runs long, so the primary action
+        stays in reach, Novig-style: the sides again as two big take
+        buttons (or "Lock in {side}" once held), the helper line, the secondary link and the legal
+        line, in that order of weight. At lg it sits in the flow under the tile.
+      */}
+      <div
+        data-invite-actions
+        className="raised sticky bottom-[max(12px,env(safe-area-inset-bottom))] z-30 mt-4 rounded-[14px] border border-line bg-surface-1 px-4 pb-3 pt-3 lg:static"
+      >
+        <div className="mx-auto max-w-md lg:max-w-none" aria-live="polite">
+          {holdError ? (
+            <p className="text-label text-no">{holdError}</p>
+          ) : hold.state === "held" && side ? (
+            <motion.div initial={reduce ? { opacity: 0 } : { opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: DUR[3] }}>
+              <p className="text-body">
+                Your pick: <span className="font-semibold">{side}</span> — lock it with an account
+              </p>
+              <p className="mt-0.5 text-label text-ink-2">
+                Your pick is held for 24h · <span className="num">{expiresIn(hold.expiresAt, now)}</span>
+              </p>
+              <button type="button" onClick={() => setSheet("signup")} className="press mt-3 h-12 w-full rounded-[10px] bg-ink text-body font-semibold text-bg">
                 Lock in {side}
               </button>
+            </motion.div>
+          ) : (
+            <>
+              {hold.state === "expired" && !pendingSide ? (
+                <p className="text-label">
+                  This hold expired. <span className="text-ink-2">Pick a side again.</span>
+                </p>
+              ) : (
+                <p className="text-label text-ink-2">Pick a side to lock it in.</p>
+              )}
+              {dockSides && (
+                <div className={cn("mt-2.5 grid gap-2", market.outcomes.length === 3 ? "grid-cols-3" : "grid-cols-2")}>
+                  {market.outcomes.map((o) => {
+                    const on = selected === o.id;
+                    return (
+                      <button
+                        key={o.id}
+                        type="button"
+                        onClick={() => tapSide(o.id)}
+                        disabled={holding}
+                        aria-pressed={on}
+                        aria-label={`Pick ${fmtSideLabel(o.label)} at ${fmtOdds(o.odds)}`}
+                        className={cn(
+                          "press flex h-12 min-w-0 items-center justify-between gap-2 rounded-[10px] border px-3 text-left transition-[background-color,border-color] duration-[var(--dur-2)]",
+                          on ? "border-ink bg-surface-3 shadow-[inset_0_0_0_0.5px_var(--color-ink)]" : "border-line-strong bg-surface-2 hover:bg-surface-3",
+                        )}
+                      >
+                        <span className="truncate text-label font-semibold">{fmtSideLabel(o.label)}</span>
+                        <span className="num-mono shrink-0 text-[13px] text-ink">{fmtOdds(o.odds)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          )}
+          <p className="sr-only">{announce}</p>
+
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-x-4">
+            {hold.state !== "held" ? (
+              <button type="button" onClick={() => setSheet("signup")} className="min-h-11 text-label text-ink-2 underline decoration-line-strong underline-offset-4 hover:text-ink">
+                Create account first
+              </button>
+            ) : (
+              <span />
             )}
-          </motion.div>
-        ) : hold.state === "expired" && !pendingSide ? (
-          <div>
-            <p className="text-body">This hold expired.</p>
-            <p className="mt-1 text-label text-ink-2">Pick a side again.</p>
+            <p className="text-micro text-ink-3">For fun and IOU tracking only — no real-money gambling.</p>
           </div>
-        ) : (
-          <p className="text-body text-ink-2">Pick a side to lock it in.</p>
-        )}
-        <p className="sr-only">{announce}</p>
+        </div>
       </div>
-
-      {hold.state !== "held" && (
-        <button type="button" onClick={() => setSheet("signup")} className="mt-1 min-h-11 text-label text-ink-2 underline decoration-line-strong underline-offset-2 hover:text-ink">
-          Create account first
-        </button>
-      )}
-
-      <p className="mt-6 text-micro text-ink-3">For fun and IOU tracking only — no real-money gambling.</p>
 
       <AuthSheet
         mode={sheet}

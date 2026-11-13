@@ -1,0 +1,68 @@
+"use client";
+
+import { HouseIcon, PlusIcon, ReceiptIcon, SwordIcon, UsersThreeIcon, type Icon } from "@phosphor-icons/react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { APP } from "@/lib/config";
+import { cn } from "@/lib/util";
+
+export const NAV_ITEMS: { href: string; label: string; icon: Icon }[] = [
+  { href: "/", label: "Home", icon: HouseIcon },
+  { href: "/feed", label: "Feed", icon: ReceiptIcon },
+  { href: "/new", label: "Call it", icon: PlusIcon },
+  { href: "/rivals", label: "Rivals", icon: SwordIcon },
+  { href: "/groups", label: "Groups", icon: UsersThreeIcon },
+];
+
+export const isNavActive = (href: string, path: string) => (href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`));
+
+/**
+ * Desktop shell (DIRECTION §3.1, §4.13): a slim fixed left rail at lg and up, replacing the bottom
+ * bar. The wordmark row is 52px with the header's hairline, so the two read as one top edge.
+ * Same five destinations as BottomNav; "Call it" is the one primary ink button. 44px rows, active
+ * state is fill weight plus ink, never color alone.
+ */
+export function SideRail() {
+  const path = usePathname();
+  return (
+    <aside data-side-rail className="fixed inset-y-0 left-0 z-40 hidden w-[var(--rail-w)] flex-col border-r border-line bg-bg lg:flex">
+      <div className="flex h-[52px] shrink-0 items-center border-b border-line px-6">
+        <Link href="/" className="flex h-11 items-center text-[19px] font-bold tracking-[-0.02em]" aria-label={`${APP.name} home`}>
+          {APP.name}
+        </Link>
+      </div>
+      <nav aria-label="Main" className="flex flex-col gap-1 px-3 pt-4">
+        {NAV_ITEMS.map((it) => {
+          const active = isNavActive(it.href, path);
+          const Glyph = it.icon;
+          if (it.href === "/new")
+            return (
+              <Link
+                key={it.href}
+                href={it.href}
+                aria-current={active ? "page" : undefined}
+                className="press my-2 flex h-11 items-center gap-3 rounded-[10px] bg-ink px-3 text-label font-semibold text-bg hover:bg-ink/90"
+              >
+                <Glyph size={20} weight="bold" aria-hidden />
+                {it.label}
+              </Link>
+            );
+          return (
+            <Link
+              key={it.href}
+              href={it.href}
+              aria-current={active ? "page" : undefined}
+              className={cn(
+                "press flex h-11 items-center gap-3 rounded-[10px] px-3 text-body transition-colors duration-[var(--dur-1)]",
+                active ? "bg-surface-2 font-semibold text-ink" : "font-medium text-ink-2 hover:bg-surface-1 hover:text-ink",
+              )}
+            >
+              <Glyph size={20} weight={active ? "fill" : "regular"} aria-hidden />
+              {it.label}
+            </Link>
+          );
+        })}
+      </nav>
+    </aside>
+  );
+}
