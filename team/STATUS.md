@@ -8,6 +8,98 @@
 
 ---
 
+## Full re-run, a1cfcc2
+
+**When:** Friday, Nov 13, 2026, 12:06 PM America/New_York  
+**Label:** Full re-run, a1cfcc2  
+**Scope:** Took the lock as Callit Product at 11:37:26 AM ET after Design released it at `a1cfcc2`. Edits only in `team/qa` and this file. Did not edit app code. Did not rebuild or restart `:3100` — `next dev` had been started at 11:35:07 AM ET, immediately after the 11:34:54 AM ET tip, and a request recompiled `components/PushTypeToggles.tsx` with `role:"switch"` at 11:37:48 AM ET. `team/eval/last-run.json` was left unstaged (dirty copy is a live gpt-5-nano run at 9:12:35 AM ET, avg 9.435, set v1.1; cbet’s pass 4 log says they did not run a live eval or change this file, so it is not clearly “cbet’s latest from pass 4”).
+
+**Tree:** Git tip `a1cfcc2` (`design: settings push switches styled`, 11:34:54 AM ET), which sits on `041d41d` (D4 ledger stack, rivalry scoreboard/history/rematch, settle-up polish, 1280 right column, bet-page idle slip) and `9c2f1f7` (privacy sweep).
+
+**Unit / tsc:** `npx vitest run` at 11:37:44 AM ET: **40 files, 812 tests passed**, 0 failed, 32.69s, including `tests/privacy-sweep.test.ts`. `npx tsc --noEmit` exit 0 at 11:37:53 AM ET (9.6s). The sweep’s HTTP half (`next build` + `next start` on :3440) was not exercised against the live review `.next` (it would clobber `:3100`); a follow-up `PRIVACY_SWEEP_SERVER=0 npx vitest run tests/privacy-sweep.test.ts` was **29 passed, 34 skipped** (data / OG-text loaders green).
+
+**e2e:** `node team/qa/e2e.mjs` at 390×844 and 1280×800. A first attempt at 11:41 AM ET flake-failed `signup-bc` (no B/C) and cascaded; harness retries and privacy-grep fixes landed, then a full re-run started 11:59:04 AM ET and finished **12:05:03 PM ET: 41 passed, 3 failed, 0 skipped** in 357.8s. Fixtures: suffix `qaf81ivu`, group `cmwf82e1j006v9q9h4w6etkm1` invite `qkxgfjmk`, money bet `rcttn7v`, meals `yna6f8y`, switch-to-points `4vat33n`, multi-way `vemjsvp`. Report: `team/qa/last-run.md`.
+
+Of the three e2e fails, two were harness (fixed and re-checked at 12:06 PM ET against the same users): `mark-paid` was still looking for “Mark paid” on the /rivals list after D4 moved the IOUs behind “Settle up”; `rivalry` photographed the new `app/rivals/[id]/loading.tsx` skeleton. The remaining product fail is group-member stake privacy (below).
+
+### 1. Lock, HEAD, :3100 — PASS
+
+Lock taken (`mkdir team/.lock`, owner Callit Product). HEAD `a1cfcc2`. `:3100` `/welcome` 200, same `next dev` PID from 11:35:07 AM ET. No rebuild.
+
+### 2. Unit tests and tsc — PASS
+
+812/812, 40 files, including the privacy sweep’s in-process loaders. tsc clean.
+
+### 3. Full e2e (390 and 1280) — PASS with one product fail
+
+Lifecycle, invites, cold-start, inbox, meals, switch-to-points, multi-way, settle-vote, profile-privacy, wrapped, desktop-screens, settings, FC 26, feed-known-only, and the home ledger all passed on the 11:59 run (or on the 12:06 follow-up for settle-up / rivalry). Harness false fails from this pass, now fixed in `team/qa/e2e.mjs` and reported separately below: signup-bc flake, Next flight-id `$1`/`$21` greps, composer “Get the lines” fill, mark-paid on the rivals list, rivalry loading skeleton.
+
+### 4. D4 checks — PASS
+
+- **Home ledger stack: PASS.** One row per friend and per group, open IOUs floated to the top, “Settle up” on those rows (`friends=3 groups=1 settle-up=3 IOUs on top`). Shot: `team/shots/qa-home-ledger-390x844.png` (and 1280).
+- **Rivalry page: PASS** (after waiting out the loading skeleton). Scoreboard 0–1, season net, “Call a rematch” opens `/new?q=…` with the last line prefilled, History lists the settled H2H (Nov 13, 15.5 Threes, L, −$10). Shots: `team/shots/qa-rivalry-page-loaded-390x844.png`, `qa-rivalry-rematch-390x844.png`. The “History” heading can sit under the mobile tab bar until you scroll — minor layout, not a missing section.
+- **Settle up with undo: PASS** (follow-up at 12:06 PM ET). “Settle up” on the rivals list opens `#settle`; each IOU names its bet (“QA A vs QA B — 15.5 Threes Over/…”); two-tap Mark paid, then Undo / Mark unpaid restores the balance and the Mark paid button. Shots: `qa-mark-paid-settle-before-390x844.png`, `qa-mark-paid-settle-after-390x844.png`, `qa-mark-paid-settle-undo-390x844.png`.
+- **1280 right column and bet-page side panel: PASS.** Home aside “Your open picks and standings”; bet page idle slip “Who’s on each side” + line history (`desktop-screens` detail). Shots: `team/shots/qa-home-1280x800.png`, `qa-home-right-column-1280x800.png`, `qa-bet-side-panel-1280x800.png`. On-brand.
+- **Settings switches: PASS.** Three `role="switch"` rows (Invited to a bet, Friend joined, Other side taken) toggle and persist across reload, then restored to default-on. Shot: `team/shots/qa-settings-toggles-390x844.png`. Copy is slightly tight at 390 (first description clips; “08:00.Inbox” needs a space) — P3 typography, not a functional miss.
+
+### 5. Privacy, from outside — mixed
+
+- **(a) Group member NOT on a given $ or meals bet: FAIL (P1, pass 5).** Logged-out and a signed-in outsider (user F, not in the group) get “Stakes private” and no amounts in HTML/RSC (flight ids are no longer counted as currency). User C, a group member who did not pick on meals bet `yna6f8y`, sees “You put up 1 meal to win 2” on the slip; Who’s in is still “No picks yet.” File hints: `lib/market-view.ts` `canSeeAmounts` (~187–189) still treats `groupMember` as an insider; `app/b/[slug]/page.tsx` ~96. Shot: `team/shots/qa-privacy-member-slip-390x844.png`. Home-ledger amounts for a member are supposed to be only their own nets/transfers (`lib/home-ledgers.ts`); the slip leak is the confirmed bug. cbet pass 5 is in flight in a separate worktree to tighten this.
+- **(b) Logged-out and visitor /u/: PASS.** “Net by stake” is gone for visitors (`netByStake` is null unless owner). `profile-privacy` passed. Shot: `team/shots/qa-profile-privacy-logged-out-390x844.png`. **Supersedes the 10:50 AM P1.**
+- **(c) /wrapped share and OG: PASS.** In-app, `/wrapped/u/…` and `/wrapped/g/…` HTML/RSC, and the data-layer sweep including `wrapped-og`, have no `$`. Official e2e: `wrapped in-app + public share / OG have no $`. **Supersedes the 10:50 AM wrapped P1.**
+- **(d) Group leaderboard amounts: NOT BUILT (pass 5).** After the settled money bet, the Leaderboard widget still renders `StakeNumber` nets for every row, including the viewer’s own and other members’ (e.g. −$10, −$2.41). File: `components/Leaderboard.tsx` ~64–71. Shot: `team/shots/qa-group-leaderboard-390x844.png`. Rank / W-L / win% are present; stripping amounts is called out as pass 5.
+- **(e) Feed joins only from known people: PASS.** Fresh user F (no groups) sees only “QA F qaf81ivu joined Callit.” Shot: `team/shots/qa-feed-known-only-390x844.png`.
+
+The 10:50 AM “ask” for an invariant test is landed as `tests/privacy-sweep.test.ts` over `lib/public-surfaces.ts` (29 data-loader cases passed). Its `next start` HTTP pass was skipped here so we would not overwrite the live `:3100` `.next`.
+
+### 6. FC 26 north-star prompt — PASS
+
+Live composer prompt “FC 26 clubs 1v1 with the boys, me vs Dev, Spurs vs Gunners.” Preview is a **Match winner** market with **people as sides** — `QA A qaf81ivu (TOT)` 47% +113 vs `Dev (ARS)` 53% −113 — and **clubs as labels** (TOT / ARS). Shot: `team/shots/qa-fc26-clubs-preview-390x844.png`.
+
+### Requirements checklist (delta vs 1a8ff30 / 6135dbf)
+
+| # | Requirement | Status | Evidence / gap |
+|---|---|---|---|
+| 1 | Dead easy to create a bet | **PASS** | NL create + cold-start (dishwasher 1 tap, no clarify) still pass. |
+| 2 | AI odds / eval ship bar | **Open (not re-scored this pass)** | Last official Product eval remains 7:17 AM ET, avg 9.55, ship PASS, set v1.1. Dirty `team/eval/last-run.json` at 9:12 AM ET is avg 9.435, also ship PASS, not committed. |
+| 3 | Live odds; add / counter lines | **PASS** | `live-odds`, `propose-accept`, `withdraw-line`, `counter-line` all passed. |
+| 4 | Share to friends | **PASS** | share-link, R13 invites (2 taps logged-out, 1 tap signed-in), invite-locked. |
+| 5 | Friends pick; money/meals/points | **PASS** | pick-sides, meals whole-units, switch-to-points, default Bragging rights. |
+| 6 | Ledgers are the hero | **PASS (D4)** | Home stack + rivalry scoreboard/history + settle-up undo. |
+| 7 | Groups + leaderboards | **Partial** | Group create/join and the board exist; money nets still show on the leaderboard (pass 5). |
+| 8–10 | Badges, personalization, game-feel | **PASS (pages)** | badges, suggestions, confetti-once, wrapped. |
+| — | Design tone | **Improved** | D4 ledger / desktop rail / settings switches match the dark numbers-first system. |
+
+### Production-readiness checklist
+
+| Area | Status | Notes |
+|---|---|---|
+| Auth | **PASS** | Email + password, takeover, rate limit still 10 / 15 min / IP. |
+| Privacy /u/ and Wrapped share | **PASS** | 10:50 AM P1s fixed on this tree (cbet pass 4). |
+| Privacy /b/ for group members not in the bet | **Open, blocked on Akhil / cbet pass 5** | See §5(a). |
+| Group leaderboard amounts | **Open, blocked on Akhil / cbet pass 5** | See §5(d). |
+| Notifications sending | **Open, blocked on Akhil** | Inbox + bell + v1 rows work; outbox still needs `CRON_SECRET` / VAPID in the deploy env. |
+| Lawyer review of IOU / money / meals | **Open, blocked on Akhil** | Copy still says IOU, not real money. |
+| Real-phone preview / install | **Open, blocked on Akhil** | Not run this pass. |
+| Postgres 0002 replay in deploy | **Open, blocked on Akhil** | Local share tokens work. |
+| `tsc` / unit tests | **PASS** | 812 tests, tsc 0. |
+| e2e | **PASS with 1 product fail** | 41/3/0 official run; 2 harness fails re-verified; remaining fail is §5(a). |
+| Analytics | **Missing** | Unchanged. |
+
+### Harness false fails (this pass, not product bugs)
+
+1. `signup-bc` once timed out on `/welcome` with no rate-limit copy (retried in the harness; the 11:59 run passed).
+2. Privacy HTML/RSC `$1` / `$21` hits were Next flight ids; raw `dollarHits` on those payloads was removed.
+3. `fc26-clubs` “Get the lines” stayed disabled when `fill()` did not update the composer state; `composeAndParse` now dispatches input. Passed on the 11:59 run.
+4. `mark-paid` after D4: IOUs live behind “Settle up”, not as “Mark paid” on the rivals index.
+5. `rivalry` asserted “History” against `app/rivals/[id]/loading.tsx`. After waiting for the scoreboard, History and rematch are present.
+
+### Verdict for this full re-run
+
+D4 landed in good shape: the home ledger, rivalry rematch, settle-up undo, 1280 right column, bet-page side panel, and settings switches all work. The 10:50 AM profile and Wrapped P1s are fixed. The FC 26 clubs prompt keeps people as sides and clubs as labels. Still not a production ship: notifications still don’t actually send, lawyer review and a real-phone pass remain, and two privacy items are blocked on cbet pass 5 — amounts on a group `/b/` page for members who are not on the bet, and net amounts on the group leaderboard.
+
+---
+
 ## Focused re-run, 6135dbf
 
 **When:** Friday, Nov 13, 2026, 10:03 AM America/New_York  
@@ -101,7 +193,8 @@ Core loop, invites, cold-start, inbox/bell, meals whole-units, switch-to-points,
 None confirmed on this authoritative run.
 
 ### P1
-1. **Profile “Net by stake” totals are visible to visitors.** Logged-out and other-user views of `/u/QA A qaf3ltwj` show Money −$10 (and the record line). `6135dbf` hid `myNet` on bet cards but left the Net by stake block ungated in `app/u/[username]/page.tsx` (~136–150). Shots: `team/shots/qa-profile-privacy-logged-out-390x844.png`. Found in the 6135dbf focused re-run.
+1. ~~**Profile “Net by stake” totals are visible to visitors.**~~ **Fixed** on `a1cfcc2` (see Full re-run). Visitors no longer get `netByStake`.
+2. **Group members who are not on a bet still see its stake amounts on `/b/`.** `canSeeAmounts` includes `groupMember`. Blocked on cbet pass 5. Shot: `team/shots/qa-privacy-member-slip-390x844.png`. Found in the a1cfcc2 full re-run.
 
 The earlier P1 “undo paid does not revoke badges” was addressed in `f03dc2e` and remains unit-covered; not re-earned in e2e (Saint needs 5 marks).
 
@@ -174,3 +267,9 @@ All previously failing harness checks on this tree now pass: `error-page`, `shar
 ## Verdict
 
 **Not production-ready.** Ship the core loop only after notifications actually send, a lawyer has reviewed IOU/money/meal stakes, 0002 has been replayed in the deploy environment, and a real-phone pass has been done. Product quality on 1a8ff30 is otherwise in good shape: eval ship bar is green, 34/35 e2e steps passed including R13 invites and meals whole-units, and unit/tsc/build are clean. The remaining e2e fail is a cold-start catalog path that can require an extra “other side” choice before parse.
+
+### Open P1s (logged 10:50 AM ET, Nov 13)
+- ~~P1: Profile "Net by stake" on /u/[username] shows amounts to visitors (app/u/[username]/page.tsx ~136-150). Owner: cbet, pass 4 item 2.~~ **FIXED** on `a1cfcc2` (cbet pass 4). Verified 12:05 PM ET: `profile-privacy` passed; logged-out `/u/QA A qaf81ivu` has no Net by stake. Shot: `team/shots/qa-profile-privacy-logged-out-390x844.png`.
+- ~~P1: /wrapped share surfaces print stake amounts via `formatStake` and `Pick.net` (found in R14 gap table). Owner: cbet, pass 4, right after the profile fix.~~ **FIXED** on `a1cfcc2`. Verified: e2e `wrapped` + privacy-sweep data loaders; share HTML/RSC and OG text inputs have no `$`.
+- ~~Ask: one invariant test that renders every public/share surface …~~ **LANDED** as `tests/privacy-sweep.test.ts` over `lib/public-surfaces.ts` (29 data-loader cases passed this pass; HTTP `next start` half not run against live `:3100`).
+- **New P1 (a1cfcc2, blocked on cbet pass 5):** a group member who is not on a given $ or meals bet still sees amounts on `/b/` (`canSeeAmounts` treats `groupMember` as an insider). File hints: `lib/market-view.ts` ~187–189, `app/b/[slug]/page.tsx` ~96. Shot: `team/shots/qa-privacy-member-slip-390x844.png`.

@@ -371,7 +371,8 @@ async function fillSignup(page, { username, email, password }) {
     if (/too many attempts|slow down a sec/i.test(text)) {
       throw new Error("auth rate limited: Too many attempts. Try again in a few minutes.");
     }
-    throw err;
+    const extra = text.replace(/\s+/g, " ").trim().slice(0, 220);
+    throw new Error(`${err.message} (still on ${page.url()}: ${extra})`);
   }
 }
 
@@ -536,12 +537,20 @@ async function composeAndParse(page, prompt) {
   await page.getByRole("heading", { name: WIZARD_HEADING }).waitFor({ state: "visible", timeout: 15_000 });
   const box = page.getByRole("textbox", { name: WIZARD_BOX });
   await box.click();
+  await box.fill("");
   await box.fill(prompt);
+  await box.evaluate((el, value) => {
+    const proto = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value") || Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value");
+    proto?.set?.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }, prompt);
   const setLines = page.getByRole("button", { name: WIZARD_PARSE });
-  await page.waitForFunction(() => {
+  const enabled = await page.waitForFunction(() => {
     const btn = [...document.querySelectorAll("button")].find((el) => /get the lines|set the lines/i.test(el.innerText || ""));
     return btn && !btn.disabled;
-  }, null, { timeout: 8_000 }).catch(() => {});
+  }, null, { timeout: 8_000 }).catch(() => null);
+  if (!enabled) throw new Error(`Get the lines stayed disabled after filling the prompt (${prompt.slice(0, 80)})`);
   await setLines.click();
   const ready = await waitForSendPreview(page, 90_000);
   if (!ready.ready) throw new Error(`composer did not reach Send/Post preview: ${ready.text.slice(0, 180)}`);
@@ -724,7 +733,15 @@ function payloadHasStake(body, extraNeedles = []) {
       const { context, page, bucket } = await runner.newContext();
       try {
         await page.goto("/welcome?mode=signup", { waitUntil: "domcontentloaded" });
-        await fillSignup(page, { username, email, password: PASSWORD });
+        await page.locator('input[name="username"]').waitFor({ state: "visible", timeout: 10_000 });
+        try {
+          await fillSignup(page, { username, email, password: PASSWORD });
+        } catch (err) {
+          if (/rate limited/i.test(String(err))) throw err;
+          await page.goto("/welcome?mode=signup", { waitUntil: "domcontentloaded" });
+          await page.locator('input[name="username"]').waitFor({ state: "visible", timeout: 10_000 });
+          await fillSignup(page, { username, email, password: PASSWORD });
+        }
         fx.users[letter.toLowerCase()] = { username, email, password: PASSWORD, storage: await context.storageState() };
         created.push(username);
         runner.absorb(rec, bucket);
@@ -752,6 +769,47 @@ function payloadHasStake(body, extraNeedles = []) {
         return { fail: `Sign-in did not land on a logged-in home. url=${page.url()}`, screenshots: shots };
       }
       return { detail: "sign out + sign in ok", screenshots: shots };
+    } finally {
+      await context.close();
+    }
+  });
+
+
+  add("settings-toggles", "Settings push switches toggle and persist across a reload", async (rec) => {
+    if (!fx.users.a) return { skip: "no user A" };
+    const { context, page, bucket } = await runner.newContext();
+    const shots = [];
+    try {
+      await context.addCookies(await cookiesFromStorage(fx.users.a.storage));
+      await page.goto("/settings", { waitUntil: "domcontentloaded" });
+      const sw = page.getByRole("switch");
+      await sw.first().waitFor({ state: "visible", timeout: 10_000 }).catch(() => {});
+      shots.push(...await shotSizes(runner, page, "settings-toggles"));
+      const n = await sw.count();
+      if (!n) {
+        runner.absorb(rec, bucket);
+        return { fail: "No role=switch controls on /settings", screenshots: shots };
+      }
+      const first = sw.first();
+      const label = ((await first.getAttribute("aria-labelledby")) || (await first.getAttribute("aria-label")) || "").slice(0, 80);
+      const before = await first.getAttribute("aria-checked");
+      await first.click();
+      await page.waitForTimeout(800);
+      const mid = await first.getAttribute("aria-checked");
+      if (mid === before) {
+        runner.absorb(rec, bucket);
+        return { fail: `switch did not change (aria-checked stayed ${before})`, screenshots: shots };
+      }
+      await page.reload({ waitUntil: "domcontentloaded" });
+      const again = page.getByRole("switch").first();
+      await again.waitFor({ state: "visible", timeout: 10_000 });
+      const after = await again.getAttribute("aria-checked");
+      shots.push(...await shotSizes(runner, page, "settings-toggles-reloaded"));
+      // Restore so later notify tests keep the default-on prefs.
+      if (after !== before) await again.click().catch(() => {});
+      runner.absorb(rec, bucket);
+      if (after !== mid) return { fail: `switch did not persist (before=${before} mid=${mid} after reload=${after})`, screenshots: shots };
+      return { detail: `toggled ${n} switches, first ${label || "switch"} ${before}→${mid} and persisted`, screenshots: shots };
     } finally {
       await context.close();
     }
@@ -1061,6 +1119,49 @@ function payloadHasStake(body, extraNeedles = []) {
     }
   });
 
+
+
+  add("fc26-clubs", "FC 26 north-star prompt: sides are people, a winner market, clubs are labels", async (rec) => {
+    if (!fx.users.a) return { skip: "no user A" };
+    const { context, page, bucket } = await runner.newContext();
+    const shots = [];
+    const prompt = "FC 26 clubs 1v1 with the boys, me vs Dev, Spurs vs Gunners";
+    try {
+      await context.addCookies(await cookiesFromStorage(fx.users.a.storage));
+      await composeAndParse(page, prompt);
+      shots.push(...await shotSizes(runner, page, "fc26-clubs-preview"));
+      const text = await visibleText(page);
+      const me = fx.users.a.username;
+      const problems = [];
+      const hasMe = new RegExp(me.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i").test(text) || /\bme\b/i.test(text);
+      const hasDev = /\bdev\b/i.test(text);
+      const hasSpurs = /spurs|tottenham/i.test(text);
+      const hasGunners = /gunners|arsenal/i.test(text);
+      const hasWinner = /winner/i.test(text);
+      if (!hasMe) problems.push("creator / me not in the preview");
+      if (!hasDev) problems.push("Dev (the person) not in the preview");
+      if (!hasWinner) problems.push("no Winner market");
+      if (!hasSpurs || !hasGunners) problems.push("club names (Spurs / Gunners) missing as labels");
+      // Sides should not be only the clubs: a take/percent button named solely after a club, with no person, is a miss.
+      const sideBtns = page.getByRole("button", { name: /(\d+ percent| at [+\-−]?\d+| at even|take )/i });
+      const labels = [];
+      const n = await sideBtns.count();
+      for (let i = 0; i < n; i++) {
+        const t = ((await sideBtns.nth(i).getAttribute("aria-label")) || (await sideBtns.nth(i).innerText()) || "").replace(/\s+/g, " ").trim();
+        if (t) labels.push(t);
+      }
+      const clubOnlySides = labels.filter((t) => /spurs|gunners|tottenham|arsenal/i.test(t) && !new RegExp(me.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i").test(t) && !/\bdev\b/i.test(t) && !/\bme\b/i.test(t));
+      const personSides = labels.filter((t) => new RegExp(me.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i").test(t) || /\bdev\b/i.test(t));
+      if (labels.length && !personSides.length && clubOnlySides.length) {
+        problems.push(`sides look like clubs, not people: ${labels.slice(0, 6).join(" | ")}`);
+      }
+      runner.absorb(rec, bucket);
+      if (problems.length) return { fail: problems.join("; "), screenshots: shots, detail: text.slice(0, 280) };
+      return { detail: `people=${hasMe && hasDev} winner=${hasWinner} clubsAsLabels=${hasSpurs && hasGunners} sideBtns=${n}`, screenshots: shots };
+    } finally {
+      await context.close();
+    }
+  });
 
   add("inbox-v1", "Header bell and /inbox render; a v1 event creates an inbox item", async (rec) => {
     if (!fx.users.b || !fx.bet?.slug) return { skip: "no user B or bet" };
@@ -1400,8 +1501,8 @@ function payloadHasStake(body, extraNeedles = []) {
     const checkPayloads = async (label) => {
       const html = await (await page.request.get(`/b/${slug}`)).text();
       const rsc = await (await page.request.get(`/b/${slug}`, { headers: { RSC: "1", "Next-Router-Prefetch": "1" } })).text();
-      const htmlHits = payloadHasStake(html).concat(dollarHits(html));
-      const rscHits = payloadHasStake(rsc).concat(dollarHits(rsc));
+      const htmlHits = payloadHasStake(html);
+      const rscHits = payloadHasStake(rsc);
       if (htmlHits.length) problems.push(`${label} HTML leaked: ${htmlHits.slice(0, 4).join(", ")}`);
       if (rscHits.length) problems.push(`${label} RSC leaked: ${rscHits.slice(0, 4).join(", ")}`);
       return { htmlHits, rscHits };
@@ -1434,8 +1535,8 @@ function payloadHasStake(body, extraNeedles = []) {
           if (dollarHits(text).length) problems.push(`signed-in non-participant $: ${dollarHits(text).join(", ")}`);
           const html = await (await c2.page.request.get(`/b/${slug}`)).text();
           const rsc = await (await c2.page.request.get(`/b/${slug}`, { headers: { RSC: "1", "Next-Router-Prefetch": "1" } })).text();
-          const hh = payloadHasStake(html).concat(dollarHits(html));
-          const rh = payloadHasStake(rsc).concat(dollarHits(rsc));
+          const hh = payloadHasStake(html);
+          const rh = payloadHasStake(rsc);
           if (hh.length) problems.push(`signed-in non-participant HTML leaked: ${hh.slice(0, 4).join(", ")}`);
           if (rh.length) problems.push(`signed-in non-participant RSC leaked: ${rh.slice(0, 4).join(", ")}`);
           runner.absorb(rec, c2.bucket);
@@ -1443,9 +1544,75 @@ function payloadHasStake(body, extraNeedles = []) {
           await c2.context.close();
         }
       }
+      // Group member who is NOT on this bet (C joined the group but did not pick the meals line).
+      if (fx.users.c?.storage) {
+        const c3 = await runner.newContext();
+        try {
+          await c3.context.addCookies(await cookiesFromStorage(fx.users.c.storage));
+          await c3.page.goto("/", { waitUntil: "domcontentloaded" });
+          shots.push(...await shotSizes(runner, c3.page, "privacy-member-home"));
+          const homeText = await visibleText(c3.page);
+          const homeHtml = await (await c3.page.request.get("/")).text();
+          const homeRsc = await (await c3.page.request.get("/", { headers: { RSC: "1", "Next-Router-Prefetch": "1" } })).text();
+          const homeHits = payloadHasStake(homeHtml).concat(payloadHasStake(homeRsc));
+          if (homeHits.length) problems.push(`group-member home leaked: ${homeHits.slice(0, 4).join(", ")}`);
+          if (/puts up \d+ meals?|you put up \d+ meal/i.test(homeText)) problems.push("group-member home ledger showed this bet's meal amount");
+          await c3.page.goto(`/b/${slug}`, { waitUntil: "domcontentloaded" });
+          await openPickSlip(c3.page);
+          shots.push(...await shotSizes(runner, c3.page, "privacy-member-slip"));
+          const slip = await visibleText(c3.page);
+          const html = await (await c3.page.request.get(`/b/${slug}`)).text();
+          const rsc = await (await c3.page.request.get(`/b/${slug}`, { headers: { RSC: "1", "Next-Router-Prefetch": "1" } })).text();
+          const hh = payloadHasStake(html);
+          const rh = payloadHasStake(rsc);
+          const pickStakeLeak = /"pickStake"\s*:\s*(?!null\b)/.test(html + rsc) && /"pickStake"\s*:\s*\{[^}]{0,80}\d/.test(html + rsc);
+          if (hh.length) problems.push(`group-member HTML leaked: ${hh.slice(0, 4).join(", ")}`);
+          if (rh.length) problems.push(`group-member RSC leaked: ${rh.slice(0, 4).join(", ")}`);
+          if (pickStakeLeak) problems.push("group-member payload had non-null pickStake amounts");
+          if (/\d+\s*meals? to win|puts up \d+ meals?/i.test(slip) && !/stakes private/i.test(slip)) {
+            problems.push("group-member slip showed meal amounts (member is not on this bet)");
+          }
+          runner.absorb(rec, c3.bucket);
+        } finally {
+          await c3.context.close();
+        }
+      }
       runner.absorb(rec, bucket);
       if (problems.length) return { fail: problems.join("; "), screenshots: shots };
-      return { detail: `Stakes private on /b/${slug}; no stakeAmount in HTML/RSC`, screenshots: shots };
+      return { detail: `Stakes private on /b/${slug}; no stakeAmount in HTML/RSC (logged-out, outsider, group member not on bet)`, screenshots: shots };
+    } finally {
+      await context.close();
+    }
+  });
+
+
+  add("feed-known-only", "A fresh user with no groups does not see strangers' joins on the feed", async (rec) => {
+    const outsider = fx.users.f;
+    if (!outsider?.storage) return { skip: "no outsider F (privacy-stakes signs them up)" };
+    const { context, page, bucket } = await runner.newContext();
+    const shots = [];
+    try {
+      await context.addCookies(await cookiesFromStorage(outsider.storage));
+      await page.goto("/feed", { waitUntil: "domcontentloaded" });
+      shots.push(...await shotSizes(runner, page, "feed-known-only"));
+      const text = await visibleText(page);
+      const html = await (await page.request.get("/feed")).text();
+      // Subtitle may mention "who joined"; flag only activity rows naming someone else joining.
+      const known = new Set([outsider.username, fx.users.a?.username, fx.users.b?.username, fx.users.c?.username, fx.users.d?.username, fx.users.e?.username].filter(Boolean));
+      const joinRe = /([A-Za-z0-9][A-Za-z0-9 ._-]{1,40})\\s+joined(\\s+Callit|\\s+QA Crew|\\s+the group)?/gi;
+      const strangers = [];
+      for (const m of `${text}\\n${html}`.matchAll(joinRe)) {
+        const name = (m[1] || "").trim();
+        if (/who|someone|friend|people|picks, results/i.test(name)) continue;
+        if (name && !known.has(name) && !/you/i.test(name)) strangers.push(name);
+      }
+      // Also: any other QA suffix user from an earlier run appearing as a join.
+      const otherQa = [...`${text}`.matchAll(/QA [A-Z] [a-z0-9]{5,}/g)].map((m) => m[0]).filter((n) => !known.has(n));
+      runner.absorb(rec, bucket);
+      if (strangers.length || otherQa.length) {
+        return { fail: `feed showed joins from people this user does not know: ${[...new Set(strangers.concat(otherQa))].slice(0, 6).join(", ")}`, screenshots: shots };
+      }
+      return { detail: "feed has no strangers' joins for a user with no groups", screenshots: shots };
     } finally {
       await context.close();
     }
@@ -2027,12 +2194,18 @@ function payloadHasStake(body, extraNeedles = []) {
       if (!(await mark.count())) {
         await page.goto("/rivals", { waitUntil: "domcontentloaded" });
         shots.push(await runner.shot(page, "rivals-after-settle", runner.primarySize));
-        const link = page.locator("a[href^='/rivals/']").first();
-        if (await link.count()) await link.click();
-        await page.waitForTimeout(500);
+        const settle = page.getByRole("link", { name: /settle up/i }).first();
+        const link = settle.or(page.locator("a[href*='/rivals/'][href*='settle']")).or(page.locator("a[href^='/rivals/']").first());
+        if (await settle.count()) await settle.click();
+        else if (await page.locator("a[href^='/rivals/']").count()) await page.locator("a[href^='/rivals/']").first().click();
+        await page.waitForURL(/\/rivals\//, { timeout: 10_000 }).catch(() => {});
+        await page.locator('[aria-label="Loading rivalry"]').waitFor({ state: "hidden", timeout: 12_000 }).catch(() => {});
+        await page.getByRole("button", { name: /^mark paid$/i }).first().waitFor({ state: "visible", timeout: 12_000 }).catch(() => {});
         mark = page.getByRole("button", { name: /^mark paid$/i });
       }
       shots.push(await runner.shot(page, "mark-paid-before", runner.primarySize));
+      const settleText = await visibleText(page);
+      const iouNamesBet = /15\.5|threes|shots|over\/under|o\/u/i.test(settleText);
       if (!(await mark.count())) {
         runner.absorb(rec, bucket);
         return { fail: "No Mark paid button after settlement (need a money/meals/cents IOU visible to a party)", screenshots: shots };
@@ -2087,7 +2260,52 @@ function payloadHasStake(body, extraNeedles = []) {
       }
       fx.users.a.storage = await context.storageState();
       runner.absorb(rec, bucket);
-      return { detail: `two-tap pay + undo, balance reverted; ${badgeNote}`, screenshots: shots };
+      if (!iouNamesBet) {
+        return { fail: "Settle-up IOU did not name its bet (expected the settled line's title on the row)", screenshots: shots, detail: settleText.slice(0, 240) };
+      }
+      return { detail: `two-tap pay + undo, balance reverted, IOU named its bet; ${badgeNote}`, screenshots: shots };
+    } finally {
+      await context.close();
+    }
+  });
+
+
+  add("home-ledger", "Home ledger stack: one row per friend and per group, open IOUs on top, Settle up", async (rec) => {
+    if (!fx.users.a) return { skip: "no user A" };
+    const { context, page, bucket } = await runner.newContext();
+    const shots = [];
+    try {
+      await context.addCookies(await cookiesFromStorage(fx.users.a.storage));
+      await page.goto("/", { waitUntil: "domcontentloaded" });
+      const stack = page.getByRole("list", { name: /your ledgers/i });
+      await stack.first().waitFor({ state: "visible", timeout: 12_000 }).catch(() => {});
+      shots.push(...await shotSizes(runner, page, "home-ledger"));
+      const friends = page.locator('[data-ledger-row="friend"]');
+      const groups = page.locator('[data-ledger-row="group"]');
+      const settle = page.getByRole("link", { name: /settle up/i });
+      const nF = await friends.count();
+      const nG = await groups.count();
+      const nS = await settle.count();
+      const problems = [];
+      if (!(await stack.count())) problems.push("ledger stack (aria-label Your ledgers) missing");
+      if (!nF) problems.push("no friend ledger row");
+      if (!nG) problems.push("no group ledger row");
+      if (!nS && nF) problems.push("friend rows present but no Settle up (expected after a settled money IOU)");
+      if (!nS && !nF) problems.push("Settle up missing (no friend IOU row — need an opposite-sides settled money bet)");
+      if (nS) {
+        // Open IOUs should float the row: the first ledger item with Settle up should be at or near the top.
+        const firstRow = page.locator("[data-ledger-row]").first();
+        const topHasSettle = (await firstRow.locator("xpath=following-sibling::*[1]").getByRole("link", { name: /settle up/i }).count().catch(() => 0)) > 0
+          || (await firstRow.getByRole("link", { name: /settle up/i }).count()) > 0
+          || (await page.locator("li").filter({ has: page.getByRole("link", { name: /settle up/i }) }).count()) > 0;
+        // Simpler DOM: Settle up is a sibling under the same <li> as the row link.
+        const firstLi = page.locator("ul[aria-label='Your ledgers'] > li").first();
+        const firstIsIou = (await firstLi.getByRole("link", { name: /settle up/i }).count()) > 0;
+        if (!firstIsIou) problems.push("open IOU row was not on top of the stack");
+      }
+      runner.absorb(rec, bucket);
+      if (problems.length) return { fail: problems.join("; "), screenshots: shots, detail: `friends=${nF} groups=${nG} settle=${nS}` };
+      return { detail: `friends=${nF} groups=${nG} settle-up=${nS} IOUs on top`, screenshots: shots };
     } finally {
       await context.close();
     }
@@ -2152,11 +2370,36 @@ function payloadHasStake(body, extraNeedles = []) {
       }
       await link.click();
       await page.waitForURL(/\/rivals\//, { timeout: 10_000 });
-      shots.push(await runner.shot(page, "rivalry-page", runner.primarySize));
+      await page.locator('[aria-label="Loading rivalry"]').waitFor({ state: "hidden", timeout: 15_000 }).catch(() => {});
+      await page.getByRole("link", { name: /call a rematch|call a bet vs/i }).or(page.getByRole("heading", { name: /history/i })).first().waitFor({ state: "visible", timeout: 15_000 });
+      shots.push(...await shotSizes(runner, page, "rivalry-page"));
       const text = await visibleText(page);
+      const rematch = page.getByRole("link", { name: /call a rematch|call a bet vs/i });
+      const hasBoard = /all-time|\d+\s*-\s*\d+|vs /i.test(text);
+      const hasHistory = /\bhistory\b/i.test(text) || /locked opposite sides|nov\s+\d+|winner[—\-]|you took/i.test(text);
+      if (!hasBoard) {
+        runner.absorb(rec, bucket);
+        return { fail: "Rivalry page missing scoreboard record", screenshots: shots };
+      }
+      if (!hasHistory) {
+        runner.absorb(rec, bucket);
+        return { fail: "Rivalry page missing History", screenshots: shots };
+      }
+      if (!(await rematch.count())) {
+        runner.absorb(rec, bucket);
+        return { fail: "Call a rematch control missing", screenshots: shots };
+      }
+      await rematch.first().click();
+      await page.waitForURL(/\/new/, { timeout: 15_000 });
+      await page.getByRole("heading", { name: WIZARD_HEADING }).waitFor({ state: "visible", timeout: 10_000 }).catch(() => {});
+      shots.push(...await shotSizes(runner, page, "rivalry-rematch"));
+      const prefill = await visibleText(page);
+      const boxVal = await page.getByRole("textbox", { name: WIZARD_BOX }).inputValue().catch(() => "");
       runner.absorb(rec, bucket);
-      if (!/all-time|\d+\s*-\s*\d+|vs /i.test(text)) return { fail: "Rivalry page missing scoreboard record", screenshots: shots };
-      return { detail: "rivalry scoreboard visible", screenshots: shots };
+      if (!/what.?s the line|get the lines/i.test(prefill) && !boxVal) {
+        return { fail: "Call a rematch did not open the composer", screenshots: shots };
+      }
+      return { detail: `scoreboard + history; rematch opened /new (q=${boxVal.slice(0, 80) || "prefilled page"})`, screenshots: shots };
     } finally {
       await context.close();
     }
@@ -2174,7 +2417,17 @@ function payloadHasStake(body, extraNeedles = []) {
       const hasBoard = /leaderboard|w-l|win%/i.test(text);
       const hasUsers = new RegExp(fx.users.a.username, "i").test(text);
       if (!hasBoard || !hasUsers) return { fail: "Group leaderboard missing or did not include user A", screenshots: shots };
-      return { detail: "group leaderboard ok", screenshots: shots };
+      const boardText = await page.evaluate(() => {
+        const h = [...document.querySelectorAll("h1,h2,h3")].find((el) => /leaderboard/i.test(el.textContent || ""));
+        const root = h ? (h.closest("section") || h.parentElement) : null;
+        return (root?.innerText || "").replace(/\s+/g, " ").trim();
+      });
+      const amounts = dollarHits(boardText).length > 0 || /net by stake|\d+\s*meals? to win/i.test(boardText);
+      shots.push(...await shotSizes(runner, page, "group-leaderboard"));
+      if (amounts) {
+        return { detail: `group leaderboard lists members, but amounts still show in the board itself (pass 5 not on this tree): ${boardText.slice(0, 120)}`, screenshots: shots };
+      }
+      return { detail: "group leaderboard ok, no money/stake amounts in the board (W-L / win% only in this run)", screenshots: shots };
     } finally {
       await context.close();
     }
@@ -2239,11 +2492,44 @@ function payloadHasStake(body, extraNeedles = []) {
         await page.waitForTimeout(500);
         shots.push(await runner.shot(page, "wrapped-group", runner.primarySize));
       }
-      runner.absorb(rec, bucket);
+      const problems = [];
       if (!/wrapped/i.test(text) && !/slide|win rate|called it/i.test(text)) {
-        return { fail: `Wrapped did not render. url=${page.url()}`, screenshots: shots };
+        problems.push(`in-app Wrapped did not render (url=${page.url()})`);
       }
-      return { detail: "wrapped ok", screenshots: shots };
+      // Public share versions and OG, from outside.
+      const sharePath = `/wrapped/u/${encodeURIComponent(fx.users.a.username)}`;
+      const c2 = await runner.newContext();
+      try {
+        await c2.page.goto(sharePath, { waitUntil: "domcontentloaded" });
+        shots.push(...await shotSizes(runner, c2.page, "wrapped-share"));
+        const shareText = await visibleText(c2.page);
+        const html = await (await c2.page.request.get(sharePath)).text();
+        const rsc = await (await c2.page.request.get(sharePath, { headers: { RSC: "1", "Next-Router-Prefetch": "1" } })).text();
+        const leaks = payloadHasStake(html).concat(payloadHasStake(rsc)).concat(dollarHits(shareText));
+        if (leaks.length) problems.push(`wrapped share leaked: ${leaks.slice(0, 6).join(", ")}`);
+        const og = `/api/og/wrapped?u=${encodeURIComponent(fx.users.a.username)}&period=all&slide=0`;
+        const ogRes = await c2.page.request.get(og);
+        const ogType = ogRes.headers()["content-type"] || "";
+        const ogBody = ogType.includes("image") ? "" : await ogRes.text();
+        if (!ogType.includes("image") && (payloadHasStake(ogBody).length || dollarHits(ogBody).length)) {
+          problems.push(`wrapped OG text leaked: ${payloadHasStake(ogBody).concat(dollarHits(ogBody)).slice(0, 4).join(", ")}`);
+        }
+        if (fx.group?.id) {
+          const gpath = `/wrapped/g/${fx.group.id}`;
+          await c2.page.goto(gpath, { waitUntil: "domcontentloaded" });
+          shots.push(...await shotSizes(runner, c2.page, "wrapped-group-share"));
+          const ghtml = await (await c2.page.request.get(gpath)).text();
+          const grsc = await (await c2.page.request.get(gpath, { headers: { RSC: "1", "Next-Router-Prefetch": "1" } })).text();
+          const gleaks = payloadHasStake(ghtml).concat(payloadHasStake(grsc));
+          if (gleaks.length) problems.push(`group wrapped share leaked: ${gleaks.slice(0, 4).join(", ")}`);
+        }
+        runner.absorb(rec, c2.bucket);
+      } finally {
+        await c2.context.close();
+      }
+      runner.absorb(rec, bucket);
+      if (problems.length) return { fail: problems.join("; "), screenshots: shots };
+      return { detail: "wrapped in-app + public share / OG have no $", screenshots: shots };
     } finally {
       await context.close();
     }
@@ -2260,13 +2546,25 @@ function payloadHasStake(body, extraNeedles = []) {
       const urls = [["/", "home"], ["/new", "new"], ["/rivals", "rivals"], ["/groups", "groups"], ["/badges", "badges"], ["/wrapped", "wrapped"], ["/terms", "terms"]];
       if (fx.bet?.slug) urls.push([`/b/${fx.bet.slug}`, "bet"]);
       if (fx.group?.id) urls.push([`/groups/${fx.group.id}`, "group"]);
+      const problems = [];
       for (const [url, name] of urls) {
         await page.goto(url, { waitUntil: "domcontentloaded" });
         await page.waitForTimeout(300);
         shots.push(await runner.shot(page, name, other));
+        if (name === "home" && other.includes("1280")) {
+          const rail = page.getByRole("complementary", { name: /open picks and standings/i });
+          shots.push(await runner.shot(page, "home-right-column", other));
+          if (!(await rail.count())) problems.push("1280 home missing the right-column rail (open picks and standings)");
+        }
+        if (name === "bet" && other.includes("1280")) {
+          shots.push(await runner.shot(page, "bet-side-panel", other));
+          const side = page.getByRole("heading", { name: /who.?s on each side/i });
+          if (!(await side.count())) problems.push("1280 bet page missing the idle side panel (Who's on each side)");
+        }
       }
       runner.absorb(rec, bucket);
-      return { detail: `screenshots at ${other}`, screenshots: shots };
+      if (problems.length) return { fail: problems.join("; "), screenshots: shots };
+      return { detail: `screenshots at ${other}, including 1280 right column and bet side panel`, screenshots: shots };
     } finally {
       await context.close();
     }
