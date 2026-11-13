@@ -15,7 +15,7 @@ export default async function MyWrapped({ searchParams }: { searchParams: Promis
   if (!user) redirect("/welcome?next=/wrapped");
   const period = parsePeriod((await searchParams).period);
   const [story, groups] = await Promise.all([
-    userStory(user.username, period),
+    userStory(user.username, period, user.id),
     prisma.group.findMany({ where: { members: { some: { userId: user.id } } }, select: { id: true, name: true, emoji: true } }),
   ]);
   if (!story) redirect("/");

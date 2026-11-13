@@ -46,9 +46,15 @@ npm run build && npm start
 ## Deploying (e.g. Vercel)
 
 1. Set `DATABASE_URL` (Postgres), `NEXT_PUBLIC_APP_URL` (public origin), and optionally `OPENAI_API_KEY` / `OPENAI_MODEL`.
-2. Build command: `npm run build` (generates the Postgres client automatically from `DATABASE_URL`).
-3. Run `npm run db:deploy` once per release to apply migrations.
-4. Don't run the seed in production. Demo login is disabled there anyway.
+2. Generate a cron secret and store it as `CRON_SECRET` in the host's secret store (never in git):
+   `openssl rand -hex 32`. Use a different value per environment.
+3. Push (optional): generate VAPID keys once with `npx web-push generate-vapid-keys` and set
+   `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`. Without them the inbox still works, no pushes.
+4. Schedule `GET /api/cron/notifications` every minute with `Authorization: Bearer $CRON_SECRET`
+   (e.g. a Vercel cron). Without `CRON_SECRET` the route fails closed (401) and no pushes go out.
+5. Build command: `npm run build` (generates the Postgres client automatically from `DATABASE_URL`).
+6. Run `npm run db:deploy` once per release to apply migrations.
+7. Don't run the seed in production. Demo login is disabled there anyway.
 
 ## Scripts
 

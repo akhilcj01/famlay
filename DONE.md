@@ -58,6 +58,13 @@ npm run build
 ```
 For Postgres, run `docker compose up -d`, set `DATABASE_URL=postgresql://callit:callit@localhost:5432/callit`, then `npm run db:deploy && npm run seed`. Production also needs `NEXT_PUBLIC_APP_URL`.
 
+### Deploy checklist
+1. `DATABASE_URL` (Postgres) and `NEXT_PUBLIC_APP_URL` (https origin); `OPENAI_API_KEY` / `OPENAI_MODEL` optional.
+2. `CRON_SECRET`: generate with `openssl rand -hex 32` (fresh per environment, 16+ chars), store it in the host's secrets, never in git.
+3. VAPID keys for push (optional): `npx web-push generate-vapid-keys`, then `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`.
+4. Cron: `GET /api/cron/notifications` every minute with `Authorization: Bearer $CRON_SECRET` (fails closed with 401 when unset).
+5. `npm run build`, then `npm run db:deploy` once per release (migrations 0001–0004). No seed in production.
+
 **Existing local DBs:** the schema was re-baselined. Delete `prisma/dev.db`, then run `npm run db:push && npm run seed`.
 
 ## Verification done
@@ -82,6 +89,8 @@ For Postgres, run `docker compose up -d`, set `DATABASE_URL=postgresql://callit:
 - **No email flows yet.** There's no password reset, email verification or magic link, because no email provider exists. Account export/delete is promised on `/privacy` but has no UI yet.
 - **SSE scale.** Each open stream polls a cheap DB version every 2.5s. That's fine for friends-scale traffic; at scale, move to Postgres LISTEN/NOTIFY or Redis pub/sub. On serverless, streams end at 55s and reconnect.
 - **Postgres not tried on a hosted provider.** It was verified locally only. Serverless deploys should add a pooler (pgbouncer / Prisma Accelerate). Migrations are a single baseline; use `prisma migrate dev` against Postgres for incremental changes from now on.
+- **npm overrides.** `package.json` pins `deepmerge-ts` to ^8.0.2 (GHSA-ggr8-5vv4-36mx, pulled in by `prisma` -> `@prisma/config`). Drop the override once Prisma itself ships deepmerge-ts 8.
+- **Settled amounts are owner-only.** Profile "Net by stake", per-bet net on profile cards and Wrapped amounts render only for the owner; shared Wrapped pages and `/api/og/wrapped` show the record instead. Group leaderboards still show per-member net to group members, and a settled bet page shows each picker's net to insiders only.
 - **Rate limiter.** It's DB-backed and not strictly atomic. It's a guard rail, not billing-grade.
 - **AI quality.** gpt-5-nano lines are decent but sometimes generic. The team's 62-prompt gate (`research/ai-eval-set.json`) was not run in this pass. AI-generated O/U markets have no distribution, so their line can't be nudged with ± in the editor (math totals can).
 - **Public share links.** Wrapped share pages and bet pages are public to anyone with the link; group links are unguessable ids. Night Owl uses the picker's client-reported hour, which can be spoofed but is harmless.

@@ -1,6 +1,8 @@
+import type { Prisma } from "@prisma/client";
 import { getCurrentUser } from "@/lib/auth";
 import { withSafeRoute } from "@/lib/api";
 import { prisma } from "@/lib/db";
+import { feedScope } from "@/lib/feed";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,7 +18,7 @@ export const maxDuration = 60;
 const TICK_MS = 2500;
 const LIFETIME_MS = 55_000;
 
-async function version(topic: string, userId: string | null): Promise<string | null> {
+async function version(topic: string, userId: string | null, cache: { feed?: Prisma.ActivityWhereInput } = {}): Promise<string | null> {
   if (topic.startsWith("bet:")) {
     const b = await prisma.bet.findUnique({ where: { slug: topic.slice(4) }, select: { updatedAt: true, status: true } });
     return b ? `${b.status}:${b.updatedAt.getTime()}` : null;
@@ -31,9 +33,10 @@ async function version(topic: string, userId: string | null): Promise<string | n
   }
   if (topic === "feed") {
     if (!userId) return null;
-    const groups = await prisma.groupMember.findMany({ where: { userId }, select: { groupId: true } });
+    // Same scope as the /feed page, so a stranger's activity never pings the viewer.
     const a = await prisma.activity.findFirst({
-      where: { OR: [{ groupId: { in: groups.map((g) => g.groupId) } }, { userId }, { bet: { picks: { some: { userId } } } }] },
+      // Scope computed once per stream (~55s), not on every tick.
+      where: (cache.feed ??= await feedScope(prisma, userId)),
       orderBy: { createdAt: "desc" },
       select: { id: true },
     });
@@ -46,7 +49,8 @@ export const GET = withSafeRoute("GET /api/live", async function get(req: Reques
   const topic = new URL(req.url).searchParams.get("topic") ?? "";
   if (!/^(bet:[a-z0-9]{3,16}|group:[a-zA-Z0-9_-]{1,40}|feed)$/.test(topic)) return new Response("bad topic", { status: 400 });
   const user = await getCurrentUser();
-  const first = await version(topic, user?.id ?? null);
+  const cache = {};
+  const first = await version(topic, user?.id ?? null, cache);
   if (first == null) return new Response("not found", { status: 404 });
 
   const enc = new TextEncoder();
@@ -67,7 +71,7 @@ export const GET = withSafeRoute("GET /api/live", async function get(req: Reques
         while (!closed && Date.now() - started < LIFETIME_MS) {
           await new Promise((r) => setTimeout(r, TICK_MS));
           if (closed) break;
-          const v = await version(topic, user?.id ?? null);
+          const v = await version(topic, user?.id ?? null, cache);
           if (v && v !== last) {
             last = v;
             write(`event: change\ndata: ${v}\n\n`);

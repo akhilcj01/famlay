@@ -44,6 +44,7 @@ model User {
   invites      PendingPick[]     @relation("holdInviter")
   notices      Notification[]
   pushSubs     PushSubscription[]
+  noticePrefs  NotificationPref[]
   /// IANA timezone (e.g. "America/Chicago") for quiet hours; null falls back to America/New_York
   tz           String?
 }
@@ -81,6 +82,8 @@ model GroupMember {
   group    Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
 
   @@unique([userId, groupId])
+  /// feed scoping (lib/feed.ts) looks up group mates by groupId
+  @@index([groupId])
 }
 
 /// template:   VIDEO_GAME | SHOOTING | H2H | CUSTOM | ANY (natural-language)
@@ -261,7 +264,8 @@ model Notification {
   /// QUEUED | SENDING | DEFERRED (quiet hours) | SENT (push) | GROUPED (rode another row's push)
   /// | IN_APP (inbox only; see reason) | SUPPRESSED (type not enabled for delivery in v1)
   status      String    @default("QUEUED")
-  /// why a row ended IN_APP / SUPPRESSED / DEFERRED (no_subscription, quiet_hours, backoff, ...)
+  /// why a row ended IN_APP / SUPPRESSED / DEFERRED (no_subscription, quiet_hours, backoff,
+  /// type_off = user toggled the type off, daily_cap = over 2 pushes that local day, ...)
   reason      String?
   /// DEFERRED rows wait until this instant (08:00 recipient-local)
   sendAfter   DateTime?
@@ -276,6 +280,18 @@ model Notification {
 
   @@index([userId, createdAt])
   @@index([status, sendAfter])
+}
+
+/// Per-type push toggle (settings). No row = default ON; a row with push=false turns that type's
+/// pushes off. The inbox row is still written either way.
+model NotificationPref {
+  userId    String
+  type      String
+  push      Boolean  @default(true)
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, type])
 }
 
 /// A browser Web Push subscription (Push API). iOS only gets one from the Home Screen web app.

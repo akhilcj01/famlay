@@ -30,6 +30,7 @@ import { demoLoginEnabled } from "@/lib/env";
 import { ensureHoldNonceHash, readHoldNonceHash } from "@/lib/hold-cookie";
 import { commitHold, createHold, invitePick, recordInviteSignup, resolveInviter, rotateShareToken } from "@/lib/invite";
 import { recordNotices, selectInvitedToBet } from "@/lib/notify";
+import { pushPrefSchema, setPushPref } from "@/lib/notify-prefs";
 import { absoluteUrl } from "@/lib/url";
 import { RateLimitError, clientIp, enforce } from "@/lib/ratelimit";
 import { CsrfError, assertSameOrigin } from "@/lib/security";
@@ -481,6 +482,21 @@ export async function markBadgesSeenAction(badgeIds?: string[]): Promise<void> {
     where: { userId: user.id, seen: false, ...(ids.data ? { badge: { in: ids.data } } : {}) },
     data: { seen: true },
   });
+}
+
+// ---------------- Notification settings ----------------
+
+/** Per-type push toggle (settings). zod-validated; same-origin enforced by requireUser(). */
+export async function setPushPrefAction(payload: z.input<typeof pushPrefSchema>): Promise<ActionResult & { push?: boolean }> {
+  try {
+    const user = await requireUser();
+    await enforce("write", user.id);
+    const r = await setPushPref(prisma, user.id, pushPrefSchema.parse(payload));
+    revalidatePath("/settings");
+    return { ok: true, push: r.push };
+  } catch (e) {
+    return fail(e, "setPushPrefAction");
+  }
 }
 
 // ---------------- Groups ----------------

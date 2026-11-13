@@ -12,7 +12,12 @@ export type Slide = { id: string; kicker: string; big: string; headline: string;
 
 const pct = (p: number) => `${Math.round(p * 100)}%`;
 
-export function userSlides(s: WrappedStats, who: string, periodLabel: string): Slide[] {
+/**
+ * `showAmounts` is true only when the person viewing is the Wrapped owner. Everyone else (shared
+ * page visitors, OG crawlers) gets the same story without settled amounts: the biggest-win slide
+ * shows the price instead of the payout and the ledger outro shows the record.
+ */
+export function userSlides(s: WrappedStats, who: string, periodLabel: string, opts: { showAmounts: boolean } = { showAmounts: false }): Slide[] {
   const out: Slide[] = [
     {
       id: "intro",
@@ -38,9 +43,9 @@ export function userSlides(s: WrappedStats, who: string, periodLabel: string): S
     out.push({
       id: "biggest",
       kicker: "Biggest win",
-      big: formatStake(s.biggestWin.net, s.biggestWin.stakeType, true),
+      big: opts.showAmounts ? formatStake(s.biggestWin.net, s.biggestWin.stakeType, true) : formatAmericanDisplay(s.biggestWin.odds),
       headline: s.biggestWin.title,
-      sub: `Cashed at ${formatAmericanDisplay(s.biggestWin.odds)}.`,
+      sub: opts.showAmounts ? `Cashed at ${formatAmericanDisplay(s.biggestWin.odds)}.` : "Called it and cashed.",
       tone: "yes",
       emoji: "💰",
     });
@@ -105,16 +110,27 @@ export function userSlides(s: WrappedStats, who: string, periodLabel: string): S
       tone: "gold",
       emoji: "",
     });
-  const nets = Object.entries(s.net).filter(([, v]) => Math.abs(v ?? 0) > 0.004);
-  out.push({
-    id: "outro",
-    kicker: "The ledger",
-    big: nets.length ? nets.map(([t, v]) => formatStake(v ?? 0, t, true)).join("  ") : "Even",
-    headline: "Call it. Lock it. Collect.",
-    sub: "Make your own bets on Callit.",
-    tone: nets.length && (nets[0][1] ?? 0) < 0 ? "no" : "yes",
-    emoji: "📒",
-  });
+  if (opts.showAmounts) {
+    const nets = Object.entries(s.net).filter(([, v]) => Math.abs(v ?? 0) > 0.004);
+    out.push({
+      id: "outro",
+      kicker: "The ledger",
+      big: nets.length ? nets.map(([t, v]) => formatStake(v ?? 0, t, true)).join("  ") : "Even",
+      headline: "Call it. Lock it. Collect.",
+      sub: "Make your own bets on Callit.",
+      tone: nets.length && (nets[0][1] ?? 0) < 0 ? "no" : "yes",
+      emoji: "📒",
+    });
+  } else
+    out.push({
+      id: "outro",
+      kicker: "The record",
+      big: s.wins + s.losses ? `${s.wins}-${s.losses}` : "0-0",
+      headline: "Call it. Lock it. Collect.",
+      sub: "Make your own bets on Callit.",
+      tone: s.wins >= s.losses ? "yes" : "no",
+      emoji: "📒",
+    });
   return out;
 }
 

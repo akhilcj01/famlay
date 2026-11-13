@@ -3,18 +3,18 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { signOutAction } from "@/app/actions";
 import { AnimatedNumber } from "@/components/AnimatedNumber";
-import { BetCard, BetList, betCardInclude } from "@/components/BetCard";
+import { BetCard, BetList } from "@/components/BetCard";
 import { StakeNumber } from "@/components/StakeNumber";
 import { BadgeGrid } from "@/components/BadgeGrid";
 import { StreakFlame } from "@/components/StreakFlame";
 import { Avatar, ButtonLink, Card, Empty, ResultDots, SectionTitle } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
-import { badgeViews } from "@/lib/badges-view";
 import { APP } from "@/lib/config";
 import { prisma } from "@/lib/db";
 import { shareMetadata } from "@/lib/og";
 import { STAKES, type StakeType } from "@/lib/stakes";
-import { rivalStreaksFor, streakLabel, userRecord } from "@/lib/stats";
+import { profileView } from "@/lib/profile-data";
+import { streakLabel } from "@/lib/stats";
 import { appUrl } from "@/lib/url";
 import { cn } from "@/lib/util";
 
@@ -29,25 +29,11 @@ export async function generateMetadata({ params }: { params: Promise<{ username:
 export default async function Profile({ params }: { params: Promise<{ username: string }> }) {
   const { username } = await params;
   const name = decodeURIComponent(username);
-  const [u, me] = await Promise.all([
-    prisma.user.findUnique({ where: { username: name }, select: { id: true, username: true, emoji: true, createdAt: true } }),
-    getCurrentUser(),
-  ]);
-  if (!u) notFound();
-  const isMe = me?.id === u.id;
-  const [rec, created, bets, picks, badges, streaks] = await Promise.all([
-    userRecord(prisma, u.id),
-    prisma.bet.count({ where: { creatorId: u.id } }),
-    prisma.bet.findMany({
-      where: { OR: [{ creatorId: u.id }, { picks: { some: { userId: u.id } } }] },
-      include: betCardInclude,
-      orderBy: { createdAt: "desc" },
-      take: 12,
-    }),
-    prisma.pick.findMany({ where: { userId: u.id }, select: { betId: true, net: true, result: true } }),
-    badgeViews(prisma, u.id),
-    rivalStreaksFor(prisma, u.id),
-  ]);
+  const me = await getCurrentUser();
+  // Settled amounts (net by stake, per-bet net) are computed server-side for the owner only.
+  const view = await profileView(prisma, name, me?.id ?? null);
+  if (!view) notFound();
+  const { user: u, isOwner: isMe, record: rec, created, bets, badges, streaks, pendingPicks, netByStake, netByBet } = view;
   // Only streaks worth bragging about (2+), longest first; names for the top three.
   const topStreaks = streaks.filter((x) => x.count >= 2).slice(0, 3);
   const opponents = topStreaks.length
@@ -55,9 +41,6 @@ export default async function Profile({ params }: { params: Promise<{ username: 
     : [];
   const nameOf = new Map(opponents.map((o) => [o.id, o.username]));
   const unlocked = badges.filter((b) => b.unlockedAt);
-  const netByBet = new Map<string, number>();
-  picks.forEach((p) => netByBet.set(p.betId, (netByBet.get(p.betId) ?? 0) + p.net));
-  const pendingPicks = picks.filter((p) => p.result === "PENDING").length;
 
   return (
     <div>
@@ -133,20 +116,24 @@ export default async function Profile({ params }: { params: Promise<{ username: 
       </SectionTitle>
       {unlocked.length ? <BadgeGrid badges={unlocked.slice(0, 6)} /> : <Empty>No badges yet.</Empty>}
 
-      <SectionTitle>Net by stake</SectionTitle>
-      {Object.keys(rec.net).length ? (
-        <div className="grid grid-cols-2 gap-2">
-          {Object.entries(rec.net).map(([t, v]) => (
-            <Card key={t} className="p-4">
-              <p className="text-[11px] text-mute">
-                {STAKES[t as StakeType]?.emoji} {STAKES[t as StakeType]?.label}
-              </p>
-              <StakeNumber amount={v ?? 0} type={t} className="text-2xl font-black" />
-            </Card>
-          ))}
-        </div>
-      ) : (
-        <Empty>Nothing settled yet.</Empty>
+      {netByStake && (
+        <>
+          <SectionTitle>Net by stake</SectionTitle>
+          {Object.keys(netByStake).length ? (
+            <div className="grid grid-cols-2 gap-2">
+              {Object.entries(netByStake).map(([t, v]) => (
+                <Card key={t} className="p-4">
+                  <p className="text-[11px] text-mute">
+                    {STAKES[t as StakeType]?.emoji} {STAKES[t as StakeType]?.label}
+                  </p>
+                  <StakeNumber amount={v ?? 0} type={t} className="text-2xl font-black" />
+                </Card>
+              ))}
+            </div>
+          ) : (
+            <Empty>Nothing settled yet.</Empty>
+          )}
+        </>
       )}
 
       {rec.recent.length > 0 && (
@@ -160,7 +147,7 @@ export default async function Profile({ params }: { params: Promise<{ username: 
       {bets.length ? (
         <BetList>
           {bets.map((b) => (
-            <BetCard key={b.id} bet={b} template={b.template} myNet={isMe && netByBet.has(b.id) ? netByBet.get(b.id)! : null} />
+            <BetCard key={b.id} bet={b} template={b.template} myNet={netByBet?.has(b.id) ? netByBet.get(b.id)! : null} />
           ))}
         </BetList>
       ) : (
