@@ -167,7 +167,7 @@ export function InviteLanding({
           ) : hold.state === "held" && side ? (
             <motion.div initial={reduce ? { opacity: 0 } : { opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: DUR[3] }}>
               <p className="text-body">
-                Your pick: <span className="font-semibold">{side}</span> — lock it with an account
+                Your pick: <span className="font-semibold">{side}</span>. Lock it in with an account.
               </p>
               <p className="mt-0.5 text-label text-ink-2">
                 Your pick is held for 24h · <span className="num">{expiresIn(hold.expiresAt, now)}</span>
@@ -215,13 +215,17 @@ export function InviteLanding({
 
           <div className="mt-1 flex flex-wrap items-center justify-between gap-x-4">
             {hold.state !== "held" ? (
-              <button type="button" onClick={() => setSheet("signup")} className="min-h-11 text-label text-ink-2 underline decoration-line-strong underline-offset-4 hover:text-ink">
+              <button
+                type="button"
+                onClick={() => setSheet("signup")}
+                className="-ml-1 min-h-11 rounded-[6px] px-1 text-label text-ink-3 decoration-line-strong underline-offset-4 transition-colors duration-[var(--dur-1)] hover:text-ink-2 hover:underline focus-visible:underline"
+              >
                 Create account first
               </button>
             ) : (
               <span />
             )}
-            <p className="text-micro text-ink-3">For fun and IOU tracking only — no real-money gambling.</p>
+            <p className="text-micro text-ink-3">For fun and IOU tracking only. No real-money gambling.</p>
           </div>
         </div>
       </div>
@@ -298,7 +302,7 @@ function AuthSheet({
   const pending = signup ? upPending : inPending;
   const state = signup ? upState : inState;
   const error = signup ? state?.error : (state?.error ?? (flipped ? "That email already has an account. Sign in instead." : null));
-  const title = side ? (signup ? `Lock in ${side} — create your account` : `Lock in ${side} — sign in`) : signup ? "Create your account" : "Sign in";
+  const title = side ? (signup ? `Lock in ${side}: create your account` : `Lock in ${side}: sign in`) : signup ? "Create your account" : "Sign in";
   const busy = pending || holding;
 
   const hidden = (
@@ -391,7 +395,7 @@ function AuthSheet({
             <Link href="/privacy" className="underline">
               Privacy Policy
             </Link>
-            . For fun and IOU tracking only — no real-money gambling.
+            . For fun and IOU tracking only. No real-money gambling.
           </p>
         )}
       </form>

@@ -3,11 +3,18 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AnimatedNumber } from "@/components/AnimatedNumber";
 import { DebtList, SettleUpAll } from "@/components/DebtList";
+import { LeadMomentGate } from "@/components/lead/LeadMoment";
 import { Monogram } from "@/components/market/Monogram";
+import { ShareRivalryButton } from "@/components/rivalry/ShareRivalryButton";
 import { getCurrentUser } from "@/lib/auth";
 import { canUnmarkPaid } from "@/lib/bets";
 import { prisma } from "@/lib/db";
 import { netLine, recordText, type NetLine } from "@/lib/home-ledgers";
+import { isCelebration, isFresh, quietLine } from "@/lib/lead-change";
+import { leadMomentData } from "@/lib/lead-moment";
+import { leadEventsFor } from "@/lib/rivalry-load";
+import { rivalryPath } from "@/lib/rivalry-share";
+import { appUrl } from "@/lib/url";
 import { fmtImplied, fmtOdds, fmtSideLabel, identityColor, minus, shortDate, streakText } from "@/lib/market-view";
 import { IOU_DISCLAIMER, STAKE_TYPES, formatStake, isIouStake } from "@/lib/stakes";
 import { rivalry, streakLabel, userRecord } from "@/lib/stats";
@@ -44,7 +51,18 @@ export default async function Rivalry({ params }: { params: Promise<{ id: string
   if (!me) redirect(`/welcome?next=/rivals/${id}`);
   const them = await prisma.user.findUnique({ where: { id }, select: { id: true, username: true } });
   if (!them || them.id === me.id) notFound();
-  const [r, myRec, theirRec] = await Promise.all([rivalry(prisma, me.id, them.id), userRecord(prisma, me.id), userRecord(prisma, them.id)]);
+  const [r, myRec, theirRec, [leadEvent], base] = await Promise.all([
+    rivalry(prisma, me.id, them.id),
+    userRecord(prisma, me.id),
+    userRecord(prisma, them.id),
+    leadEventsFor(prisma, me.id, { friendId: them.id }),
+    appUrl(),
+  ]);
+  // Lead-change moment (§4.15): a fresh celebration opens once per device; the other side gets one quiet line.
+  const fresh = leadEvent && isFresh(leadEvent, new Date()) ? leadEvent : null;
+  const moment = fresh && isCelebration(fresh.kind) ? leadMomentData(fresh, me, base) : null;
+  const quiet = fresh ? quietLine(fresh) : null;
+  const sharePath = rivalryPath(me.username, them.username);
 
   const decided = r.wins + r.losses;
   const share = decided ? r.wins / decided : null;
@@ -79,10 +97,21 @@ export default async function Rivalry({ params }: { params: Promise<{ id: string
 
   return (
     <div>
-      <Link href="/rivals" className="-ml-2 inline-flex h-11 items-center gap-1 rounded-[10px] px-2 text-label font-semibold text-ink-2 hover:text-ink">
-        <CaretLeftIcon size={16} aria-hidden />
-        Rivals
-      </Link>
+      {moment && <LeadMomentGate events={[moment]} />}
+      <div className="flex items-center justify-between gap-3">
+        <Link href="/rivals" className="-ml-2 inline-flex h-11 items-center gap-1 rounded-[10px] px-2 text-label font-semibold text-ink-2 hover:text-ink">
+          <CaretLeftIcon size={16} aria-hidden />
+          Rivals
+        </Link>
+        {r.games.length > 0 && (
+          <ShareRivalryButton
+            url={`${base}${sharePath}`}
+            title={`${me.username} vs ${them.username} on Callit`}
+            text={`${me.username} ${r.wins}–${r.losses} ${them.username}. Run it back on Callit.`}
+            imageUrl={`${sharePath}/card?size=square&v=${r.wins}-${r.losses}-${r.pushes}`}
+          />
+        )}
+      </div>
 
       {/* Scoreboard (§3.5). */}
       <section className="raised mt-2 overflow-hidden rounded-[14px] border border-line bg-surface-1" aria-label={`You vs ${them.username}: ${r.wins} to ${r.losses}${r.pushes ? `, ${r.pushes} pushes` : ""}. ${standing}.`}>
@@ -120,6 +149,7 @@ export default async function Rivalry({ params }: { params: Promise<{ id: string
               </>
             )}
           </p>
+          {quiet && <p className="mt-1 text-center text-label text-ink-2">{quiet}</p>}
           {/* Ahead/behind: your wins as a share of decided bets, in the two identity colors, % in words at each end. */}
           <div className="mt-3 flex items-center gap-3">
             <span className="num-sm w-9 text-ink-2">{share != null ? `${Math.round(share * 100)}%` : "–"}</span>

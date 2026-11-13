@@ -7,6 +7,7 @@ import { ActivityList, activityInclude } from "@/components/ActivityList";
 import { betCardInclude } from "@/components/BetCard";
 import { ColdStart } from "@/components/ColdStart";
 import { HomeComposer } from "@/components/home/HomeComposer";
+import { HomeLeadMoment } from "@/components/lead/HomeLeadMoment";
 import { HomeRail, HomeRailSkeleton } from "@/components/home/HomeRail";
 import { LedgerStack, LedgerStackSkeleton } from "@/components/home/LedgerStack";
 import { SeasonStrip } from "@/components/home/SeasonStrip";
@@ -76,6 +77,7 @@ export default async function Home() {
   return (
     <div className="bleed-desktop">
       <Live topic="feed" />
+      <HomeLeadMoment user={user} />
       <h1 className="sr-only">Home</h1>
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_304px] lg:items-start lg:gap-x-10">
         <div className="min-w-0">

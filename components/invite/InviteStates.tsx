@@ -20,7 +20,7 @@ export function InviteClosed({ signedIn }: { signedIn: boolean }) {
         Start a line
         <ArrowRightIcon size={18} weight="bold" aria-hidden />
       </Link>
-      <p className="mt-6 text-micro text-ink-3">For fun and IOU tracking only — no real-money gambling.</p>
+      <p className="mt-6 text-micro text-ink-3">For fun and IOU tracking only. No real-money gambling.</p>
     </div>
   );
 }
@@ -74,7 +74,7 @@ export function InviteLocked({
           See the result
         </Link>
       )}
-      <p className="mt-6 text-micro text-ink-3">For fun and IOU tracking only — no real-money gambling.</p>
+      <p className="mt-6 text-micro text-ink-3">For fun and IOU tracking only. No real-money gambling.</p>
     </div>
   );
 }
