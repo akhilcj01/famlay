@@ -3,6 +3,8 @@ import { z } from "zod";
 import { needsWebSearch } from "../nl/parse";
 import { findTeam } from "../odds/teams";
 import type { BetInput, Research } from "../odds/types";
+import { env } from "../env";
+import { webSearchAllowed } from "./models";
 import { aiJson, type AiOptions } from "./openai";
 
 /**
@@ -90,7 +92,8 @@ export async function research(input: BetInput, userId: string | null, opts: AiO
     schemaName: "research",
     schema: p.schema,
     parse: p.parse,
-    webSearch: p.web,
+    // Never on gpt-5-nano (the default): see lib/ai/models.ts. aiJsonOutcome enforces it too.
+    webSearch: p.web && webSearchAllowed(env().OPENAI_MODEL),
     userId,
     ...opts,
   });

@@ -4,11 +4,13 @@ import OpenAI from "openai";
 import { prisma } from "../db";
 import { aiEnabled, env } from "../env";
 import { rateLimit } from "../ratelimit";
+import { webSearchAllowed } from "./models";
 
 /**
  * The one place the app talks to OpenAI. Every call:
  *  - uses the Responses API with a strict JSON schema, low reasoning effort and a small output cap
- *  - only attaches the web_search tool when the caller says real-world reference data helps
+ *  - only attaches the web_search tool when the caller says real-world reference data helps, and
+ *    never for a model without it (gpt-5-nano, the default: see lib/ai/models.ts)
  *  - is cached in the DB by a hash of the normalized prompt for 24h (repeat lookups are free)
  *  - counts against a per-user daily cap (cache hits don't count)
  *  - never throws: aiJsonOutcome reports why it failed; aiJson collapses that to null
@@ -98,9 +100,12 @@ class IncompleteError extends Error {
   }
 }
 
-export async function aiJsonOutcome<T>(c: AiCall<T>): Promise<AiOutcome<T>> {
+export async function aiJsonOutcome<T>(call0: AiCall<T>): Promise<AiOutcome<T>> {
   if (!aiEnabled()) return { ok: false, reason: "disabled" };
   const model = aiModel();
+  // The one gate for the web_search tool: whatever the caller asked, a model without it never gets it.
+  const allowWeb = Boolean(call0.webSearch) && webSearchAllowed(model);
+  const c: AiCall<T> = { ...call0, webSearch: allowWeb, raceWithoutWeb: allowWeb && call0.raceWithoutWeb };
   // Instructions + schema are part of the key so prompt changes never serve stale answers.
   const key = cacheKey([c.kind, model, c.webSearch, c.schemaName, cacheKey([c.instructions, JSON.stringify(c.schema)]), normalizePrompt(c.input), c.cacheExtra]);
 

@@ -9,6 +9,8 @@ import { REFUSE_CATEGORIES } from "../validation";
 import { extractStatedLines } from "../nl/lines";
 import { repairBet } from "../nl/repair";
 import { asBet, type BehaviorCtx, cleanOptions, contentWords, PARSE_ERROR_COPY, precheckClarify, precheckRefusal, refusal, type ParseResult } from "./behavior";
+import { env } from "../env";
+import { webSearchAllowed } from "./models";
 import { aiJsonOutcome, type AiOptions } from "./openai";
 import { research } from "./research";
 
@@ -316,8 +318,8 @@ export async function parseBet(raw: string, ctx: ParseBetCtx): Promise<ParseResu
 
   // Web search only when reference odds actually help: a real pro matchup with no line of the
   // user's own (a stated line is frozen anyway) and not a video game. It races a plain call so
-  // the answer still lands inside the budget.
-  const web = needsWebSearch(text) && !VIDEO_GAME_TEXT.test(text) && fallback.category !== "video_games" && extractStatedLines(text, ctx).length === 0;
+  // the answer still lands inside the budget. Never on gpt-5-nano (the default; lib/ai/models.ts).
+  const web = webSearchAllowed(env().OPENAI_MODEL) && needsWebSearch(text) && !VIDEO_GAME_TEXT.test(text) && fallback.category !== "video_games" && extractStatedLines(text, ctx).length === 0;
   const ask = (clarified: boolean, useWeb: boolean) =>
     aiJsonOutcome({
       kind: "parse",

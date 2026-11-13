@@ -126,10 +126,10 @@ describe("AI decisions", () => {
     if (r.behavior === "bet") expect(r.markets.find((m) => m.kind === "total")?.line).toBe(5.5);
   });
 
-  it("web search only for a real pro game with no line of the user's own, always inside the budget", async () => {
+  it("no web search on gpt-5-nano (the default model), always inside the budget", async () => {
     outcome.mockResolvedValue(ok(BET));
     await parseBet("chiefs vs eagles sunday I take chiefs ml", ctx);
-    expect(outcome.mock.calls[0][0]).toMatchObject({ webSearch: true, raceWithoutWeb: true, retryHint: expect.any(String) });
+    expect(outcome.mock.calls[0][0]).toMatchObject({ webSearch: false, raceWithoutWeb: false, retryHint: expect.any(String) });
     expect(outcome.mock.calls[0][0].deadline - Date.now()).toBeLessThanOrEqual(10_000);
     outcome.mockClear();
     await parseBet("Celtics vs Lakers tonight I got boston -3.5", ctx);
