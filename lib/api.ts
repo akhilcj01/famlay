@@ -44,7 +44,7 @@ export function errorRef(e: unknown): string {
 /** Mask secrets that third-party errors sometimes echo (API keys, bearer tokens, DB URLs). */
 export function redactSecrets(s: string): string {
   let out = s;
-  for (const name of ["OPENAI_API_KEY", "DATABASE_URL"]) {
+  for (const name of ["OPENAI_API_KEY", "DATABASE_URL", "VAPID_PRIVATE_KEY", "CRON_SECRET"]) {
     const v = process.env[name];
     if (v && v.length >= 8) out = out.split(v).join(`[${name}]`);
   }

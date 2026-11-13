@@ -18,6 +18,15 @@ const schema = z.object({
   AI_DAILY_LIMIT: z.coerce.number().int().min(0).max(1000).default(25),
   /** Set to "0" to skip AI phrasing of suggested bets. */
   AI_PHRASE_SUGGESTIONS: z.enum(["0", "1"]).default("1"),
+  /** Web Push (VAPID). Optional: without both keys there is no push, only the in-app inbox. */
+  VAPID_PUBLIC_KEY: z.string().min(20).optional(),
+  VAPID_PRIVATE_KEY: z.string().min(20).optional(),
+  VAPID_SUBJECT: z
+    .string()
+    .refine((s) => s.startsWith("mailto:") || s.startsWith("https://"), "VAPID_SUBJECT must be mailto:… or https://…")
+    .optional(),
+  /** Bearer secret for /api/cron/notifications. Unset: the route always answers 401. */
+  CRON_SECRET: z.string().min(16, "CRON_SECRET must be at least 16 characters").optional(),
 });
 
 export type Env = z.infer<typeof schema>;

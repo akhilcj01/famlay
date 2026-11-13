@@ -5,7 +5,8 @@
  * or cold-start nags.
  *
  * Selection is pure (testable without a DB); `recordNotices` writes the outbox, idempotent on each
- * type's dedupe key ("once per …" caps). Delivery (web push, quiet hours, daily budget) is E13.
+ * type's dedupe key ("once per …" caps). Delivery (web push, quiet hours, 120 s grouping, backoff)
+ * lives in lib/notify-send.ts.
  */
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { fmtSideLabel } from "./market-view";
@@ -21,6 +22,10 @@ export type NoticeIntent = {
   title: string;
   body: string;
   link: string;
+  /** display name of the friend who caused it (used when the sender coalesces a burst) */
+  actor?: string;
+  /** the bet question, for coalesced copy */
+  question?: string;
 };
 
 /** Catalog limits: titles ≤ 30 chars, bodies ≤ 90, names ≤ 12, questions ≤ 40 (clip with an ellipsis). */
@@ -47,6 +52,8 @@ export function selectInvitedToBet(a: { bet: BetRef; creatorName: string; invite
       title: clip(`${name(a.creatorName)} invited you`, 30),
       body: clip(`${question(a.bet.title)}. Pick a side in two taps.`, 90),
       link: `/b/${a.bet.slug}`,
+      actor: a.creatorName,
+      question: a.bet.title,
     }));
 }
 
@@ -65,6 +72,7 @@ export function selectFriendJoined(a: { newUser: { id: string; username: string;
       title: clip(`${name(a.newUser.username)} joined Callit`, 30),
       body: "You're already on the same ledger. Open a line when you want.",
       link: `/rivals/${a.newUser.id}`,
+      actor: a.newUser.username,
     },
   ];
 }
@@ -98,6 +106,8 @@ export function selectOtherSideTaken(a: {
       ? clip(`Your ${fmtSideLabel(side)} is live. Two sides, one ledger.`, 90)
       : clip(`${name(a.actor.username)} locked ${fmtSideLabel(a.actorSide)} on ${question(a.bet.title)}.`, 90),
     link: `/b/${a.bet.slug}`,
+    actor: a.actor.username,
+    question: a.bet.title,
   }));
 }
 
@@ -111,7 +121,7 @@ export async function recordNotices(db: Db, intents: NoticeIntent[]): Promise<nu
     const existing = await db.notification.findUnique({ where: { dedupeKey: i.dedupeKey }, select: { id: true } });
     if (existing) continue;
     try {
-      await db.notification.create({ data: { userId: i.userId, type: i.type, dedupeKey: i.dedupeKey, data: JSON.stringify({ title: i.title, body: i.body, link: i.link }) } });
+      await db.notification.create({ data: { userId: i.userId, type: i.type, dedupeKey: i.dedupeKey, data: JSON.stringify({ title: i.title, body: i.body, link: i.link, actor: i.actor, question: i.question }) } });
       n++;
     } catch {
       // lost a race on the unique dedupe key: already recorded
