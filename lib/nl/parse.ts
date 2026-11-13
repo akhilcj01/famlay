@@ -12,16 +12,22 @@
  */
 import { type Category, CATEGORIES, detectCategory } from "../categories";
 import { formatPct } from "../odds/american";
-import { buildMarket, h2hOdds, shootingOdds, totalMarket, videoGameOdds } from "../odds/models";
+import { buildMarket, h2hOdds, pooledRate, shootingOdds, shrinkRate, totalMarket, videoGameOdds } from "../odds/models";
 import { TEAMS, type TeamRating } from "../odds/teams";
 import type { BetInput, H2HInput, Market, ParsedBet, ShootingInput, VideoGameInput } from "../odds/types";
+import { extractStatedLines, type StatedTotal } from "./lines";
 
 export type ParseCtx = { me?: string; friends?: string[]; vig?: number };
 
 const STOP = new Set(
-  "who which what whoever the a an and or but game games night tonight today tomorrow can will would does do did is are was first most more less fewer faster slower rematch dare o/u ou over under total combined each per with in on at to for of by from it this that these those my our your their his her me i we us they them friend friends players people player team teams match round set best bo vs versus v catan chess fifa fc mario kart burrito pizza".split(
+  "midnight noon morning afternoon evening later now who which what whoever the a an and or but game games night tonight today tomorrow can will would does do did is are was first most more less fewer faster slower rematch dare o/u ou over under total combined each per with in on at to for of by from it this that these those my our your their his her me i we us they them friend friends players people player team teams match round set best bo vs versus v catan chess fifa fc mario kart burrito pizza".split(
     " ",
   ),
+);
+
+/** Verbs and fillers between a shooter and their numbers ("I usually go 8/20", "aj been 8/20"). */
+const STAT_FILLER = new Set(
+  "is am are was been be usually normally typically always often goes go went shoots shoot shot shooting hits hit made makes make at about around like roughly maybe prob probably like averages averaging avg hitting from like n and".split(" "),
 );
 
 export type Extracted = {
@@ -83,24 +89,36 @@ export function extract(raw: string, ctx: ParseCtx = {}): Extracted {
   const text = raw.replace(/\s+/g, " ").trim().slice(0, 280);
   const category = detectCategory(text);
 
-  // Over/under: "O/U 15.5 threes out of 30", "over/under 3.5 goals"
+  // Over/under: "O/U 15.5 threes out of 30", "over/under 3.5 goals", "I like over 220.5" (lib/nl/lines.ts)
   let ou: Extracted["ou"] = null;
-  const ouM = /(?:\bo\s*\/\s*u|\bover\s*[\/-]\s*under|\bover under|\bou)\s*(\d+(?:\.\d+)?)\s*([a-z][a-z' -]*?)?(?:\s+(?:out of|of)\s+(\d+))?\s*(?=$|[,.;!?)]|\s+(?:for|by|between|with|and|combined|total|tonight|today|in)\b)/i.exec(
-    text,
-  );
-  if (ouM) {
-    const unit = (ouM[2] ?? "").replace(/\b(combined|total|made|makes)\b/gi, "").trim();
-    ou = { line: Number(ouM[1]), unit, of: ouM[3] ? Number(ouM[3]) : null };
-    if (Number.isInteger(ou.line)) ou.line += 0.5; // always a hook so there's no push
+  const st = extractStatedLines(text, ctx).find((l): l is StatedTotal => l.type === "total");
+  if (st) {
+    const ofM = new RegExp(`${st.stated.toString().replace(".", "\\.")}\\s*(?:[a-z]+\\s+)?(?:out of|of)\\s+(\\d+)`, "i").exec(text.slice(st.index));
+    const unit = /^(combined|total|made|makes)$/i.test(st.unit) ? "" : st.unit;
+    ou = { line: st.line, unit, of: ofM ? Number(ofM[1]) : null }; // whole numbers are already hooked to .5
   }
 
-  // Shooting-style stats: "AJ 8/20", "Rishi hits 12 for 20"
+  // Shooting-style stats: "AJ 8/20", "Rishi hits 12 for 20", "rishi 12 of 20", "I usually go 8/20", "TJ goes about 6/20".
+  // The shooter is the nearest real name/pronoun before the numbers, skipping verbs and fillers.
   const stats: Extracted["stats"] = [];
-  const statRe = /([\p{L}][\p{L}\p{N}'.-]*)\s+(?:is\s+|shoots\s+|shot\s+|hits\s+|hit\s+|made\s+|makes\s+|went\s+|at\s+)?(\d{1,3})\s*(?:\/|\bfor\b)\s*(\d{1,3})\b/giu;
+  const statRe = /(\d{1,3})\s*(?:\/|\bfor\b|\bof\b|\bout of\b)\s*(\d{1,3})\b/giu;
   for (const m of text.matchAll(statRe)) {
-    const name = canonicalName(m[1], ctx);
-    const made = Number(m[2]);
-    const attempts = Number(m[3]);
+    const before = text.slice(0, m.index).split(/[^\p{L}\p{N}'.-]+/u).filter(Boolean);
+    const prev = before[before.length - 1]?.toLowerCase() ?? "";
+    // "won 7 of 10", "late 3 of last 5", "4 of us" are records/counts, not shooting.
+    if (/^(won|wins|win|beat|beaten|lost|loses|late|early|missed|best|last)$/.test(prev)) continue;
+    const bySlash = /\/|\bfor\b/i.test(m[0]);
+    if (!bySlash && !/\b(shoot\w*|shot|shots|hits?|makes?|made|threes?|3s|free throws?|layups?|jumpers?|from (three|deep|the line))\b|\d\s*\/\s*\d/i.test(text)) continue;
+    let name: string | null = null;
+    for (let i = before.length - 1, seen = 0; i >= 0 && seen < 4 && !name; i--, seen++) {
+      const w = before[i];
+      if (/^\d/.test(w)) break;
+      if (STAT_FILLER.has(w.toLowerCase())) continue;
+      name = canonicalName(w, ctx);
+      if (!name) break;
+    }
+    const made = Number(m[1]);
+    const attempts = Number(m[2]);
     if (name && attempts > 0 && made <= attempts && !stats.some((s) => s.name === name)) stats.push({ name, made, attempts });
   }
 
@@ -139,6 +157,22 @@ export function extract(raw: string, ctx: ParseCtx = {}): Extracted {
     add(m[1], m.index ?? 0);
     add(m[2], (m.index ?? 0) + m[0].length - m[2].length);
   }
+  // "..., vs TJ" / "laundry folded before midnight vs TJ" with no named left side: the speaker.
+  const loneVs = /(?:^|[,;.!?]\s*|\b(?:tonight|today|tomorrow|tn|midnight|noon|\d{1,2}(?:am|pm)))\s*(?:vs\.?|v\.?|versus|against)\s+([\p{L}][\p{L}\p{N}'.-]*)/iu.exec(text);
+  if (loneVs && ctx.me) {
+    add(ctx.me, loneVs.index ?? 0);
+    add(loneVs[1], (loneVs.index ?? 0) + loneVs[0].length - loneVs[1].length);
+  }
+  // "me n tj", "me or jordan", "tj and me"
+  for (const m of text.matchAll(/\b(me|i)\s+(?:n|and|&|or)\s+([\p{L}][\p{L}\p{N}'.-]*)|\b([\p{L}][\p{L}\p{N}'.-]*)\s+(?:n|and|&|or)\s+(me)\b/giu)) {
+    if (m[1]) {
+      add(m[1], m.index ?? 0);
+      add(m[2], (m.index ?? 0) + m[0].length - m[2].length);
+    } else {
+      add(m[3], m.index ?? 0);
+      add(m[4], (m.index ?? 0) + m[0].length - 2);
+    }
+  }
   const listRe = /([\p{Lu}][\p{L}\p{N}'-]*)((?:\s*,\s*[\p{Lu}][\p{L}\p{N}'-]*)+)\s*,?\s+(?:and|&)\s+([\p{Lu}][\p{L}\p{N}'-]*)/gu;
   for (const m of text.matchAll(listRe)) {
     add(m[1], m.index ?? 0);
@@ -166,10 +200,14 @@ export function extract(raw: string, ctx: ParseCtx = {}): Extracted {
 
   // "AJ is way better", "Rishi is favored"
   let favorite: Extracted["favorite"] = null;
-  const favM = /([\p{L}][\p{L}\p{N}'.-]*)\s+is\s+(way |much |a lot |clearly )?(better|favored|the favorite|faster|stronger)/iu.exec(text);
+  const favM = /([\p{L}][\p{L}\p{N}'.-]*)\s*(?:\s(?:is|am|are)|'s|'m|'re)\s+(way |much |a lot |clearly |so much )?(better|favored|the favorite|faster|stronger|quicker)\b/iu.exec(text);
+  const usualM = /\b([\p{L}][\p{L}\p{N}'.-]*)\s+(?:usually|always|normally|typically|mostly)\s+(?:win|wins|beat|beats|smoke|smokes|cook|cooks)\b/iu.exec(text);
   if (favM) {
     const n = canonicalName(favM[1], ctx);
     if (n) favorite = { name: n, strength: favM[2] ? 2 : 1 };
+  } else if (usualM) {
+    const n = canonicalName(usualM[1], ctx);
+    if (n) favorite = { name: n, strength: 1 };
   }
 
   return { text, category, participants, nPlayers, ou, stats, record, bestOf, timeLimit, teams, favorite };
@@ -187,7 +225,7 @@ export const YES_PRIOR: Record<Category, number> = {
   other: 0.5,
 };
 
-const WINNER_LABEL: Record<Category, string> = {
+export const WINNER_LABEL: Record<Category, string> = {
   sports: "Winner",
   video_games: "Match winner",
   board_games: "Who wins the game",
@@ -200,7 +238,7 @@ const WINNER_LABEL: Record<Category, string> = {
 
 export function titleFrom(text: string): string {
   const t = cap(text.replace(/[\s.!?,;]+$/, ""));
-  return t.length <= 90 ? t : `${t.slice(0, 87).trimEnd()}…`;
+  return t.length <= 80 ? t : `${t.slice(0, 78).trimEnd()}…`;
 }
 
 function unitLabel(unit: string) {
@@ -211,7 +249,7 @@ function unitLabel(unit: string) {
  * A total at the user's stated line with no rates to price it: the line is the fair number. A
  * symmetric pmf around it keeps the editor's ± buttons working.
  */
-function statedTotal(key: string, ou: NonNullable<Extracted["ou"]>, vig: number): Market {
+export function statedTotal(key: string, ou: NonNullable<Extracted["ou"]>, vig: number): Market {
   const unit = ou.unit || "total";
   const center = Math.max(0.5, ou.line);
   const n = Math.max(Math.ceil(center * 2) + 2, ou.of ?? 0);
@@ -232,12 +270,26 @@ export function parseBetText(raw: string, ctx: ParseCtx = {}): ParsedBet {
   // 1) Shooting challenge with stats -> binomial model
   if (x.stats.length >= 2) {
     const [a, b] = x.stats;
-    const shotType = (x.ou?.unit || /\b(threes?|three pointers?|free throws?|layups?|penalties|half court)\b/i.exec(x.text)?.[0] || "shots").toLowerCase();
+    const shotType = (x.ou?.unit || /\b(threes?|3s|three pointers?|free throws?|layups?|penalties|half court)\b/i.exec(x.text)?.[0] || "shots").toLowerCase();
     const eachM = /(\d{1,3})\s+(?:[a-z ]+\s)?each/i.exec(x.text);
-    const shotsEach = x.ou?.of ? Math.max(1, Math.round(x.ou.of / 2)) : eachM ? Number(eachM[1]) : Math.max(a.attempts, b.attempts, 10);
+    // Volume: "out of 30" -> 15 each; "20 attempts each"; else a stated combined line implies it
+    // (the fair half-line sits just above the mean); else the larger sample size.
+    const rateSum = (() => {
+      const base = pooledRate({ aMade: a.made, aAttempts: a.attempts, bMade: b.made, bAttempts: b.attempts }) ?? 0.4;
+      return shrinkRate(a.made, a.attempts, base) + shrinkRate(b.made, b.attempts, base);
+    })();
+    const shotsEach = x.ou?.of
+      ? Math.max(1, Math.round(x.ou.of / 2))
+      : eachM
+        ? Number(eachM[1])
+        : x.ou
+          ? Math.max(1, Math.min(200, Math.round((x.ou.line - 0.5) / rateSum)))
+          : Math.max(a.attempts, b.attempts, 10);
     const si: ShootingInput = { template: "SHOOTING", shotType, playerA: a.name, playerB: b.name, aMade: a.made, aAttempts: a.attempts, bMade: b.made, bAttempts: b.attempts, shotsEach };
     const r = shootingOdds(si, vig);
-    markets = r.markets;
+    // The NL box answers the question asked: who makes more, plus the combined total. Per-shooter
+    // totals stay in the shooting template.
+    markets = r.markets.filter((m) => m.key === "ml" || (m.key === "total" && x.ou));
     why.push(...r.why);
     if (x.ou) {
       const base = markets.find((m) => m.key === "total");
@@ -263,7 +315,8 @@ export function parseBetText(raw: string, ctx: ParseCtx = {}): ParsedBet {
       bestOf: x.bestOf ?? 1,
     };
     const r = h2hOdds(hi, vig);
-    markets = r.markets;
+    // The series / match winner only; game-1 and goes-the-distance props stay in the H2H template.
+    markets = r.markets.filter((m) => m.key === "ml");
     why.push(...r.why);
     // A stated line is frozen even when the record drives the moneyline ("also O/U 3.5").
     if (x.ou) {
@@ -390,6 +443,26 @@ export function parseBetText(raw: string, ctx: ParseCtx = {}): ParsedBet {
     input = { template: "ANY", prompt: x.text, participants: people, category: x.category };
   }
 
+  // "first scorer", "who scores first": a yes/no on the first side, leaning with the moneyline.
+  if (/\bfirst (?:to )?(?:score|scorer|goal|basket|bucket|point)\b|\bscores? first\b/i.test(x.text) && markets.length) {
+    const ml = markets.find((m) => m.kind === "moneyline" && m.outcomes.length >= 2);
+    const who = ml?.outcomes[0].label ?? pA;
+    if (who) {
+      const lean = ml ? 0.5 + (ml.outcomes[0].prob / (ml.outcomes[0].prob + ml.outcomes[ml.outcomes.length - 1].prob) - 0.5) * 0.6 : 0.5;
+      markets.push(
+        buildMarket(
+          "first_score",
+          "prop",
+          `${who} scores first`,
+          [
+            { key: "yes", label: "Yes", prob: lean },
+            { key: "no", label: "No", prob: 1 - lean },
+          ],
+          vig,
+        ),
+      );
+    }
+  }
   if (x.timeLimit) {
     const p = YES_PRIOR[x.category] === 0.5 ? 0.5 : 0.45;
     markets.push(

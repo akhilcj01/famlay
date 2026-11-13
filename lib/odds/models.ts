@@ -183,7 +183,7 @@ export const DEFAULT_BASE_RATES: Record<string, number> = {
 };
 
 /** Pseudo-attempts of prior weight when shrinking a small sample toward the base rate. */
-export const PRIOR_WEIGHT = 10;
+export const PRIOR_WEIGHT = 20;
 
 export function baseRateFor(shotType: string): number {
   const k = shotType.trim().toLowerCase();
@@ -194,8 +194,19 @@ export function shrinkRate(made: number, attempts: number, base: number, weight 
   return clampProb((made + base * weight) / (Math.max(0, attempts) + weight));
 }
 
+/**
+ * Both shooters' pooled rate, used as the shrinkage center when both gave a sample. Shrinking
+ * toward it regresses the gap between them (the moneyline) without dragging the combined
+ * expectation away from what their own numbers imply (the total).
+ */
+export function pooledRate(input: Pick<ShootingInput, "aMade" | "aAttempts" | "bMade" | "bAttempts">): number | null {
+  const att = Math.max(0, input.aAttempts) + Math.max(0, input.bAttempts);
+  if (input.aAttempts <= 0 || input.bAttempts <= 0 || att <= 0) return null;
+  return clampProb((input.aMade + input.bMade) / att);
+}
+
 export function shootingOdds(input: ShootingInput, vig = 0, research?: Research | null): OddsResult {
-  const base = research?.baseRate ?? baseRateFor(input.shotType);
+  const base = research?.baseRate ?? pooledRate(input) ?? baseRateFor(input.shotType);
   const pA = shrinkRate(input.aMade, input.aAttempts, base);
   const pB = shrinkRate(input.bMade, input.bAttempts, base);
   const n = Math.max(1, Math.round(input.shotsEach));

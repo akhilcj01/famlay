@@ -1,0 +1,348 @@
+/**
+ * Deterministic post-pass over a parsed bet (model or math), run before anything is shown:
+ *
+ *  1. Participants: "me"/"I" -> the user, known names in their canonical case, junk entries
+ *     ("Friends", "group: ...") dropped, the user dropped when the text never mentions them, and
+ *     real pro teams used as the sides of a real game ("eagles +3.5 vs chiefs").
+ *  2. Market kinds follow the outcome shape (Market.kind is what the app and the eval read):
+ *     Over/Under -> total, Yes/No -> prop, all-participant outcomes -> moneyline (2) / winner (3+).
+ *  3. Every line the user stated (lib/nl/lines.ts) is on the bet exactly: a total the model left
+ *     without `line` or at another number is re-lined; a missing one is added at the user's number
+ *     as the fair line. Spreads and handicaps ride on a two-way moneyline with `line` set and the
+ *     signed number in both outcome labels ("Celtics -3.5" / "Lakers +3.5").
+ *  4. A head-to-head prompt ("A vs B", "who finishes first", "4 of us") always has its winner
+ *     market, even when the model only priced the stated total.
+ *
+ * Pure and framework-free. Never removes a market the user asked for; only adds, re-lines or
+ * replaces a market that already carried the user's number.
+ */
+import { clampProb } from "../odds/american";
+import { buildMarket, repriceTotal } from "../odds/models";
+import type { Market, ParsedBet } from "../odds/types";
+import { extractStatedLines, OTHER, type StatedSpread, type StatedTotal } from "./lines";
+import { extract, statedTotal, WINNER_LABEL } from "./parse";
+import { proTeamsIn, resolveTeam, teamsMatching } from "./proteams";
+
+export type RepairCtx = { me?: string; friends?: string[]; vig?: number };
+
+const numbersIn = (s: string) => [...s.matchAll(/[-+]?\d+(?:\.\d+)?/g)].map((m) => Number(m[0]));
+const nameKey = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize("NFKC")
+    .replace(/[’']s\b/g, "")
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/[-+]?\d+(?:\.\d+)?/g, " ")
+    .replace(/[^\p{L}\p{N} ]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+const sameName = (a: string, b: string) => {
+  const x = nameKey(a),
+    y = nameKey(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  const tx = x.split(" "),
+    ty = y.split(" ");
+  return tx.every((t) => ty.includes(t)) || ty.every((t) => tx.includes(t));
+};
+const fmtSigned = (n: number) => (n > 0 ? `+${n}` : `${n}`);
+const cap = (s: string) => (s && /^[a-z]/.test(s) ? s[0].toUpperCase() + s.slice(1) : s);
+
+export const isOverUnder = (m: Pick<Market, "outcomes">) =>
+  m.outcomes.length === 2 && m.outcomes.some((o) => /^over\b/i.test(o.label.trim())) && m.outcomes.some((o) => /^under\b/i.test(o.label.trim()));
+export const isYesNo = (m: Pick<Market, "outcomes">) =>
+  m.outcomes.length === 2 && m.outcomes.some((o) => /^yes\b/i.test(o.label.trim())) && m.outcomes.some((o) => /^no\b/i.test(o.label.trim()));
+
+const JUNK = /^(friends?|the friends|group|the group|everyone|everybody|all|the field|field|others?|crew|squad|the boys|opponents?|n\/a|na|none|unknown|tbd|someone|somebody|user|the user|bettor|you|him|her|them)$/i;
+/** The speaker is in the text: I/me/we, or a clause that opens with "vs X" ("..., vs TJ"). */
+const SPEAKER = /\b(i|me|my|myself|mine|i'm|im|i'll|ill|i've|ive|i'd|we|us|our|ours)\b|(?:^|[,;.!?]\s*)(?:vs\.?|versus|against)\s/i;
+const VIDEO_GAME = /\b(2k\d*|nba ?2k|madden|fifa|fc ?\d\d|fc\d\d|nhl ?\d\d|mlb the show|the show \d\d|mario|smash|video ?game|xbox|ps5|playstation|switch)\b/i;
+const H2H_SIGNAL =
+  /\b(vs\.?|v\.?|versus|against|race|who|whoever|first to|first one|beat|beats|better than|faster than|winner|wins?|loser|loses|me or|or me|1v1|1 ?on ?1|head to head|h2h|showdown|duel)\b|\b\d+\s*(players|of us|people|ppl|way)\b/i;
+/** "me n tj", "tj and me": two people named together in a game or sport. */
+const PAIR_WITH_ME = /\b(me|i)\s+(n|and|&)\s+[\p{L}]|\b[\p{L}][\p{L}\p{N}'.-]*\s+(n|and|&)\s+me\b/iu;
+const H2H_PROP = /\b(first|wins?|beats?|faster|more|most|before|outlasts?|longer)\b/i;
+
+/** Canonical participant list: the user for me/I, known names in their own case, no junk, no dupes. */
+export function cleanParticipants(list: string[], text: string, ctx: RepairCtx, markets: Market[] = []): string[] {
+  const known = [ctx.me, ...(ctx.friends ?? [])].filter((n): n is string => !!n);
+  const out: string[] = [];
+  for (const raw of list) {
+    let p = raw.replace(/\s+/g, " ").trim();
+    if (!p || p.length > 40 || /[:;]|,/.test(p) || /^group\b/i.test(p) || JUNK.test(p)) continue;
+    if (/^(me|i|myself|i'm|im)$/i.test(p)) {
+      if (!ctx.me) continue;
+      p = ctx.me;
+    }
+    p = known.find((k) => k.toLowerCase() === p.toLowerCase()) ?? p;
+    // "chiefs" -> "Chiefs": a real team in its own name.
+    const team = /^[a-z]/.test(p) ? teamsMatching(p).filter((t) => t.nickname.toLowerCase() === p.toLowerCase())[0] : undefined;
+    if (team) p = team.nickname;
+    if (!out.some((o) => o.toLowerCase() === p.toLowerCase())) out.push(p);
+  }
+  // A solo claim about the speaker ("I always forget"): the user is the one side.
+  if (!out.length && ctx.me && SPEAKER.test(text)) out.push(ctx.me);
+  // The speaker is only a side when the text says so (I/me/we) or names them.
+  if (ctx.me && out.length >= 2 && out.includes(ctx.me)) {
+    const named = new RegExp(`\\b${ctx.me.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(text);
+    const usedInMarkets = markets.some((m) => m.outcomes.some((o) => sameName(o.label, ctx.me!)));
+    if (!named && !SPEAKER.test(text) && !usedInMarkets) out.splice(out.indexOf(ctx.me), 1);
+  }
+  return out;
+}
+
+/** Market kind from what the outcomes say, not from what the model called it. */
+export function normalizeKind(m: Market, participants: string[]): Market {
+  if (isOverUnder(m)) {
+    const outcomes = /^over/i.test(m.outcomes[0].label.trim()) ? m.outcomes : [m.outcomes[1], m.outcomes[0]];
+    const line = m.line ?? [...outcomes.flatMap((o) => numbersIn(o.label)), ...numbersIn(m.label)].map(Math.abs).find((n) => n > 0);
+    return { ...m, kind: "total", outcomes, ...(line != null ? { line } : {}) };
+  }
+  if (isYesNo(m)) {
+    const outcomes = /^yes/i.test(m.outcomes[0].label.trim()) ? m.outcomes : [m.outcomes[1], m.outcomes[0]];
+    return { ...m, kind: "prop", outcomes };
+  }
+  const allNames = m.outcomes.length >= 2 && m.outcomes.every((o) => participants.some((p) => sameName(o.label, p)));
+  if (allNames && (m.kind === "prop" || m.kind === "custom" || m.kind === "winner" || m.kind === "moneyline")) {
+    return { ...m, kind: m.outcomes.length === 2 ? "moneyline" : "winner" };
+  }
+  return m;
+}
+
+const isHeadToHead = (m: Market) => (m.kind === "moneyline" || m.kind === "winner") && m.outcomes.length >= 2 && !isYesNo(m) && !isOverUnder(m);
+
+function relineTotal(m: Market, s: StatedTotal, vig: number): Market {
+  if (m.dist && m.dist.length > s.line) return { ...repriceTotal(m, s.line, vig), oddsSource: m.oddsSource };
+  const keepProbs = m.line == null || m.line === s.line || m.line === s.stated;
+  const relabel = (label: string, side: "Over" | "Under") => {
+    const rest = label.replace(/^(over|under)\s*[-+]?\d*(?:\.\d+)?/i, "").trim();
+    return `${side} ${s.line}${rest ? ` ${rest}` : ""}`;
+  };
+  const probs = keepProbs ? m.outcomes.map((o) => o.prob) : [0.5, 0.5];
+  const label = numbersIn(m.label).length ? m.label.replace(/\d+(?:\.\d+)?/, String(s.line)) : `${m.label} ${s.line}`.trim();
+  return {
+    ...buildMarket(
+      m.key,
+      "total",
+      label,
+      m.outcomes.map((o, i) => ({ key: o.key, label: relabel(o.label, i === 0 ? "Over" : "Under"), prob: probs[i] })),
+      vig,
+      { line: s.line, ...(m.unit || s.unit ? { unit: m.unit || s.unit } : {}) },
+    ),
+    oddsSource: m.oddsSource,
+  };
+}
+
+function uniqueKey(markets: Market[], want: string): string {
+  if (!markets.some((m) => m.key === want)) return want;
+  for (let i = 2; ; i++) if (!markets.some((m) => m.key === `${want}${i}`)) return `${want}${i}`;
+}
+
+/** Probability that side A wins a two-way head-to-head, from text hints ("I am better", "AJ is way faster"). */
+function hintedProb(a: string, b: string, text: string, ctx: RepairCtx): number {
+  const fav = extract(text, ctx).favorite;
+  if (!fav) return 0.5;
+  const edge = fav.strength === 2 ? 0.7 : 0.6;
+  return sameName(fav.name, a) ? edge : sameName(fav.name, b) ? 1 - edge : 0.5;
+}
+
+function resolveSubject(s: StatedSpread, participants: string[], text: string, ctx: RepairCtx): { subject: string; other: string } {
+  const teams = proTeamsIn(text);
+  let subject: string | null = null;
+  if (s.subject === OTHER) subject = participants.find((p) => p !== ctx.me) ?? null;
+  else {
+    subject = participants.find((p) => sameName(p, s.subject)) ?? null;
+    if (!subject) {
+      const team = resolveTeam(s.subject, teams);
+      if (team) subject = participants.find((p) => sameName(p, team.nickname)) ?? team.nickname;
+    }
+    subject ??= cap(s.subject);
+  }
+  if (!subject) subject = participants[0] ?? "Favorite";
+  let other = participants.find((p) => !sameName(p, subject!)) ?? null;
+  if (!other) {
+    const t = teams.find((x) => !sameName(x.nickname, subject!));
+    other = t?.nickname ?? (s.subject === OTHER ? "Opponent" : ctx.me && !sameName(ctx.me, subject) ? ctx.me : "Opponent");
+  }
+  return { subject, other };
+}
+
+/**
+ * A two-way moneyline whose sides are the clubs ("Celtics" / "Lakers") on a video-game bet between
+ * two players: relabel to "Player (Club)" using "I have/got X" in the text (the other player has
+ * the other club). Unchanged when the text does not say who has which club.
+ */
+function clubsToPlayers(m: Market, players: string[], text: string, ctx: RepairCtx): Market {
+  if (!isHeadToHead(m) || m.outcomes.length !== 2 || m.outcomes.some((o) => players.some((p) => sameName(o.label, p)))) return m;
+  const mine = /\b(?:i|me|i'm|im)\s+(?:have|got|get|take|took|am|play|playing|with|on|picked|pick)\s+(?:the\s+)?([\p{L}][\p{L}\p{N}'.-]*)/iu.exec(text)?.[1];
+  if (!mine || !ctx.me || !players.includes(ctx.me)) return m;
+  const club = resolveTeam(mine, proTeamsIn(text));
+  const i = m.outcomes.findIndex((o) => sameName(o.label, mine) || (club != null && sameName(o.label, club.nickname)));
+  if (i < 0) return m;
+  const other = players.find((p) => p !== ctx.me)!;
+  return {
+    ...m,
+    outcomes: m.outcomes.map((o, j) => ({ ...o, label: `${j === i ? ctx.me : other} (${o.label})` })),
+  };
+}
+
+export function repairBet(bet: ParsedBet, raw: string, ctx: RepairCtx = {}): ParsedBet {
+  const text = raw.replace(/\s+/g, " ").trim();
+  const vig = ctx.vig ?? 0;
+  const stated = extractStatedLines(text, ctx);
+  const totals = stated.filter((s): s is StatedTotal => s.type === "total");
+  const spreads = stated.filter((s): s is StatedSpread => s.type === "spread");
+  const videoGame = bet.category === "video_games" || VIDEO_GAME.test(text);
+
+  // ---- 1. participants ----
+  let participants = cleanParticipants(bet.participants, text, ctx, bet.markets);
+  const teams = proTeamsIn(text);
+  if (!videoGame && teams.length >= 2 && (/\b(vs\.?|v\.?|versus|against|at|@)\b/i.test(text) || spreads.length)) {
+    const names = teams.slice(0, 2).map((t) => t.nickname);
+    if (!names.every((n) => participants.some((p) => sameName(p, n)))) participants = names;
+  }
+
+  // ---- 2. kinds by outcome shape ("Me" outcome -> the user's name first) ----
+  const meLabel = (l: string) => (ctx.me && /^(me|i|myself)$/i.test(l.trim()) ? ctx.me : l);
+  let markets = bet.markets.map((m) => normalizeKind({ ...m, outcomes: m.outcomes.map((o) => ({ ...o, label: meLabel(o.label) })) }, participants));
+
+  // ---- 3a. stated totals ----
+  for (const s of totals) {
+    const ts = markets.filter((m) => m.kind === "total");
+    if (ts.some((m) => m.line === s.line)) continue;
+    const target =
+      ts.find((m) => m.line == null) ??
+      ts.find((m) => m.line === s.stated) ??
+      ts.find((m) => [m.label, ...m.outcomes.map((o) => o.label)].some((l) => numbersIn(l).some((n) => Math.abs(n) === s.stated || Math.abs(n) === s.line))) ??
+      (totals.length === 1 && ts.length === 1 ? ts[0] : undefined);
+    if (target) {
+      markets = markets.map((m) => (m === target ? relineTotal(m, s, vig) : m));
+    } else {
+      const added: Market = { ...statedTotal(uniqueKey(markets, "total_user"), { line: s.line, unit: s.unit, of: null }, vig), oddsSource: "math" };
+      markets.push(added);
+    }
+  }
+
+  // ---- 3b. stated spreads / handicaps ----
+  for (const s of spreads) {
+    const { subject, other } = resolveSubject(s, participants, text, ctx);
+    const abs = Math.abs(s.line);
+    const carrier = markets.find(
+      (m) => m.kind !== "total" && [m.label, ...m.outcomes.map((o) => o.label)].some((l) => numbersIn(l).some((n) => Math.abs(n) === abs)),
+    );
+    let p = 0.5;
+    if (carrier) {
+      if (isYesNo(carrier)) {
+        const yes = carrier.outcomes.find((o) => /^yes/i.test(o.label))!.prob;
+        p = sameName(carrier.label, other) && !sameName(carrier.label, subject) ? 1 - yes : yes;
+      } else if (carrier.outcomes.length === 2) {
+        const i = carrier.outcomes.findIndex((o) => sameName(o.label, subject));
+        const j = carrier.outcomes.findIndex((o) => sameName(o.label, other));
+        if (i >= 0) p = carrier.outcomes[i].prob;
+        else if (j >= 0) p = 1 - carrier.outcomes[j].prob;
+      }
+    }
+    // A user-quoted spread is a proposal near the fair number: never price it as a lock.
+    p = Math.min(0.65, Math.max(0.35, clampProb(p)));
+    const pro = teams.some((t) => sameName(t.nickname, subject) || sameName(t.nickname, other));
+    const spread: Market = {
+      ...buildMarket(
+        "spread",
+        "moneyline",
+        pro ? "Spread" : "Handicap",
+        [
+          { key: "a", label: `${subject} ${fmtSigned(s.line)}`, prob: p },
+          { key: "b", label: `${other} ${fmtSigned(-s.line)}`, prob: 1 - p },
+        ],
+        vig,
+        { line: s.line, unit: "points" },
+      ),
+      oddsSource: carrier?.oddsSource ?? "math",
+    };
+    markets = markets.filter((m) => m !== carrier);
+    spread.key = uniqueKey(markets, "spread");
+    const mlAt = markets.findIndex((m) => isHeadToHead(m) && m.line == null);
+    markets.splice(mlAt >= 0 ? mlAt + 1 : 0, 0, spread);
+    for (const n of [subject, other]) if (n !== "Opponent" && !participants.some((x) => sameName(x, n))) participants.push(n);
+  }
+
+  // ---- 4. the head-to-head market ----
+  // Video games: "I have Boston vs AJ" -> a club-labelled moneyline is really the two players.
+  if (videoGame && participants.length === 2) markets = markets.map((m) => clubsToPlayers(m, participants, text, ctx));
+  const hasSpread = markets.some((m) => m.key.startsWith("spread"));
+  const sides = participants.filter((p) => !JUNK.test(p));
+  const competitive = ["sports", "video_games", "board_games", "fitness"].includes(bet.category) || videoGame;
+  const h2h = H2H_SIGNAL.test(text) || (competitive && PAIR_WITH_ME.test(text));
+  if (!hasSpread && sides.length >= 2 && h2h && !markets.some(isHeadToHead)) {
+    const label = WINNER_LABEL[bet.category as keyof typeof WINNER_LABEL] ?? "Winner";
+    if (sides.length === 2) {
+      const [a, b] = sides;
+      const disguised = markets.findIndex(
+        (m) => isYesNo(m) && H2H_PROP.test(m.label) && (sameName(m.label, a) !== sameName(m.label, b) || [a, b].filter((n) => nameKey(m.label).split(" ").includes(nameKey(n))).length === 1),
+      );
+      let pA = hintedProb(a, b, text, ctx);
+      let src: Market["oddsSource"] = "math";
+      if (disguised >= 0) {
+        const m = markets[disguised];
+        const yes = m.outcomes.find((o) => /^yes/i.test(o.label))!.prob;
+        const aNamed = nameKey(m.label).split(" ").includes(nameKey(a)) || sameName(m.label, a);
+        pA = aNamed ? yes : 1 - yes;
+        src = m.oddsSource;
+        markets.splice(disguised, 1);
+      }
+      markets.unshift({
+        ...buildMarket(
+          uniqueKey(markets, "ml"),
+          "moneyline",
+          label,
+          [
+            { key: "a", label: a, prob: clampProb(pA) },
+            { key: "b", label: b, prob: 1 - clampProb(pA) },
+          ],
+          vig,
+        ),
+        oddsSource: src,
+      });
+    } else {
+      const field = sides.slice(0, 8);
+      markets.unshift({
+        ...buildMarket(
+          uniqueKey(markets, "winner"),
+          "winner",
+          label,
+          field.map((p, i) => ({ key: `p${i}`, label: p, prob: 1 })),
+          vig,
+        ),
+        oddsSource: "math",
+      });
+    }
+  }
+
+  // ---- keys stay unique, at most 5 markets ----
+  const seen = new Set<string>();
+  markets = markets.slice(0, 5).map((m) => {
+    if (!seen.has(m.key)) {
+      seen.add(m.key);
+      return m;
+    }
+    let k = 2;
+    while (seen.has(`${m.key}${k}`)) k++;
+    seen.add(`${m.key}${k}`);
+    return { ...m, key: `${m.key}${k}` };
+  });
+
+  const title = cleanTitle(bet.title);
+  const input = bet.input.template === "ANY" ? { ...bet.input, participants } : bet.input;
+  return { ...bet, title, participants, markets, input };
+}
+
+/** Share-surface title: <= 80 chars, no emoji. */
+export function cleanTitle(t: string): string {
+  const s = t
+    .replace(/\p{Extended_Pictographic}/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (s.length <= 80) return s || "Custom bet";
+  const cut = s.slice(0, 79);
+  return `${cut.slice(0, cut.lastIndexOf(" ") > 50 ? cut.lastIndexOf(" ") : 79).trimEnd()}…`;
+}

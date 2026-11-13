@@ -206,7 +206,7 @@ describe("Soccer Poisson model", () => {
 
 describe("Shooting props (binomial)", () => {
   it("shrinks small samples to the base rate", () => {
-    expect(shrinkRate(8, 20, 0.33)).toBeCloseTo((8 + 3.3) / 30, 6);
+    expect(shrinkRate(8, 20, 0.33)).toBeCloseTo((8 + 0.33 * 20) / 40, 6);
     expect(shrinkRate(0, 0, 0.33)).toBeCloseTo(0.33, 6);
   });
   it("AJ 8/20 vs Rishi 12/20 over 15 each", () => {
