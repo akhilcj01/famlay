@@ -45,6 +45,7 @@ export function BetBoard({
   initialToast,
   before,
   after,
+  railIdle,
 }: {
   markets: MarketView[];
   offeredById: Record<string, string>;
@@ -74,6 +75,8 @@ export function BetBoard({
   initialToast?: string | null;
   before?: ReactNode;
   after?: ReactNode;
+  /** desktop slip when nothing is selected: who's on each side and the line history (server-rendered, §4.14) */
+  railIdle?: ReactNode;
 }) {
   const open = status === "OPEN";
   const reduce = useReducedMotion();
@@ -224,7 +227,8 @@ export function BetBoard({
             <div>
               <p className="title-md">{open ? "Pick a side" : status === "VOID" ? "Voided" : "Final"}</p>
               <p className="mt-1 text-label text-ink-2">{open ? "Tap a price to fill your slip. Odds lock at the price you see." : "This bet is closed."}</p>
-              <p className="mt-4 text-label">{stakeLabel}</p>
+              {railIdle}
+              <p className="mt-5 border-t border-line pt-4 text-label">{stakeLabel}</p>
               {markets[0] && (
                 <div className="mt-3">
                   <SettleRule text={markets[0].rule} />

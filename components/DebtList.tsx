@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckIcon } from "@phosphor-icons/react";
+import { CheckCircleIcon, CheckIcon } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
@@ -20,6 +20,8 @@ export type Debt = {
   canUnmark?: boolean;
   from: { id: string; username: string; emoji?: string };
   to: { id: string; username: string; emoji?: string };
+  /** which bet it came from ("Akhil vs TJ · FC 26"), shown under the direction on the rivalry page */
+  note?: string;
 };
 
 /** Re-render every `ms` so countdowns stay live. */
@@ -99,11 +101,13 @@ function DebtRow({ t, meId }: { t: Debt; meId: string | null }) {
         <Monogram id={t.from.id} name={t.from.username} size={32} />
         <div className="min-w-0 flex-1">
           <p className="truncate text-body">{who}</p>
-          {settleable && <p className="text-micro text-ink-3">{IOU_DISCLAIMER}</p>}
+          {(t.note || settleable) && <p className="truncate text-label text-ink-3">{[t.note, settleable ? IOU_DISCLAIMER : null].filter(Boolean).join(" · ")}</p>}
         </div>
         <span className={cn("num-md shrink-0", paid && "text-ink-3 line-through")}>{minus(formatStake(t.amount, t.stakeType))}</span>
       </div>
 
+      {/* The action line only exists when there's something to do or say (no empty band under a points row). */}
+      {(paid || (mine && settleable)) && (
       <div className="mt-2 flex min-h-11 items-center justify-end gap-3 pl-11">
         <AnimatePresence mode="wait" initial={false}>
           {paid ? (
@@ -150,6 +154,7 @@ function DebtRow({ t, meId }: { t: Debt; meId: string | null }) {
           ) : null}
         </AnimatePresence>
       </div>
+      )}
       {arm === "unpay" && <p className="mt-1 text-right text-label text-ink-2">Mark this unpaid? {other} will see the IOU come back.</p>}
       {arm === "pay" && !busy && <p className="mt-1 text-right text-label text-ink-2">Callit doesn&apos;t move money. This records that you two squared up. {other} will see it.</p>}
       {msg && (
@@ -192,10 +197,12 @@ export function SettleUpAll({ ids, label }: { ids: string[]; label: string }) {
             else router.refresh();
           });
         }}
-        className="press h-[52px] w-full rounded-[10px] bg-ink text-body font-semibold text-bg disabled:opacity-50"
+        className="press flex h-[52px] w-full items-center justify-center gap-2 rounded-[10px] bg-ink text-body font-semibold text-bg disabled:opacity-50"
       >
+        {!busy && !arm && <CheckCircleIcon size={20} aria-hidden />}
         {busy ? "Saving…" : arm ? `Confirm: clear ${ids.length} IOU${ids.length === 1 ? "" : "s"}` : label}
       </button>
+      {arm && !busy && <p className="mt-2 text-label text-ink-2">Callit doesn&apos;t move money. This records that you two squared up off the app.</p>}
       {error && <p className="mt-2 text-label text-no">{error}</p>}
     </div>
   );

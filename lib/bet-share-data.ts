@@ -39,17 +39,18 @@ export async function loadBetPage(db: PrismaClient, slug: string) {
   });
 }
 
-export type BetAmounts = { stakeAmount: number; pickNet: Map<string, number>; transferAmount: Map<string, number> };
+export type BetAmounts = { stakeAmount: number; pickStake: Map<string, number>; pickNet: Map<string, number>; transferAmount: Map<string, number> };
 
-/** Insiders only: the stake, each pick's settled net and each transfer's amount, keyed by id. */
+/** Insiders only: the stake, each pick's stake and settled net, and each transfer's amount, keyed by id. */
 export async function betAmounts(db: PrismaClient, betId: string): Promise<BetAmounts> {
   const [bet, picks, transfers] = await Promise.all([
     db.bet.findUniqueOrThrow({ where: { id: betId }, select: { stakeAmount: true } }),
-    db.pick.findMany({ where: { betId }, select: { id: true, net: true } }),
+    db.pick.findMany({ where: { betId }, select: { id: true, stake: true, net: true } }),
     db.transfer.findMany({ where: { betId }, select: { id: true, amount: true } }),
   ]);
   return {
     stakeAmount: bet.stakeAmount,
+    pickStake: new Map(picks.map((p) => [p.id, p.stake])),
     pickNet: new Map(picks.map((p) => [p.id, p.net])),
     transferAmount: new Map(transfers.map((t) => [t.id, t.amount])),
   };

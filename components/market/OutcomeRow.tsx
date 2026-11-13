@@ -1,6 +1,6 @@
 "use client";
 
-import { fmtImplied, fmtSideLabel, moveFromHistory } from "@/lib/market-view";
+import { fmtImplied, fmtOdds, fmtSideLabel, moveFromHistory } from "@/lib/market-view";
 import { cn } from "@/lib/util";
 import { Delta } from "./Delta";
 import { AvatarStack } from "./Monogram";
@@ -22,6 +22,7 @@ export function OutcomeRow({
   state,
   note,
   onPick,
+  quoteOnly,
 }: {
   outcome: OutcomeView;
   tone: "yes" | "no" | "neutral";
@@ -33,6 +34,8 @@ export function OutcomeRow({
   /** a quiet line under the label, e.g. "TJ took this side" on an invite */
   note?: string | null;
   onPick?: () => void;
+  /** show the price as a quote, not a button (invite landing: the action card is the one way to pick) */
+  quoteOnly?: boolean;
 }) {
   const move = moveFromHistory(outcome.history, outcome.prob);
   const pct = Math.min(99, Math.max(1, Math.round(outcome.prob * 100)));
@@ -56,7 +59,19 @@ export function OutcomeRow({
           </span>
           <Delta move={move} className="mt-0.5" />
         </div>
-        <PriceButton odds={outcome.odds} tone={tone} selected={selected} locked={locked} disabled={disabled} onClick={onPick} label={outcome.label} />
+        {quoteOnly ? (
+          <span
+            className={cn(
+              "num-md flex h-11 min-w-24 shrink-0 items-center justify-center rounded-[10px] px-3 transition-shadow duration-[var(--dur-2)]",
+              selected ? "bg-surface-3 text-ink shadow-[inset_0_0_0_1.5px_var(--color-ink)]" : "text-ink-2",
+            )}
+            aria-label={`${fmtSideLabel(outcome.label)} at ${fmtOdds(outcome.odds)}${selected ? ", your pick" : ""}`}
+          >
+            {fmtOdds(outcome.odds)}
+          </span>
+        ) : (
+          <PriceButton odds={outcome.odds} tone={tone} selected={selected} locked={locked} disabled={disabled} onClick={onPick} label={outcome.label} />
+        )}
       </div>
       <div className="mt-2.5 h-0.5 w-full overflow-hidden rounded-full bg-line-strong" aria-hidden>
         <div className={cn("h-full rounded-full transition-[width] duration-[400ms]", state === "won" ? "bg-yes" : "bg-ink-3")} style={{ width: `${pct}%` }} />

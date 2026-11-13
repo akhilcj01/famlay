@@ -144,7 +144,9 @@ export function InviteLanding({
             {iouNote && <span className="text-micro text-ink-3">{iouNote}</span>}
           </p>
         </div>
-        <MarketTile market={market} open selectedOutcomeId={selected} onPick={holding ? undefined : tapSide} notes={notes} hideMeta className="pt-3" />
+        {/* One way to pick (§4.14): with 2-3 sides the action card's take buttons are the picker and the
+            tile shows prices as quotes; longer lists keep the tile's own price buttons and no dock buttons. */}
+        <MarketTile market={market} open selectedOutcomeId={selected} onPick={dockSides || holding ? undefined : tapSide} quoteOnly={dockSides} notes={notes} hideMeta className="pt-3" />
       </div>
       {moreLines > 0 && <p className="mt-2 px-1 text-label text-ink-3">{moreLines === 1 ? "1 more line" : `${moreLines} more lines`} on the bet once you&apos;re in.</p>}
 

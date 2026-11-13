@@ -261,6 +261,16 @@ input[type="range"] {
   animation-play-state: paused;
 }
 
+/* Ahead/behind bars (§3.2, §4.14): fill from the left once, dur-5, transform only. */
+@keyframes bar-in {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+.bar-in {
+  transform-origin: left center;
+  animation: bar-in var(--dur-5) var(--ease-out) both;
+}
+
 @keyframes wrapfill {
   from { width: 0; }
   to { width: 100%; }

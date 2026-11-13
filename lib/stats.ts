@@ -89,7 +89,59 @@ export type RivalryGame = {
   theirPick: string;
   result: "W" | "L" | "P";
   at: Date;
+  /** the viewer's net on this pick, in the bet's stake (participants only: the viewer is always one here) */
+  net?: number;
+  stakeType?: string;
+  /** what the creator typed or said, for "Call a rematch" (falls back to the title) */
+  prompt?: string | null;
 };
+
+/** A head-to-head pick that hasn't settled: both of you are on opposite sides of a live market. */
+export type RivalryOpenGame = Omit<RivalryGame, "result" | "net"> & { myProb: number; myOdds: number };
+
+export type H2HPick = { userId: string; betId: string; marketId: string; outcomeId: string; result: string; createdAt: Date; settledAt: Date | null };
+export type H2HGame = {
+  opponentId: string;
+  betId: string;
+  marketId: string;
+  /** null while the market is open */
+  result: "W" | "L" | "P" | null;
+  /** settle time for decided games, else the later of the two picks */
+  at: Date;
+};
+
+/**
+ * Pure: every head-to-head game for `meId`, one per (market, opponent). Same rule as rivalry():
+ * a game counts only when both of you picked the same market on opposite sides; each person's first
+ * pick on that market is the one that counts. Open (pending) games come back with result null.
+ */
+export function headToHeadGames(meId: string, picks: H2HPick[]): H2HGame[] {
+  const byMarket = new Map<string, H2HPick[]>();
+  for (const p of picks) {
+    const xs = byMarket.get(p.marketId) ?? [];
+    xs.push(p);
+    byMarket.set(p.marketId, xs);
+  }
+  const out: H2HGame[] = [];
+  for (const xs of byMarket.values()) {
+    const first = new Map<string, H2HPick>();
+    for (const p of [...xs].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) if (!first.has(p.userId)) first.set(p.userId, p);
+    const mine = first.get(meId);
+    if (!mine) continue;
+    for (const [opponentId, theirs] of first) {
+      if (opponentId === meId || theirs.outcomeId === mine.outcomeId) continue;
+      const pending = mine.result === "PENDING";
+      out.push({
+        opponentId,
+        betId: mine.betId,
+        marketId: mine.marketId,
+        result: pending ? null : mine.result === "WIN" ? "W" : mine.result === "LOSS" ? "L" : "P",
+        at: pending ? new Date(Math.max(mine.createdAt.getTime(), theirs.createdAt.getTime())) : (mine.settledAt ?? mine.createdAt),
+      });
+    }
+  }
+  return out;
+}
 
 export type StreakKind = "W" | "L";
 export type H2HStreak = { kind: StreakKind; count: number };
@@ -202,30 +254,35 @@ export async function rivalry(db: PrismaClient, meId: string, themId: string) {
     orderBy: { createdAt: "desc" },
   });
   const games: RivalryGame[] = [];
+  const openGames: RivalryOpenGame[] = [];
   let open = 0;
   for (const p of myPicks) {
     const theirs = p.market.picks[0];
     if (!theirs || theirs.outcomeId === p.outcomeId) continue; // same side → not a rivalry game
-    if (p.result === "PENDING") {
-      open++;
-      continue;
-    }
-    games.push({
+    const base = {
       betId: p.betId,
       slug: p.bet.slug,
       title: p.bet.title,
       market: p.market.label,
       myPick: p.outcome.label,
       theirPick: theirs.outcome.label,
-      result: p.result === "WIN" ? "W" : p.result === "LOSS" ? "L" : "P",
-      at: p.settledAt ?? p.createdAt,
-    });
+      stakeType: p.bet.stakeType,
+      prompt: p.bet.prompt,
+    };
+    if (p.result === "PENDING") {
+      open++;
+      openGames.push({ ...base, at: p.createdAt, myProb: p.outcome.prob, myOdds: p.odds });
+      continue;
+    }
+    games.push({ ...base, result: p.result === "WIN" ? "W" : p.result === "LOSS" ? "L" : "P", at: p.settledAt ?? p.createdAt, net: p.net });
   }
   games.sort((a, b) => b.at.getTime() - a.at.getTime());
+  openGames.sort((a, b) => b.at.getTime() - a.at.getTime());
   const wins = games.filter((g) => g.result === "W").length;
   const losses = games.filter((g) => g.result === "L").length;
   const unpaid = transfers.filter((t) => !t.paidAt);
-  return { net, outstanding, unpaid, transfers, wins, losses, open, games, last10: games.slice(0, 10), streak: headToHeadStreak(games) };
+  const pushes = games.filter((g) => g.result === "P").length;
+  return { net, outstanding, unpaid, transfers, wins, losses, pushes, open, games, openGames, last10: games.slice(0, 10), streak: headToHeadStreak(games) };
 }
 
 /** Everyone you've taken the other side against, or exchanged stakes with. */

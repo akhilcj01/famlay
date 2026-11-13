@@ -11,6 +11,7 @@ import type { PendingLine } from "@/components/LinePanel";
 import { Live } from "@/components/Live";
 import { LeadMarket } from "@/components/market/LeadMarket";
 import { Monogram } from "@/components/market/Monogram";
+import { SlipIdle } from "@/components/market/SlipIdle";
 import { SourceTag } from "@/components/market/SourceTag";
 import type { MarketView } from "@/components/market/types";
 import { SettlePanel, type ProposalView } from "@/components/SettlePanel";
@@ -23,6 +24,7 @@ import { templateHref } from "@/lib/catalog-bet";
 import { coldStartIdeas } from "@/lib/cold-start";
 import { prisma } from "@/lib/db";
 import { readHoldNonceHash } from "@/lib/hold-cookie";
+import { lineHistory, stamp } from "@/lib/line-history";
 import { ensureShareToken, holdStateFor, resolveInviter, tokenMatches } from "@/lib/invite";
 import { canSeeAmounts, categoryText, fmtOdds, fmtSideLabel, minus, settleRuleText, shortDate, sourceTagLabel, stakeSummary, streakText, whySourceLabel } from "@/lib/market-view";
 import { sparkPoints } from "@/lib/odds/live";
@@ -262,6 +264,35 @@ export default async function BetPage({ params, searchParams }: { params: Promis
       : null;
 
   const stakeLabel = stakeSummary(bet.stakeType, amounts?.stakeAmount ?? 0, !!amounts);
+
+  // Desktop slip, idle (§4.7, §4.14): who's on each side of the lead market and its line history.
+  const lead = active[0];
+  let railIdle: React.ReactNode = null;
+  if (lead && bet.status !== "VOID") {
+    const leadTicks = await prisma.oddsTick.findMany({ where: { marketId: lead.id }, orderBy: { createdAt: "asc" }, select: { outcomeId: true, odds: true, prob: true, createdAt: true }, take: 400 });
+    const h = lineHistory(
+      lead.outcomes,
+      leadTicks.map((t) => ({ ...t, at: t.createdAt })),
+      lead.picks.map((p) => ({ outcomeId: p.outcomeId, username: p.user.username, at: p.createdAt })),
+    );
+    const tz = (me as { tz?: string | null } | null)?.tz ?? null;
+    railIdle = (
+      <SlipIdle
+        market={lead.label.trim() === bet.title.trim() ? null : lead.label}
+        sides={h.sides}
+        moves={h.moves.map((m) => ({ ...m, when: stamp(m.at, tz) }))}
+        roster={lead.outcomes.map((o) => ({
+          id: o.id,
+          label: fmtSideLabel(o.label),
+          prob: o.prob,
+          // §4.6: each person's stake only for viewers inside the bet.
+          people: lead.picks
+            .filter((p) => p.outcomeId === o.id)
+            .map((p) => ({ id: p.user.id, username: p.user.id === me?.id ? "You" : p.user.username, amount: amounts ? minus(formatStake(amounts.pickStake.get(p.id) ?? 0, bet.stakeType)) : null })),
+        }))}
+      />
+    );
+  }
   const imageUrl = betCardPath(slug, bet);
 
   const header = (
@@ -474,6 +505,7 @@ export default async function BetPage({ params, searchParams }: { params: Promis
         initialToast={joinedSide ? `You're in on ${fmtSideLabel(joinedSide)}.` : null}
         before={header}
         after={after}
+        railIdle={railIdle}
       />
     </div>
   );

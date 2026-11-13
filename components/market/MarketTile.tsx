@@ -24,6 +24,7 @@ export function MarketTile({
   offeredById,
   notes,
   hideMeta,
+  quoteOnly,
   children,
   className,
 }: {
@@ -38,6 +39,8 @@ export function MarketTile({
   notes?: Record<string, string>;
   /** hide the source tag (invite landing keeps only the settle rule) */
   hideMeta?: boolean;
+  /** prices as quotes, no buttons (the logged-out invite landing picks in its action card) */
+  quoteOnly?: boolean;
   children?: ReactNode;
   className?: string;
 }) {
@@ -103,6 +106,7 @@ export function MarketTile({
             state={settled && market.result !== "PUSH" ? (market.result === o.key ? "won" : "lost") : null}
             note={notes?.[o.id]}
             onPick={canPick ? () => onPick?.(o.id) : undefined}
+            quoteOnly={quoteOnly}
           />
         ))}
       </div>

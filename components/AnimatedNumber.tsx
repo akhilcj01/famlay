@@ -1,6 +1,6 @@
 "use client";
 
-import { animate, useInView, useMotionValue, useTransform, motion } from "framer-motion";
+import { animate, useInView, useMotionValue, useReducedMotion, useTransform, motion } from "framer-motion";
 import { useEffect, useRef } from "react";
 
 const PRESETS = {
@@ -34,15 +34,22 @@ export function AnimatedNumber({
   // counters already on screen keep their value (no flash back to 0).
   const mv = useMotionValue(value);
   const text = useTransform(mv, (v) => fmt(v));
+  // Reduced motion (§2.5): numbers appear at their final value, no roll.
+  const reduce = useReducedMotion();
   useEffect(() => {
+    if (reduce) return;
     const r = ref.current?.getBoundingClientRect();
     if (r && (r.top >= window.innerHeight || r.bottom <= 0)) mv.set(0);
-  }, []);
+  }, [reduce]);
   useEffect(() => {
+    if (reduce) {
+      mv.set(value);
+      return;
+    }
     if (!inView) return;
     const c = animate(mv, value, { duration, ease: [0.16, 1, 0.3, 1] });
     return () => c.stop();
-  }, [inView, value, duration, mv]);
+  }, [inView, value, duration, mv, reduce]);
   return (
     <motion.span ref={ref} className={className}>
       {text}
