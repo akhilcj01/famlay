@@ -7,5 +7,6 @@ export const APP = {
   name: APP_NAME,
   tagline: "Call it. Lock it. Collect.",
   description: "Make any bet with your friends. AI sets the line, the ledger keeps score.",
-  cookieName: `${APP_NAME.toLowerCase()}_uid`,
+  sessionCookie: `${APP_NAME.toLowerCase()}_session`,
+  disclaimer: `${APP_NAME} is not a gambling service. No real money is held, moved or processed: stakes are IOUs between friends, tracked for fun.`,
 } as const;

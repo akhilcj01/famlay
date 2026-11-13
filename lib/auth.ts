@@ -1,21 +1,57 @@
 import "server-only";
-import { cookies } from "next/headers";
-import { prisma } from "./db";
+import { createHash, randomBytes } from "node:crypto";
+import bcrypt from "bcryptjs";
+import { cookies, headers } from "next/headers";
+import { cache } from "react";
 import { APP } from "./config";
+import { prisma } from "./db";
+import { isProd } from "./env";
 
-export async function getCurrentUser() {
-  const jar = await cookies();
-  const id = jar.get(APP.cookieName)?.value;
-  if (!id) return null;
-  return prisma.user.findUnique({ where: { id } });
+/**
+ * Email + password auth with server-side sessions.
+ * - Passwords: bcrypt (cost 12).
+ * - Session cookie: 256-bit random token, httpOnly, SameSite=Lax, Secure in production.
+ *   Only its sha256 is stored, so a DB leak doesn't leak live sessions.
+ */
+const SESSION_DAYS = 30;
+const BCRYPT_COST = 12;
+
+export const hashPassword = (pw: string) => bcrypt.hash(pw, BCRYPT_COST);
+export const verifyPassword = (pw: string, hash: string) => bcrypt.compare(pw, hash);
+/** Burn similar time when the user doesn't exist, so sign-in can't be used to enumerate emails. */
+let dummyHash: Promise<string> | null = null;
+export async function burnPasswordCheck(pw: string) {
+  dummyHash ??= bcrypt.hash("not-a-real-password", BCRYPT_COST);
+  await bcrypt.compare(pw, await dummyHash).catch(() => false);
+  return false;
 }
 
-export async function setCurrentUser(id: string) {
+const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
+
+export const publicUserSelect = { id: true, username: true, emoji: true, email: true, isDemo: true, createdAt: true } as const;
+export type SessionUser = { id: string; username: string; emoji: string; email: string | null; isDemo: boolean; createdAt: Date };
+
+export async function createSession(userId: string) {
+  const token = randomBytes(32).toString("base64url");
+  const expiresAt = new Date(Date.now() + SESSION_DAYS * 86400_000);
+  const ua = (await headers()).get("user-agent")?.slice(0, 200) ?? null;
+  await prisma.session.create({ data: { tokenHash: sha256(token), userId, expiresAt, userAgent: ua } });
   const jar = await cookies();
-  jar.set(APP.cookieName, id, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 365 });
+  jar.set(APP.sessionCookie, token, { httpOnly: true, secure: isProd(), sameSite: "lax", path: "/", expires: expiresAt });
 }
 
-export async function clearCurrentUser() {
+/** Current user for this request (memoized per request). */
+export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
+  const token = (await cookies()).get(APP.sessionCookie)?.value;
+  if (!token || token.length > 100) return null;
+  const s = await prisma.session.findUnique({ where: { tokenHash: sha256(token) }, include: { user: { select: publicUserSelect } } });
+  if (!s || s.expiresAt < new Date()) return null;
+  return s.user;
+});
+
+export async function destroySession() {
   const jar = await cookies();
-  jar.delete(APP.cookieName);
+  const token = jar.get(APP.sessionCookie)?.value;
+  if (token) await prisma.session.deleteMany({ where: { tokenHash: sha256(token) } });
+  jar.delete(APP.sessionCookie);
 }

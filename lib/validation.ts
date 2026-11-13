@@ -1,0 +1,152 @@
+/**
+ * zod schemas for every input that crosses a trust boundary (server actions + API routes).
+ * Shared with the client where useful so forms can show the same messages.
+ */
+import { z } from "zod";
+import { STAKE_TYPES } from "./stakes";
+
+export const zId = z.string().min(1).max(64).regex(/^[a-zA-Z0-9_-]+$/, "Bad id");
+const zText = (max: number) => z.string().trim().max(max);
+const zLabel = z.string().trim().min(1, "Label can't be empty").max(80);
+export const zEmoji = z
+  .string()
+  .trim()
+  .min(1)
+  .max(16)
+  .refine((s) => [...s].length <= 8, "Pick one emoji");
+
+export const zEmail = z.string().trim().toLowerCase().pipe(z.email("Enter a valid email").max(200));
+export const zPassword = z.string().min(8, "Password needs at least 8 characters").max(128, "Password is too long");
+export const zUsername = z
+  .string()
+  .trim()
+  .transform((s) => s.replace(/\s+/g, " "))
+  .pipe(
+    z
+      .string()
+      .min(2, "Username needs at least 2 characters")
+      .max(20, "Username is at most 20 characters")
+      .regex(/^[\p{L}\p{N}_.\- ]+$/u, "Letters, numbers, spaces, . _ - only"),
+  );
+
+export const zNext = z
+  .string()
+  .optional()
+  .transform((n) => (n && n.startsWith("/") && !n.startsWith("//") && !n.startsWith("/\\") ? n : "/"));
+
+export const signUpSchema = z.object({ email: zEmail, password: zPassword, username: zUsername, emoji: zEmoji.catch("😎"), next: zNext });
+export const signInSchema = z.object({ email: zEmail, password: z.string().min(1, "Enter your password").max(128), next: zNext });
+
+// ---------- bets ----------
+
+const zOutcome = z.object({
+  key: z.string().max(24).optional().default(""),
+  label: zText(60).min(1, "Every side needs a label"),
+  prob: z.number().min(0.005).max(0.995),
+  odds: z.number().int().min(-100000).max(100000).optional(),
+});
+export const zMarket = z.object({
+  key: z.string().max(40).optional().default(""),
+  kind: z.enum(["moneyline", "total", "prop", "custom", "winner"]),
+  label: zLabel,
+  line: z.number().min(-1000).max(100000).nullable().optional(),
+  outcomes: z.array(zOutcome).min(2, "A market needs at least two sides").max(10),
+  dist: z.array(z.number()).max(400).optional(),
+  unit: z.string().max(30).optional(),
+});
+
+const zSkill = z.number().int().min(-5).max(5);
+const zCount = z.number().int().min(0).max(1000);
+const zName = zText(40);
+export const zBetInput = z.discriminatedUnion("template", [
+  z.object({
+    template: z.literal("VIDEO_GAME"),
+    game: zText(30),
+    playerA: zName,
+    playerB: zName,
+    teamA: zText(60),
+    teamB: zText(60),
+    skill: zSkill,
+    h2hWins: zCount.optional(),
+    h2hGames: zCount.optional(),
+  }),
+  z.object({
+    template: z.literal("SHOOTING"),
+    shotType: zText(30),
+    playerA: zName,
+    playerB: zName,
+    aMade: zCount,
+    aAttempts: zCount,
+    bMade: zCount,
+    bAttempts: zCount,
+    shotsEach: z.number().int().min(1).max(200),
+  }),
+  z.object({ template: z.literal("H2H"), activity: zText(40), playerA: zName, playerB: zName, wins: zCount, games: zCount, skill: zSkill, bestOf: z.number().int().min(1).max(15) }),
+  z.object({ template: z.literal("CUSTOM"), question: zText(140), sideA: zText(60), sideB: zText(60), gut: z.number().min(0).max(100) }),
+  z.object({ template: z.literal("ANY"), prompt: zText(280), participants: z.array(zName).max(12), category: z.string().max(30) }),
+]);
+
+export const zResearch = z
+  .object({
+    summary: z.string().max(400).catch(""),
+    sources: z.array(z.object({ title: z.string().max(200), url: z.string().regex(/^https?:\/\//).max(500) })).max(6).catch([]),
+    teamA: z.object({ name: z.string().max(60), att: z.number(), mid: z.number(), def: z.number() }).optional(),
+    teamB: z.object({ name: z.string().max(60), att: z.number(), mid: z.number(), def: z.number() }).optional(),
+    baseRate: z.number().min(0).max(1).optional(),
+    probabilityA: z.number().min(0).max(1).optional(),
+  })
+  .nullable();
+
+export const createBetSchema = z.object({
+  title: zText(120),
+  input: zBetInput,
+  markets: z.array(zMarket).min(1, "Add at least one market").max(12, "Too many markets (max 12)"),
+  why: z.array(z.string().max(400)).max(8),
+  research: zResearch.optional().default(null),
+  source: z.enum(["math", "research+math", "ai", "ai+web"]),
+  category: z.string().max(30).optional().default("other"),
+  stakeType: z.enum(STAKE_TYPES as [string, ...string[]]),
+  stakeAmount: z.number().positive("Stake must be positive").max(100000),
+  vig: z.number().min(0).max(0.1),
+  groupId: zId.nullable(),
+  settleMode: z.enum(["CREATOR", "VOTE"]).default("CREATOR"),
+  lineMode: z.enum(["OPEN", "APPROVAL"]).default("APPROVAL"),
+});
+export type CreateBetPayload = z.input<typeof createBetSchema>;
+
+export const pickSchema = z.object({ outcomeId: zId, localHour: z.number().int().min(0).max(23).optional() });
+
+export const settleSchema = z.object({ betId: zId, results: z.record(zId, z.string().min(1).max(24)) });
+
+export const proposeLineSchema = z.object({
+  betId: zId,
+  label: zLabel,
+  kind: z.enum(["prop", "total", "moneyline"]),
+  line: z.number().min(0).max(100000).nullable(),
+  outcomes: z.array(z.object({ label: zText(60).min(1, "Every side needs a label"), prob: z.number().min(0.02).max(0.98) })).min(2).max(6),
+});
+
+export const voteSchema = z.object({ proposalId: zId, vote: z.enum(["CONFIRM", "DISPUTE"]), reason: zText(200).optional() });
+export const disputeSchema = z.object({ betId: zId, reason: zText(200).optional() });
+export const paidSchema = z.object({ transferIds: z.array(zId).min(1).max(200) });
+
+export const groupSchema = z.object({ name: zText(40).min(2, "Name needs at least 2 characters"), emoji: zEmoji.catch("🏆") });
+export const inviteCodeSchema = z.string().trim().min(3).max(32).regex(/^[a-z0-9]+$/i);
+
+// ---------- API ----------
+
+export const parseRequestSchema = z.object({
+  text: z.string().trim().min(3, "Describe the bet in a few words").max(280, "Keep it under 280 characters"),
+  vig: z.number().min(0).max(0.1).default(0),
+  useAi: z.boolean().default(true),
+});
+
+export const oddsRequestSchema = z.object({
+  input: zBetInput,
+  vig: z.number().min(0).max(0.1).default(0),
+  useResearch: z.boolean().default(true),
+});
+
+export function firstError(e: z.ZodError): string {
+  return e.issues[0]?.message ?? "Invalid input";
+}
