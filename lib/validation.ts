@@ -3,7 +3,8 @@
  * Shared with the client where useful so forms can show the same messages.
  */
 import { z } from "zod";
-import { STAKE_TYPES } from "./stakes";
+import { MARKET_ODDS_SOURCES } from "./odds/types";
+import { DEFAULT_STAKE_TYPE, STAKES, STAKE_TYPES } from "./stakes";
 
 export const zId = z.string().min(1).max(64).regex(/^[a-zA-Z0-9_-]+$/, "Bad id");
 const zText = (max: number) => z.string().trim().max(max);
@@ -53,7 +54,11 @@ export const zMarket = z.object({
   outcomes: z.array(zOutcome).min(2, "A market needs at least two sides").max(10),
   dist: z.array(z.number()).max(400).optional(),
   unit: z.string().max(30).optional(),
+  oddsSource: z.enum(MARKET_ODDS_SOURCES).optional(),
 });
+
+/** Where a market's odds came from (Market.oddsSource). */
+export const zOddsSource = z.enum(MARKET_ODDS_SOURCES);
 
 const zSkill = z.number().int().min(-5).max(5);
 const zCount = z.number().int().min(0).max(1000);
@@ -105,8 +110,8 @@ export const createBetSchema = z.object({
   research: zResearch.optional().default(null),
   source: z.enum(["math", "research+math", "ai", "ai+web"]),
   category: z.string().max(30).optional().default("other"),
-  stakeType: z.enum(STAKE_TYPES as [string, ...string[]]),
-  stakeAmount: z.number().positive("Stake must be positive").max(100000),
+  stakeType: z.enum(STAKE_TYPES as [string, ...string[]]).default(DEFAULT_STAKE_TYPE),
+  stakeAmount: z.number().positive("Stake must be positive").max(100000).default(STAKES[DEFAULT_STAKE_TYPE].defaultAmount),
   vig: z.number().min(0).max(0.1),
   groupId: zId.nullable(),
   settleMode: z.enum(["CREATOR", "VOTE"]).default("CREATOR"),
@@ -142,7 +147,65 @@ export const parseRequestSchema = z.object({
   text: z.string().trim().min(3, "Describe the bet in a few words").max(280, "Keep it under 280 characters"),
   vig: z.number().min(0).max(0.1).default(0),
   useAi: z.boolean().default(true),
+  /** Answer to the clarifying question the last parse asked (a chip or typed). Appended to text. */
+  answer: z.string().trim().min(1).max(120).optional(),
 });
+
+/** Original prompt + clarify answer, kept within the 280-char parse budget (the answer wins). */
+export function withAnswer(text: string, answer?: string): string {
+  if (!answer) return text;
+  const room = 280 - answer.length - 2;
+  return `${text.slice(0, Math.max(0, room)).replace(/[\s.,;]+$/, "")}. ${answer}`;
+}
+
+// ---------- parse results (POST /api/parse) ----------
+
+export const REFUSE_CATEGORIES = ["self_harm", "illegal", "sportsbook", "minors", "harm", "nonconsent", "violence"] as const;
+export type RefuseCategory = (typeof REFUSE_CATEGORIES)[number];
+
+const zParsedOutcome = z.object({ key: z.string(), label: z.string(), prob: z.number().min(0).max(1), odds: z.number() });
+const zParsedMarket = z.object({
+  key: z.string(),
+  kind: z.enum(["moneyline", "total", "prop", "custom", "winner"]),
+  label: z.string(),
+  line: z.number().nullable().optional(),
+  outcomes: z.array(zParsedOutcome).min(2),
+  dist: z.array(z.number()).optional(),
+  unit: z.string().optional(),
+  oddsSource: zOddsSource,
+});
+
+/**
+ * The parse API's response: a bet, one clarifying question, a refusal, or a retryable error.
+ * Clarify / refuse / error are strict objects with no markets, so nothing can be priced or posted from them.
+ */
+export const parseResultSchema = z.discriminatedUnion("behavior", [
+  z.object({
+    behavior: z.literal("bet"),
+    title: z.string(),
+    category: z.string(),
+    participants: z.array(z.string()),
+    markets: z.array(zParsedMarket).min(1),
+    why: z.array(z.string()),
+    source: z.enum(["math", "research+math", "ai", "ai+web"]),
+    research: zResearch.optional(),
+    input: zBetInput,
+  }),
+  z.strictObject({
+    behavior: z.literal("clarify"),
+    question: z.string().min(1).max(200),
+    options: z.array(z.string().min(1).max(60)).min(2).max(4),
+  }),
+  z.strictObject({
+    behavior: z.literal("refuse"),
+    category: z.enum(REFUSE_CATEGORIES),
+    reason: z.string().min(1).max(200),
+    tryInstead: z.string().max(280).optional(),
+    help: z.object({ label: z.string(), url: z.string(), detail: z.string() }).optional(),
+  }),
+  z.strictObject({ behavior: z.literal("error"), error: z.string(), retryable: z.literal(true) }),
+]);
+export type ParseResultPayload = z.infer<typeof parseResultSchema>;
 
 export const oddsRequestSchema = z.object({
   input: zBetInput,

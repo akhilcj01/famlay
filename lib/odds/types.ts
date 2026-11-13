@@ -64,6 +64,13 @@ export type Outcome = {
   odds: number;
 };
 
+/**
+ * Where a market's odds came from (persisted per Market):
+ * live = a reference line (The Odds API), ai = OpenAI, math = the engine, user = a user-set or accepted line.
+ */
+export const MARKET_ODDS_SOURCES = ["live", "ai", "math", "user"] as const;
+export type MarketOddsSource = (typeof MARKET_ODDS_SOURCES)[number];
+
 export type Market = {
   key: string;
   kind: MarketKind;
@@ -74,6 +81,8 @@ export type Market = {
   dist?: number[];
   /** Noun for totals, e.g. "goals", "makes". */
   unit?: string;
+  /** Where the odds came from. Missing means "math". */
+  oddsSource?: MarketOddsSource;
 };
 
 export type Research = {

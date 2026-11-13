@@ -146,7 +146,9 @@ describe("AI layer falls back to math", () => {
     const r = await aiJson({ kind: "t", instructions: "", input: "x", schemaName: "x", schema: {}, parse: () => ({}) });
     expect(r).toBeNull();
     const bet = await parseBet("Catan game night tonight, 4 players", { me: "ua", friends: ["ub", "uc"], userId: A, useAi: true });
+    if (bet.behavior !== "bet") throw new Error(`expected a bet, got ${bet.behavior}`);
     expect(bet.source).toBe("math");
+    expect(bet.markets.every((m) => m.oddsSource === "math")).toBe(true);
     expect(bet.markets[0].outcomes).toHaveLength(4);
     expect(bet.markets[0].outcomes.map((o) => o.label)).toEqual(["ua", "ub", "uc", "Player 4"]);
   });

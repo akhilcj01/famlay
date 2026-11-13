@@ -9,7 +9,7 @@ import { oddsRequestSchema } from "@/lib/validation";
 export const runtime = "nodejs";
 export const maxDuration = 90;
 
-/** POST { input: BetInput, vig?, useResearch? } -> OddsResult. Template quick-starts use this. */
+/** POST { input: BetInput, vig?, useResearch? } -> OddsResult (markets tagged with oddsSource). Template quick-starts use this. */
 export async function POST(req: Request) {
   const g = await guardedJson(req, oddsRequestSchema);
   if ("res" in g) return g.res;
@@ -18,5 +18,7 @@ export async function POST(req: Request) {
   const r = g.data.useResearch && aiEnabled() ? await research(input, g.user.id) : null;
   const result = generateLines(input, { vig: g.data.vig, research: r });
   if (g.data.useResearch && aiEnabled() && !r && input.template !== "H2H") result.why.push("AI research wasn't available, so these are pure-math odds.");
-  return NextResponse.json(result);
+  // research+math: the AI informed the inputs; otherwise the engine alone priced it.
+  const oddsSource = result.source === "math" ? "math" : "ai";
+  return NextResponse.json({ ...result, markets: result.markets.map((m) => ({ ...m, oddsSource })) });
 }

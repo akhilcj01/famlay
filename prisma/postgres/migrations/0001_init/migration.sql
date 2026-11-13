@@ -87,6 +87,8 @@ CREATE TABLE "Market" (
     "sort" INTEGER NOT NULL DEFAULT 0,
     "status" TEXT NOT NULL DEFAULT 'ACTIVE',
     "proposerId" TEXT,
+    "oddsSource" TEXT NOT NULL DEFAULT 'math',
+    "setById" TEXT,
     "result" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
@@ -326,6 +328,9 @@ ALTER TABLE "Market" ADD CONSTRAINT "Market_betId_fkey" FOREIGN KEY ("betId") RE
 
 -- AddForeignKey
 ALTER TABLE "Market" ADD CONSTRAINT "Market_proposerId_fkey" FOREIGN KEY ("proposerId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Market" ADD CONSTRAINT "Market_setById_fkey" FOREIGN KEY ("setById") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "Outcome" ADD CONSTRAINT "Outcome_marketId_fkey" FOREIGN KEY ("marketId") REFERENCES "Market"("id") ON DELETE CASCADE ON UPDATE CASCADE;

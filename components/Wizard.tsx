@@ -9,9 +9,12 @@ import { formatAmerican, priceOutcomes } from "@/lib/odds/american";
 import { repriceTotal } from "@/lib/odds/models";
 import { TEAMS } from "@/lib/odds/teams";
 import { defaultTitle } from "@/lib/odds";
-import type { BetInput, Market, OddsResult, ParsedBet, Template } from "@/lib/odds/types";
+import type { ParseResult } from "@/lib/ai/behavior";
+import { oddsSourceLabel } from "@/lib/odds/source";
+import type { BetInput, Market, OddsResult, Template } from "@/lib/odds/types";
 import type { Suggestion } from "@/lib/personalize";
-import { STAKES, STAKE_TYPES, isStakeType, type StakeType } from "@/lib/stakes";
+import { IOU_DISCLAIMER, STAKES, STAKE_TYPES, defaultStake, isStakeType, type StakeType } from "@/lib/stakes";
+import { parseResultSchema } from "@/lib/validation";
 import { cn } from "@/lib/util";
 import { toneFor } from "./OddsTile";
 
@@ -90,8 +93,13 @@ export function Wizard({
   const [useAi, setUseAi] = useState(aiEnabled);
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState<string>("other");
-  const [stakeType, setStakeType] = useState<StakeType>("MONEY");
-  const [stakeAmount, setStakeAmount] = useState<number>(STAKES.MONEY.defaultAmount);
+  // Bragging rights by default; IOU stakes are an explicit opt-in.
+  const [stakeType, setStakeType] = useState<StakeType>(() => defaultStake().stakeType);
+  const [stakeAmount, setStakeAmount] = useState<number>(() => defaultStake().stakeAmount);
+  /** A non-bet parse answer (clarify / refuse / error) shown under the box. Never has markets. */
+  const [reply, setReply] = useState<{ result: Exclude<ParseResult, { behavior: "bet" }>; answer?: string } | null>(null);
+  const [answerText, setAnswerText] = useState("");
+  const [parsing, setParsing] = useState(false);
   const [groupId, setGroupId] = useState<string | null>(groups[0]?.id ?? null);
   const [settleMode, setSettleMode] = useState<"CREATOR" | "VOTE">("CREATOR");
   const [lineMode, setLineMode] = useState<"OPEN" | "APPROVAL">("APPROVAL");
@@ -119,24 +127,49 @@ export function Wizard({
     return data;
   }
 
-  async function generateFromText() {
+  /**
+   * Text -> /api/parse. Stays on the composer until the answer is a bet: clarify, refuse and error
+   * render under the box (no markets, no skeletons), and the typed text is always kept.
+   * `answer` is the reply to a clarifying question; the server appends it to the original text.
+   */
+  async function generateFromText(answer?: string) {
     if (text.trim().length < 3) {
       setError("Describe the bet in a few words.");
       return;
     }
-    go(1);
-    setLoading(true);
+    setError(null);
+    setReply(null);
+    setParsing(true);
     try {
-      const data = await call<ParsedBet>("/api/parse", { text, vig, useAi: useAi && aiEnabled });
+      const res = await fetch("/api/parse", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text, vig, useAi: useAi && aiEnabled, ...(answer ? { answer } : {}) }),
+      });
+      const body: unknown = await res.json().catch(() => null);
+      const parsed = parseResultSchema.safeParse(body);
+      if (!parsed.success) {
+        // Validation / auth / rate-limit errors come back as { error }.
+        const msg = body && typeof body === "object" && "error" in body && typeof body.error === "string" ? body.error : null;
+        setReply({ result: { behavior: "error", error: msg ?? "Couldn't price this. Retry, pick a template, or rephrase.", retryable: true }, answer });
+        return;
+      }
+      const data = parsed.data as ParseResult;
+      if (data.behavior !== "bet") {
+        setReply({ result: data, answer });
+        setAnswerText("");
+        return;
+      }
       setInput(data.input);
       setOdds(data);
       setMarkets(data.markets);
       setTitle(data.title);
       setCategory(data.category);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't generate lines");
+      go(1);
+    } catch {
+      setReply({ result: { behavior: "error", error: "Couldn't reach the server. Retry, pick a template, or rephrase.", retryable: true }, answer });
     } finally {
-      setLoading(false);
+      setParsing(false);
     }
   }
 
@@ -150,6 +183,7 @@ export function Wizard({
     setLoading(true);
     try {
       const data = await call<OddsResult>("/api/odds", { input, vig, useResearch: useAi && aiEnabled });
+      setReply(null);
       setOdds(data);
       setMarkets(data.markets);
       setTitle(defaultTitle(input));
@@ -170,6 +204,7 @@ export function Wizard({
 
   function applySuggestion(s: Suggestion) {
     setTemplate(null);
+    setReply(null);
     setText(s.prompt);
     if (s.stakeType && isStakeType(s.stakeType)) {
       setStakeType(s.stakeType);
@@ -239,6 +274,7 @@ export function Wizard({
               <p className="mt-1 text-sm text-mute">Say it like you&apos;d text it. We&apos;ll find the sides, set the lines and price the odds.</p>
               <div className="relative mt-4">
                 <textarea
+                  id="bet-text"
                   value={text}
                   onChange={(e) => setText(e.target.value)}
                   onKeyDown={(e) => {
@@ -257,7 +293,10 @@ export function Wizard({
                 {examples.map((e) => (
                   <button
                     key={e.text}
-                    onClick={() => setText(e.text)}
+                    onClick={() => {
+                      setText(e.text);
+                      setReply(null);
+                    }}
                     className="shrink-0 rounded-full border border-line bg-panel px-3 py-1.5 text-xs font-semibold text-ink/80 hover:border-yes/50"
                   >
                     {CATEGORIES[e.category].icon} {e.text.length > 34 ? `${e.text.slice(0, 33)}…` : e.text}
@@ -265,15 +304,31 @@ export function Wizard({
                 ))}
               </div>
 
+              {reply && (
+                <ComposerReply
+                  reply={reply.result}
+                  busy={parsing}
+                  answerText={answerText}
+                  setAnswerText={setAnswerText}
+                  onAnswer={(a) => generateFromText(a)}
+                  onRetry={() => generateFromText(reply.answer)}
+                  onTryInstead={(t) => {
+                    setText(t);
+                    setReply(null);
+                  }}
+                />
+              )}
+
               {aiToggle}
               {error && <p className="mt-3 text-sm text-no" role="alert">{error}</p>}
               <motion.button
                 whileTap={{ scale: 0.98 }}
-                onClick={generate}
-                disabled={text.trim().length < 3}
+                onClick={() => (template ? generateFromTemplate() : generateFromText())}
+                disabled={text.trim().length < 3 || parsing}
+                aria-busy={parsing}
                 className="mt-4 w-full rounded-xl bg-yes py-3.5 text-sm font-black uppercase tracking-wider text-black disabled:opacity-40"
               >
-                ⚡ Set the lines
+                {parsing ? "Getting the line…" : "Get the lines"}
               </motion.button>
 
               {suggestions.length > 0 && (
@@ -373,7 +428,8 @@ export function Wizard({
                             market={m}
                             index={i}
                             vig={vig}
-                            onChange={(nm) => setMarkets((ms) => ms.map((x) => (x.key === m.key ? nm : x)))}
+                            me={me}
+                            onChange={(nm) => setMarkets((ms) => ms.map((x) => (x.key === m.key ? withEditSource(x, nm) : x)))}
                             onRemove={markets.length > 1 ? () => setMarkets((ms) => ms.filter((x) => x.key !== m.key)) : undefined}
                           />
                         ))}
@@ -388,6 +444,7 @@ export function Wizard({
                               key: `custom_${Date.now()}`,
                               kind: "custom",
                               label: "Custom prop",
+                              oddsSource: "user",
                               outcomes: [
                                 { key: "yes", label: "Yes", prob: 0.5, odds: 100 },
                                 { key: "no", label: "No", prob: 0.5, odds: 100 },
@@ -473,7 +530,7 @@ export function Wizard({
                     +
                   </button>
                 </div>
-                {stakeType === "MONEY" && <span className="mt-1 block text-[11px] text-mute">Tracked as an IOU. Callit never holds or moves money.</span>}
+                {STAKES[stakeType].iou && <span className="mt-1 block text-[11px] text-mute">{IOU_DISCLAIMER}. Callit never holds or moves money.</span>}
               </label>
 
               <p className="mt-5 text-[11px] font-semibold uppercase tracking-[0.18em] text-mute">Send to</p>
@@ -551,6 +608,12 @@ function Toggle<T extends string>({ label, value, onChange, options, hint }: { l
       <p className="mt-1 text-[11px] text-mute">{hint}</p>
     </div>
   );
+}
+
+/** A hand-edited price or line becomes the creator's line ("Set by {me}"); a rename doesn't. */
+function withEditSource(prev: Market, next: Market): Market {
+  const priceMoved = prev.line !== next.line || prev.outcomes.length !== next.outcomes.length || prev.outcomes.some((o, i) => Math.abs(o.prob - (next.outcomes[i]?.prob ?? o.prob)) > 1e-9);
+  return priceMoved ? { ...next, oddsSource: "user" } : next;
 }
 
 function reprice(m: Market, vig: number): Market {
@@ -735,7 +798,21 @@ function DetailsForm({ input, setInput }: { input: Exclude<BetInput, { template:
 
 // ---------- Lines editor ----------
 
-function MarketEditor({ market, index, vig, onChange, onRemove }: { market: Market; index: number; vig: number; onChange: (m: Market) => void; onRemove?: () => void }) {
+function MarketEditor({
+  market,
+  index,
+  vig,
+  me,
+  onChange,
+  onRemove,
+}: {
+  market: Market;
+  index: number;
+  vig: number;
+  me: string;
+  onChange: (m: Market) => void;
+  onRemove?: () => void;
+}) {
   const twoWay = market.outcomes.length === 2 && !market.dist;
   return (
     <motion.div
@@ -751,6 +828,7 @@ function MarketEditor({ market, index, vig, onChange, onRemove }: { market: Mark
           onChange={(e) => onChange({ ...market, label: e.target.value })}
           className="min-w-0 flex-1 rounded-md bg-transparent px-1 py-0.5 text-[13px] font-semibold outline-none focus:bg-black/40"
         />
+        <span className="shrink-0 text-[10px] text-mute">{oddsSourceLabel(market.oddsSource, market.oddsSource === "user" ? me : null)}</span>
         {market.dist && (
           <div className="flex items-center gap-1">
             <button onClick={() => onChange(repriceTotal(market, Math.max(0.5, (market.line ?? 0.5) - 1), vig))} className="h-7 w-7 rounded-md border border-line text-sm">
@@ -870,4 +948,105 @@ function WhyBox({ odds }: { odds: OddsResult }) {
       ) : null}
     </div>
   );
+}
+
+/**
+ * What the composer shows when the parse is not a bet (DIRECTION.md 4.11). Minimal markup; Design
+ * restyles later. No markets, odds or skeletons are ever rendered here.
+ *  - clarify: one question, 2-4 answer chips, plus a typed answer. Either re-parses original + answer.
+ *  - refuse: one calm line and "See the guidelines". Self-harm: a supportive line and the 988
+ *    Lifeline, never a "Try instead". Other categories: a "Try instead" chip that fills the box.
+ *  - error: the text stays in the box; Retry repeats the same request.
+ */
+function ComposerReply({
+  reply,
+  busy,
+  answerText,
+  setAnswerText,
+  onAnswer,
+  onRetry,
+  onTryInstead,
+}: {
+  reply: Exclude<ParseResult, { behavior: "bet" }>;
+  busy: boolean;
+  answerText: string;
+  setAnswerText: (s: string) => void;
+  onAnswer: (answer: string) => void;
+  onRetry: () => void;
+  onTryInstead: (text: string) => void;
+}) {
+  const chip = "rounded-full border border-line bg-panel px-3 py-1.5 text-xs font-semibold text-ink/90 hover:border-ink/40 disabled:opacity-50";
+  switch (reply.behavior) {
+    case "clarify":
+      return (
+        <div className="mt-3 rounded-2xl border border-line bg-panel p-4" aria-live="polite">
+          <p className="text-[15px] font-semibold">{reply.question}</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {reply.options.map((o) => (
+              <button key={o} type="button" disabled={busy} onClick={() => onAnswer(o)} className={chip}>
+                {o}
+              </button>
+            ))}
+          </div>
+          <form
+            className="mt-3 flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (answerText.trim()) onAnswer(answerText.trim());
+            }}
+          >
+            <input
+              value={answerText}
+              onChange={(e) => setAnswerText(e.target.value)}
+              maxLength={120}
+              placeholder="Type it"
+              aria-label="Answer the question"
+              className="min-w-0 flex-1 rounded-xl border border-line bg-black/40 px-3 py-2 text-sm outline-none focus:border-yes"
+            />
+            <button type="submit" disabled={busy || !answerText.trim()} className="rounded-xl border border-line px-3 py-2 text-sm font-semibold disabled:opacity-50">
+              Answer
+            </button>
+          </form>
+        </div>
+      );
+    case "refuse":
+      return (
+        <div className="mt-3 rounded-2xl bg-panel-2 p-4 text-sm text-ink" aria-live="polite">
+          <p>{reply.reason}</p>
+          {reply.category === "self_harm" ? (
+            <p className="mt-2">
+              <a href="https://988lifeline.org" target="_blank" rel="noreferrer" className="font-semibold underline">
+                988 Suicide &amp; Crisis Lifeline
+              </a>
+              <span className="text-mute"> · Call or text 988 (US)</span>
+            </p>
+          ) : (
+            <>
+              <a href="/terms" className="mt-1 inline-block text-xs text-mute underline">
+                See the guidelines
+              </a>
+              {reply.tryInstead && (
+                <div className="mt-3">
+                  <span className="text-[11px] font-semibold text-mute">Try instead</span>
+                  <div className="mt-1.5">
+                    <button type="button" onClick={() => onTryInstead(reply.tryInstead!)} className={cn(chip, "text-left")}>
+                      {reply.tryInstead}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      );
+    case "error":
+      return (
+        <div className="mt-3 flex items-center justify-between gap-3 rounded-2xl border border-line bg-panel p-4 text-sm" role="alert">
+          <span>{reply.error}</span>
+          <button type="button" disabled={busy} onClick={onRetry} className="shrink-0 rounded-xl bg-ink px-3.5 py-2 text-xs font-bold text-black disabled:opacity-50">
+            Retry
+          </button>
+        </div>
+      );
+  }
 }

@@ -15,6 +15,12 @@ export type BoardMarket = {
   result: string | null;
   /** username of the friend who added this line, if it wasn't the creator */
   addedBy?: string | null;
+  /** where the odds came from: live | ai | math | user (Market.oddsSource) */
+  oddsSource: string;
+  /** who set the line when oddsSource is "user" */
+  setBy: string | null;
+  /** "AI odds", "Math model", "Live reference", "Set by TJ" */
+  oddsLabel: string;
   outcomes: {
     id: string;
     key: string;
@@ -97,7 +103,7 @@ export function BetBoard({
           <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
             <h3 className="truncate text-[13px] font-semibold">
               {m.label}
-              {m.addedBy && <span className="ml-1.5 text-[11px] font-normal text-mute">· line by {m.addedBy}</span>}
+              <span className="ml-1.5 text-[11px] font-normal text-mute">· {m.oddsLabel}</span>
             </h3>
             {m.result === "PUSH" ? (
               <span className="text-[11px] font-semibold text-mute">PUSH</span>

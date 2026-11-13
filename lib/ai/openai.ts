@@ -11,7 +11,7 @@ import { rateLimit } from "../ratelimit";
  *  - only attaches the web_search tool when the caller says real-world reference data helps
  *  - is cached in the DB by a hash of the normalized prompt for 24h (repeat lookups are free)
  *  - counts against a per-user daily cap (cache hits don't count)
- *  - returns null instead of throwing, so callers always fall back to the math engine
+ *  - never throws: aiJsonOutcome reports why it failed; aiJson collapses that to null
  */
 
 export const AI_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -70,8 +70,18 @@ export type AiResult<T> = { value: T; cached: boolean; webSearch: boolean; sourc
 
 type Cached<T> = { value: T; webSearch: boolean; sources: Source[] };
 
+/** Why an AI call produced no value. Only "error" / "invalid" mean the call genuinely failed. */
+export type AiFailure = "disabled" | "rate_limited" | "error" | "invalid";
+export type AiOutcome<T> = ({ ok: true } & AiResult<T>) | { ok: false; reason: AiFailure };
+
+/** Like aiJsonOutcome, but collapses every failure to null (callers that always fall back to math). */
 export async function aiJson<T>(c: AiCall<T>): Promise<AiResult<T> | null> {
-  if (!aiEnabled()) return null;
+  const r = await aiJsonOutcome(c);
+  return r.ok ? r : null;
+}
+
+export async function aiJsonOutcome<T>(c: AiCall<T>): Promise<AiOutcome<T>> {
+  if (!aiEnabled()) return { ok: false, reason: "disabled" };
   const model = aiModel();
   // Instructions + schema are part of the key so prompt changes never serve stale answers.
   const key = cacheKey([c.kind, model, c.webSearch, c.schemaName, cacheKey([c.instructions, JSON.stringify(c.schema)]), normalizePrompt(c.input), c.cacheExtra]);
@@ -82,7 +92,7 @@ export async function aiJson<T>(c: AiCall<T>): Promise<AiResult<T> | null> {
       if (hit && hit.expiresAt > new Date()) {
         const data = JSON.parse(hit.value) as Cached<unknown>;
         const value = c.parse(data.value);
-        if (value) return { value, cached: true, webSearch: data.webSearch, sources: data.sources ?? [] };
+        if (value) return { ok: true, value, cached: true, webSearch: data.webSearch, sources: data.sources ?? [] };
       }
     } catch (e) {
       console.warn("[ai] cache read failed:", e instanceof Error ? e.message : e);
@@ -93,7 +103,7 @@ export async function aiJson<T>(c: AiCall<T>): Promise<AiResult<T> | null> {
     const rl = await rateLimit(`ai:${c.userId}`, env().AI_DAILY_LIMIT, DAY_MS);
     if (!rl.ok) {
       console.info(`[ai] daily limit reached for ${c.userId}; using math fallback`);
-      return null;
+      return { ok: false, reason: "rate_limited" };
     }
   }
 
@@ -143,11 +153,11 @@ export async function aiJson<T>(c: AiCall<T>): Promise<AiResult<T> | null> {
     const value = c.parse(JSON.parse(out.text));
     if (!value) {
       console.warn(`[ai] ${c.kind}: model output failed validation`);
-      return null;
+      return { ok: false, reason: "invalid" };
     }
     const sources = out.sources.slice(0, 4);
     const payload: Cached<unknown> = { value, webSearch: usedWeb, sources };
-    if (c.noCache) return { value, cached: false, webSearch: usedWeb, sources };
+    if (c.noCache) return { ok: true, value, cached: false, webSearch: usedWeb, sources };
     await prisma.aiCache
       .upsert({
         where: { key },
@@ -156,9 +166,9 @@ export async function aiJson<T>(c: AiCall<T>): Promise<AiResult<T> | null> {
       })
       .catch((e) => console.warn("[ai] cache write failed:", e instanceof Error ? e.message : e));
     if (Math.random() < 0.02) prisma.aiCache.deleteMany({ where: { expiresAt: { lt: new Date() } } }).catch(() => {});
-    return { value, cached: false, webSearch: usedWeb, sources };
+    return { ok: true, value, cached: false, webSearch: usedWeb, sources };
   } catch (e) {
-    console.warn(`[ai] ${c.kind} failed, falling back to math:`, e instanceof Error ? e.message : e);
-    return null;
+    console.warn(`[ai] ${c.kind} failed:`, e instanceof Error ? e.message : e);
+    return { ok: false, reason: e instanceof SyntaxError ? "invalid" : "error" };
   }
 }

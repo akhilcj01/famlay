@@ -18,25 +18,26 @@ datasource db {
 }
 
 model User {
-  id           String         @id @default(cuid())
-  username     String         @unique
+  id           String           @id @default(cuid())
+  username     String           @unique
   /// lower-cased username, for case-insensitive uniqueness on every provider
-  usernameKey  String         @unique
+  usernameKey  String           @unique
   emoji        String
   /// null for dev-only demo users (they can never sign in with a password)
-  email        String?        @unique
+  email        String?          @unique
   passwordHash String?
-  isDemo       Boolean        @default(false)
-  createdAt    DateTime       @default(now())
+  isDemo       Boolean          @default(false)
+  createdAt    DateTime         @default(now())
   sessions     Session[]
-  bets         Bet[]          @relation("creator")
+  bets         Bet[]            @relation("creator")
   picks        Pick[]
   groups       GroupMember[]
   activity     Activity[]
-  paid         Transfer[]     @relation("from")
-  received     Transfer[]     @relation("to")
+  paid         Transfer[]       @relation("from")
+  received     Transfer[]       @relation("to")
   badges       UserBadge[]
-  proposedMkts Market[]       @relation("proposer")
+  proposedMkts Market[]         @relation("proposer")
+  setMkts      Market[]         @relation("lineSetter")
   proposals    SettleProposal[]
   votes        SettleVote[]
 }
@@ -129,11 +130,16 @@ model Market {
   sort       Int        @default(0)
   status     String     @default("ACTIVE")
   proposerId String?
+  /// where the odds came from: live (The Odds API reference) | ai (OpenAI) | math (engine) | user (a user-set or accepted line)
+  oddsSource String     @default("math")
+  /// who set the line when oddsSource = "user"
+  setById    String?
   /// winning outcome key; "PUSH" for a void market; null while open
   result     String?
   createdAt  DateTime   @default(now())
   bet        Bet        @relation(fields: [betId], references: [id], onDelete: Cascade)
   proposer   User?      @relation("proposer", fields: [proposerId], references: [id], onDelete: SetNull)
+  setBy      User?      @relation("lineSetter", fields: [setById], references: [id], onDelete: SetNull)
   outcomes   Outcome[]
   picks      Pick[]
   ticks      OddsTick[]

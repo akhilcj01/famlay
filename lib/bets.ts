@@ -8,7 +8,7 @@ import { awardBadges, awardBadgesFor } from "./badges";
 import { categoryForTemplate, isCategory } from "./categories";
 import { formatAmerican, priceOutcomes } from "./odds/american";
 import { liveMarket } from "./odds/live";
-import type { BetInput, Market, Research } from "./odds/types";
+import { MARKET_ODDS_SOURCES, type BetInput, type Market, type MarketOddsSource, type Research } from "./odds/types";
 import { settleMarket } from "./settle";
 import { formatStake, isStakeType } from "./stakes";
 import { randomCode, safeJson } from "./util";
@@ -44,6 +44,11 @@ function price(outcomes: { prob: number }[], vig: number) {
     outcomes.map((o) => o.prob),
     vig,
   );
+}
+
+/** Normalize a client-supplied odds source; anything unknown is "math". */
+export function marketOddsSource(s: string | null | undefined): MarketOddsSource {
+  return (MARKET_ODDS_SOURCES as readonly string[]).includes(s ?? "") ? (s as MarketOddsSource) : "math";
 }
 
 const touch = (db: Db, betId: string) => db.bet.update({ where: { id: betId }, data: { updatedAt: new Date() } });
@@ -97,12 +102,16 @@ export async function createBet(db: PrismaClient, a: CreateBetArgs) {
           while (usedKeys.has(key)) key = `${key}_${i}`;
           usedKeys.add(key);
           const priced = price(m.outcomes, vig);
+          const oddsSource = marketOddsSource(m.oddsSource);
           return {
             key,
             kind: m.kind,
             label: m.label.slice(0, 80),
             line: m.line ?? null,
             sort: i,
+            oddsSource,
+            // A line the creator set or edited by hand is theirs.
+            setById: oddsSource === "user" ? a.creatorId : null,
             createdAt: a.createdAt,
             outcomes: {
               create: m.outcomes.map((o, j) => ({
@@ -257,6 +266,9 @@ async function insertLine(
       sort,
       status,
       proposerId: userId,
+      // Proposed, accepted and countered lines are user-set: the proposer owns the price.
+      oddsSource: "user",
+      setById: userId,
       outcomes: {
         create: a.outcomes.map((o, j) => ({
           key: unique ? keys[j] : `o${j}`,

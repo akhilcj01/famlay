@@ -19,6 +19,7 @@ import { sparkPoints } from "@/lib/odds/live";
 import type { Research } from "@/lib/odds/types";
 import { tallyVotes, type VoteChoice } from "@/lib/votes";
 import { STAKES, formatStake, type StakeType } from "@/lib/stakes";
+import { oddsSourceLabel, storedOddsSource } from "@/lib/odds/source";
 import { absoluteUrl } from "@/lib/url";
 import { safeJson, timeAgo } from "@/lib/util";
 
@@ -35,6 +36,7 @@ async function load(slug: string) {
         orderBy: { sort: "asc" },
         include: {
           proposer: { select: { username: true } },
+          setBy: { select: { username: true } },
           outcomes: { orderBy: { sort: "asc" }, include: { ticks: { orderBy: { createdAt: "asc" }, select: { prob: true }, take: 200 } } },
           picks: { include: { user: { select: { id: true, username: true, emoji: true } } }, orderBy: { createdAt: "asc" } },
         },
@@ -87,6 +89,10 @@ export default async function BetPage({ params, searchParams }: { params: Promis
     label: m.label,
     result: m.result,
     addedBy: m.proposerId && m.proposerId !== bet.creatorId ? m.proposer?.username : null,
+    ...(() => {
+      const { source, setBy } = storedOddsSource(m);
+      return { oddsSource: source, setBy, oddsLabel: oddsSourceLabel(source, setBy) };
+    })(),
     myOutcomeId: m.picks.find((p) => p.userId === me?.id)?.outcomeId ?? null,
     outcomes: m.outcomes.map((o) => ({
       id: o.id,
