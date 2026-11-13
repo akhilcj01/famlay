@@ -1,0 +1,301 @@
+// GENERATED from prisma/schema.prisma by scripts/db.mjs. Do not edit by hand.
+
+// Callit data model.
+//
+// This file is the single source of truth. It targets SQLite for zero-setup local dev.
+// `npm run db:pg-schema` generates prisma/postgres/schema.prisma (identical models, postgresql
+// provider) for production. Everything here is deliberately portable between the two: no
+// provider-specific types, JSON stored as String, case-insensitive uniqueness handled with
+// lower-cased key columns.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String         @id @default(cuid())
+  username     String         @unique
+  /// lower-cased username, for case-insensitive uniqueness on every provider
+  usernameKey  String         @unique
+  emoji        String
+  /// null for dev-only demo users (they can never sign in with a password)
+  email        String?        @unique
+  passwordHash String?
+  isDemo       Boolean        @default(false)
+  createdAt    DateTime       @default(now())
+  sessions     Session[]
+  bets         Bet[]          @relation("creator")
+  picks        Pick[]
+  groups       GroupMember[]
+  activity     Activity[]
+  paid         Transfer[]     @relation("from")
+  received     Transfer[]     @relation("to")
+  badges       UserBadge[]
+  proposedMkts Market[]       @relation("proposer")
+  proposals    SettleProposal[]
+  votes        SettleVote[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  /// sha256 of the random cookie token; the raw token never touches the DB
+  tokenHash String   @unique
+  userId    String
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  userAgent String?
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Group {
+  id         String        @id @default(cuid())
+  name       String
+  emoji      String        @default("🏆")
+  inviteCode String        @unique
+  createdAt  DateTime      @default(now())
+  members    GroupMember[]
+  bets       Bet[]
+  activity   Activity[]
+}
+
+model GroupMember {
+  id       String   @id @default(cuid())
+  userId   String
+  groupId  String
+  joinedAt DateTime @default(now())
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  group    Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, groupId])
+}
+
+/// template:   VIDEO_GAME | SHOOTING | H2H | CUSTOM | ANY (natural-language)
+/// category:   see lib/categories.ts
+/// stakeType:  MONEY | MEALS | CENTS | POINTS
+/// status:     OPEN | SETTLED | VOID
+/// settleMode: CREATOR (creator settles) | VOTE (majority of participants confirm)
+/// lineMode:   OPEN (anyone can add lines) | APPROVAL (creator approves proposed lines)
+model Bet {
+  id          String           @id @default(cuid())
+  slug        String           @unique
+  title       String
+  template    String
+  category    String           @default("other")
+  prompt      String?
+  input       String // JSON BetInput
+  why         String // JSON string[]
+  research    String? // JSON Research
+  source      String           @default("math")
+  stakeType   String
+  stakeAmount Float
+  vig         Float            @default(0)
+  status      String           @default("OPEN")
+  settleMode  String           @default("CREATOR")
+  lineMode    String           @default("APPROVAL")
+  disputed    Boolean          @default(false)
+  creatorId   String
+  groupId     String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @default(now()) @updatedAt
+  settledAt   DateTime?
+  creator     User             @relation("creator", fields: [creatorId], references: [id])
+  group       Group?           @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  markets     Market[]
+  picks       Pick[]
+  transfers   Transfer[]
+  activity    Activity[]
+  proposals   SettleProposal[]
+
+  @@index([creatorId])
+  @@index([groupId])
+  @@index([status])
+}
+
+/// status: ACTIVE | PROPOSED (waiting on creator) | REJECTED
+model Market {
+  id         String     @id @default(cuid())
+  betId      String
+  key        String
+  kind       String
+  label      String
+  line       Float?
+  sort       Int        @default(0)
+  status     String     @default("ACTIVE")
+  proposerId String?
+  /// winning outcome key; "PUSH" for a void market; null while open
+  result     String?
+  createdAt  DateTime   @default(now())
+  bet        Bet        @relation(fields: [betId], references: [id], onDelete: Cascade)
+  proposer   User?      @relation("proposer", fields: [proposerId], references: [id], onDelete: SetNull)
+  outcomes   Outcome[]
+  picks      Pick[]
+  ticks      OddsTick[]
+
+  @@index([betId])
+}
+
+model Outcome {
+  id        String     @id @default(cuid())
+  marketId  String
+  key       String
+  label     String
+  /// model ("fair") probability the line opened at
+  modelProb Float
+  /// live probability after pick flow
+  prob      Float
+  /// live American odds (includes the bet's vig)
+  odds      Int
+  sort      Int        @default(0)
+  market    Market     @relation(fields: [marketId], references: [id], onDelete: Cascade)
+  picks     Pick[]
+  ticks     OddsTick[]
+
+  @@index([marketId])
+}
+
+/// One point of an outcome's odds history (for the sparkline).
+model OddsTick {
+  id        String   @id @default(cuid())
+  marketId  String
+  outcomeId String
+  prob      Float
+  odds      Int
+  createdAt DateTime @default(now())
+  market    Market   @relation(fields: [marketId], references: [id], onDelete: Cascade)
+  outcome   Outcome  @relation(fields: [outcomeId], references: [id], onDelete: Cascade)
+
+  @@index([outcomeId, createdAt])
+}
+
+/// result: PENDING | WIN | LOSS | PUSH
+model Pick {
+  id        String    @id @default(cuid())
+  betId     String
+  marketId  String
+  outcomeId String
+  userId    String
+  stake     Float
+  odds      Int
+  /// picker's local hour (0-23) when they locked in; feeds night-owl + personalization
+  localHour Int?
+  result    String    @default("PENDING")
+  net       Float     @default(0)
+  createdAt DateTime  @default(now())
+  settledAt DateTime?
+  bet       Bet       @relation(fields: [betId], references: [id], onDelete: Cascade)
+  market    Market    @relation(fields: [marketId], references: [id], onDelete: Cascade)
+  outcome   Outcome   @relation(fields: [outcomeId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, marketId])
+  @@index([betId])
+  @@index([userId])
+}
+
+/// A debt created by settlement. paidAt is set when either side marks it settled up.
+model Transfer {
+  id        String    @id @default(cuid())
+  betId     String
+  fromId    String
+  toId      String
+  amount    Float
+  stakeType String
+  createdAt DateTime  @default(now())
+  paidAt    DateTime?
+  paidById  String?
+  bet       Bet       @relation(fields: [betId], references: [id], onDelete: Cascade)
+  from      User      @relation("from", fields: [fromId], references: [id], onDelete: Cascade)
+  to        User      @relation("to", fields: [toId], references: [id], onDelete: Cascade)
+
+  @@index([fromId])
+  @@index([toId])
+}
+
+/// Group-vote settlement: someone proposes results, participants confirm or dispute.
+/// status: OPEN | ACCEPTED | REJECTED | WITHDRAWN
+model SettleProposal {
+  id         String       @id @default(cuid())
+  betId      String
+  proposerId String
+  results    String // JSON { marketId: outcomeKey | "PUSH" }
+  status     String       @default("OPEN")
+  createdAt  DateTime     @default(now())
+  closedAt   DateTime?
+  bet        Bet          @relation(fields: [betId], references: [id], onDelete: Cascade)
+  proposer   User         @relation(fields: [proposerId], references: [id], onDelete: Cascade)
+  votes      SettleVote[]
+
+  @@index([betId])
+}
+
+/// vote: CONFIRM | DISPUTE
+model SettleVote {
+  id         String         @id @default(cuid())
+  proposalId String
+  userId     String
+  vote       String
+  reason     String?
+  createdAt  DateTime       @default(now())
+  proposal   SettleProposal @relation(fields: [proposalId], references: [id], onDelete: Cascade)
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([proposalId, userId])
+}
+
+model UserBadge {
+  id         String   @id @default(cuid())
+  userId     String
+  badge      String
+  unlockedAt DateTime @default(now())
+  seen       Boolean  @default(false)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, badge])
+}
+
+/// type: JOINED | BET_CREATED | PICK | SETTLED | GROUP_JOINED | GROUP_CREATED | LINE_ADDED |
+///       LINE_PROPOSED | PROPOSAL | VOTE | DISPUTE | PAID | BADGE
+model Activity {
+  id        String   @id @default(cuid())
+  type      String
+  text      String
+  userId    String
+  betId     String?
+  groupId   String?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bet       Bet?     @relation(fields: [betId], references: [id], onDelete: Cascade)
+  group     Group?   @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@index([groupId, createdAt])
+  @@index([userId, createdAt])
+}
+
+/// Cache for AI responses, keyed by a hash of the normalized prompt. Rows expire after 24h.
+model AiCache {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  kind      String
+  value     String
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+/// Sliding-window rate limiting that works across serverless instances.
+model RateHit {
+  id        String   @id @default(cuid())
+  key       String
+  createdAt DateTime @default(now())
+
+  @@index([key, createdAt])
+}

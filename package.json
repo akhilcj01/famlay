@@ -4,26 +4,31 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "prisma generate && next build",
+    "build": "node scripts/db.mjs generate && next build",
     "start": "next start",
     "test": "vitest run",
+    "lint": "tsc --noEmit",
     "seed": "tsx prisma/seed.ts",
-    "db:push": "prisma db push",
-    "setup": "prisma db push && tsx prisma/seed.ts",
-    "postinstall": "prisma generate"
-  },
-  "prisma": {
-    "seed": "tsx prisma/seed.ts"
+    "db:push": "node scripts/db.mjs db push",
+    "db:deploy": "node scripts/db.mjs migrate deploy",
+    "db:generate": "node scripts/db.mjs generate",
+    "db:pg-schema": "node scripts/db.mjs pg-schema",
+    "db:migrations": "node scripts/migrations.mjs",
+    "setup": "node scripts/db.mjs db push && tsx prisma/seed.ts",
+    "icons": "node scripts/icons.mjs",
+    "postinstall": "node scripts/db.mjs generate"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.8.0",
     "@prisma/client": "^6.19.3",
+    "bcryptjs": "^3.0.3",
     "canvas-confetti": "^1.9.4",
     "framer-motion": "^14.13.0",
     "next": "^16.4.6",
+    "openai": "^7.56.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "server-only": "^0.0.1"
+    "server-only": "^0.0.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",

@@ -8,3 +8,9 @@ next-env.d.ts
 prisma/*.db
 prisma/*.db-journal
 claude-build.log
+
+# macOS AppleDouble files from the Mac sync
+._*
+.DS_Store
+# local screenshots / logs
+team/.lock
