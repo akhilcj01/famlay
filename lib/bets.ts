@@ -166,9 +166,23 @@ export async function repriceMarket(db: Db, marketId: string, vig: number, at = 
   }
 }
 
-export async function placePick(db: PrismaClient, a: { userId: string; outcomeId: string; localHour?: number; createdAt?: Date }) {
+export type PickArgs = { userId: string; outcomeId: string; localHour?: number; createdAt?: Date };
+
+export async function placePick(db: PrismaClient, a: PickArgs) {
   const at = a.createdAt ?? new Date();
-  const pick = await db.$transaction(async (tx) => {
+  const pick = await db.$transaction((tx) => placePickTx(tx, { ...a, createdAt: at }));
+  await awardBadges(db, a.userId, at);
+  return pick;
+}
+
+/**
+ * The pick itself, inside the caller's transaction (placePick, or an invite hold being redeemed
+ * together with its consume). Re-checks the bet is OPEN and the line is live. Badges are the
+ * caller's job, after commit.
+ */
+export async function placePickTx(tx: Prisma.TransactionClient, a: PickArgs) {
+  const at = a.createdAt ?? new Date();
+  {
     const outcome = await tx.outcome.findUnique({
       where: { id: a.outcomeId },
       include: { market: { include: { bet: true } } },
@@ -214,9 +228,7 @@ export async function placePick(db: PrismaClient, a: { userId: string; outcomeId
     });
     await touch(tx, bet.id);
     return pick;
-  });
-  await awardBadges(db, a.userId, at);
-  return pick;
+  }
 }
 
 // ---------------- User-proposed lines ----------------

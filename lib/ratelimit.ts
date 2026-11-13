@@ -24,6 +24,8 @@ export const LIMITS = {
   /** generic writes: create bet, propose line, votes, group actions */
   write: { limit: 40, windowMs: 60_000 },
   pick: { limit: 30, windowMs: 60_000 },
+  /** logged-out invite holds per IP (a side tap on /b/{slug}?s={token}) */
+  hold: { limit: 20, windowMs: 60_000 },
   /** sign in / sign up attempts per IP */
   auth: { limit: 10, windowMs: 15 * 60_000 },
   /** odds/parse requests (cached or not) per user, on top of the AI daily cap */

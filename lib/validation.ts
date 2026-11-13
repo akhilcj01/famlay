@@ -35,8 +35,21 @@ export const zNext = z
   .optional()
   .transform((n) => (n && n.startsWith("/") && !n.startsWith("//") && !n.startsWith("/\\") ? n : "/"));
 
-export const signUpSchema = z.object({ email: zEmail, password: zPassword, username: zUsername, emoji: zEmoji.catch("😎"), next: zNext });
-export const signInSchema = z.object({ email: zEmail, password: z.string().min(1, "Enter your password").max(128), next: zNext });
+export const zSlug = z.string().min(1).max(40).regex(/^[a-zA-Z0-9_-]+$/, "Bad link");
+export const zShareToken = z.string().regex(/^[A-Za-z0-9_-]{16,64}$/, "Bad link");
+/** Invite context carried through the sign-up sheet on /b/{slug}?s={token} (all optional; bad values are dropped). */
+const inviteFields = {
+  holdId: zId.optional().catch(undefined),
+  inviteSlug: zSlug.optional().catch(undefined),
+  inviteToken: zShareToken.optional().catch(undefined),
+  inviter: z.string().trim().max(40).optional().catch(undefined),
+  localHour: z.coerce.number().int().min(0).max(23).optional().catch(undefined),
+};
+export const signUpSchema = z.object({ email: zEmail, password: zPassword, username: zUsername, emoji: zEmoji.catch("😎"), next: zNext, ...inviteFields });
+export const signInSchema = z.object({ email: zEmail, password: z.string().min(1, "Enter your password").max(128), next: zNext, ...inviteFields });
+
+/** Tap a side on an invite link (logged out: a 24h hold; signed in: the pick). */
+export const holdSchema = z.object({ slug: zSlug, token: zShareToken, outcomeId: zId, inviter: z.string().trim().max(40).optional(), localHour: z.number().int().min(0).max(23).optional() });
 
 // ---------- bets ----------
 

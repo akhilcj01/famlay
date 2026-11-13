@@ -26,6 +26,10 @@ import {
 } from "@/lib/bets";
 import { prisma } from "@/lib/db";
 import { demoLoginEnabled } from "@/lib/env";
+import { ensureHoldNonceHash, readHoldNonceHash } from "@/lib/hold-cookie";
+import { commitHold, createHold, invitePick, recordInviteSignup, resolveInviter, rotateShareToken } from "@/lib/invite";
+import { recordNotices, selectInvitedToBet } from "@/lib/notify";
+import { absoluteUrl } from "@/lib/url";
 import { RateLimitError, clientIp, enforce } from "@/lib/ratelimit";
 import { CsrfError, assertSameOrigin } from "@/lib/security";
 import { randomCode } from "@/lib/util";
@@ -35,6 +39,7 @@ import {
   disputeSchema,
   firstError,
   groupSchema,
+  holdSchema,
   inviteCodeSchema,
   paidSchema,
   pickSchema,
@@ -49,7 +54,15 @@ import {
 } from "@/lib/validation";
 import type { BetInput, Market } from "@/lib/odds/types";
 
-export type ActionResult = { error?: string; ok?: boolean; /** support ref for an unexpected error */ ref?: string } | undefined;
+export type ActionResult =
+  | {
+      error?: string;
+      ok?: boolean;
+      /** support ref for an unexpected error */ ref?: string;
+      /** machine-readable reason, e.g. the invite sheet flips to sign-in on "email_taken" */
+      code?: "email_taken";
+    }
+  | undefined;
 
 /** Expected errors carry user-facing copy; anything else is logged server-side and answered generically (+ ref). */
 function fail(e: unknown, action = "unknown"): { error: string; ref?: string } {
@@ -81,17 +94,43 @@ export async function signUpAction(_prev: ActionResult, fd: FormData): Promise<A
       prisma.user.findUnique({ where: { email: d.email } }),
       prisma.user.findUnique({ where: { usernameKey } }),
     ]);
-    if (byEmail) return { error: "That email already has an account. Sign in instead." };
+    if (byEmail) return { error: "That email already has an account. Sign in instead.", code: "email_taken" };
     if (byName) return { error: "That username is taken." };
     const user = await prisma.user.create({
       data: { email: d.email, passwordHash: await hashPassword(d.password), username: d.username, usernameKey, emoji: d.emoji },
     });
     await prisma.activity.create({ data: { type: "JOINED", text: "joined", userId: user.id } });
     await createSession(user.id);
+    next = await afterInviteAuth(user.id, d, true, next);
   } catch (e) {
     return fail(e, "signUpAction");
   }
   redirect(next);
+}
+
+type InviteAuthFields = { holdId?: string; inviteSlug?: string; inviteToken?: string; inviter?: string; localHour?: number };
+
+/**
+ * After sign-up / sign-in from the invite sheet: record `friend_joined` (new accounts only) and
+ * redeem this browser's held pick. Returns where to land. Never blocks the auth itself.
+ *   locked  -> the bet, with the "You're in" toast
+ *   closed  -> the invite URL, which now shows "This bet locked before you joined."
+ *   expired -> the invite URL, which shows "This hold expired." (nothing placed)
+ */
+async function afterInviteAuth(userId: string, d: InviteAuthFields, isNew: boolean, next: string): Promise<string> {
+  if (isNew) await recordInviteSignup(prisma, { userId, slug: d.inviteSlug, token: d.inviteToken, inviterName: d.inviter, holdId: d.holdId }).catch(() => 0);
+  if (!d.holdId) return next;
+  const nonceHash = await readHoldNonceHash();
+  if (!nonceHash) return next;
+  try {
+    const r = await commitHold(prisma, { holdId: d.holdId, nonceHash, userId, localHour: d.localHour });
+    if (r.result === "locked") return `/b/${r.slug}?in=1`;
+    if (r.result === "closed" || r.result === "expired") return `/b/${r.slug}?s=${encodeURIComponent(r.token)}`;
+    if (r.result === "already") return `/b/${r.slug}`;
+  } catch (e) {
+    if (!(e instanceof BetError)) safeActionError(e, "afterInviteAuth");
+  }
+  return next;
 }
 
 export async function signInAction(_prev: ActionResult, fd: FormData): Promise<ActionResult> {
@@ -105,6 +144,7 @@ export async function signInAction(_prev: ActionResult, fd: FormData): Promise<A
     const ok = user?.passwordHash ? await verifyPassword(d.password, user.passwordHash) : await burnPasswordCheck(d.password);
     if (!user || !ok) return { error: "Wrong email or password." };
     await createSession(user.id);
+    next = await afterInviteAuth(user.id, d, false, next);
   } catch (e) {
     return fail(e, "signInAction");
   }
@@ -146,10 +186,103 @@ export async function createBetAction(payload: CreateBetPayload): Promise<{ erro
         : null,
       creatorId: user.id,
     });
+    if (bet.groupId) {
+      // invited_to_bet: a group add of a brand-new bet. Group members only; a copied link never pings.
+      const members = await prisma.groupMember.findMany({ where: { groupId: bet.groupId }, select: { userId: true } });
+      await recordNotices(
+        prisma,
+        selectInvitedToBet({ bet, creatorName: user.username, invitees: members.map((m) => m.userId), pickedUserIds: [] }),
+      ).catch(() => 0);
+    }
     revalidatePath("/");
     return { slug: bet.slug };
   } catch (e) {
     return fail(e, "createBetAction");
+  }
+}
+
+// ---------------- Invite links (R13) ----------------
+
+export type HoldResult =
+  | { state: "held"; hold: { id: string; outcomeId: string; expiresAt: string } }
+  | { state: "invalid" | "locked" | "signed_in"; error?: undefined }
+  | { state?: undefined; error: string };
+
+/** Logged-out side tap on /b/{slug}?s={token}: a 24h server-side hold for this browser. */
+export async function holdPickAction(payload: z.input<typeof holdSchema>): Promise<HoldResult> {
+  try {
+    await assertSameOrigin();
+    await enforce("hold", await clientIp());
+    const d = holdSchema.parse(payload);
+    if (await getCurrentUser()) return { state: "signed_in" };
+    const bet = await prisma.bet.findUnique({ where: { slug: d.slug }, select: { id: true, creatorId: true, groupId: true } });
+    const inviter = bet ? await resolveInviter(prisma, bet, d.inviter) : null;
+    const nonceHash = await ensureHoldNonceHash();
+    const r = await createHold(prisma, { slug: d.slug, token: d.token, outcomeId: d.outcomeId, nonceHash, inviterId: inviter?.id });
+    if (r.state !== "held") return { state: r.state };
+    return { state: "held", hold: { id: r.hold.id, outcomeId: r.hold.outcomeId, expiresAt: r.hold.expiresAt.toISOString() } };
+  } catch (e) {
+    return fail(e, "holdPickAction");
+  }
+}
+
+/** Signed-in side tap on a valid invite: places the pick in one tap. */
+export async function invitePickAction(payload: z.input<typeof holdSchema>): Promise<{ ok: true; side: string } | { state: "invalid" | "locked" } | { error: string }> {
+  try {
+    const user = await requireUser();
+    await enforce("pick", user.id);
+    const d = holdSchema.parse(payload);
+    const r = await invitePick(prisma, { slug: d.slug, token: d.token, outcomeId: d.outcomeId, userId: user.id, localHour: d.localHour });
+    revalidatePath("/", "layout");
+    if (r.result === "locked") return { ok: true, side: r.side };
+    return { state: r.result === "closed" ? "locked" : "invalid" };
+  } catch (e) {
+    return fail(e, "invitePickAction");
+  }
+}
+
+/** Creator: reset the invite link. Old links show "This link is closed." and their holds are cleared. */
+export async function rotateShareTokenAction(betId: string): Promise<{ url?: string; error?: string }> {
+  try {
+    const user = await requireUser();
+    await enforce("write", user.id);
+    const id = zId.parse(betId);
+    const token = await rotateShareToken(prisma, { userId: user.id, betId: id });
+    const bet = await prisma.bet.findUniqueOrThrow({ where: { id }, select: { slug: true } });
+    revalidatePath(`/b/${bet.slug}`);
+    return { url: await absoluteUrl(`/b/${bet.slug}?s=${token}&i=${encodeURIComponent(user.username)}`) };
+  } catch (e) {
+    return fail(e, "rotateShareTokenAction");
+  }
+}
+
+/**
+ * Cold start "Create group and send": the creator's first group, default name, with this bet in it.
+ * One confirm, no naming screen. The share sheet stays open with Copy link.
+ */
+export async function createGroupAndSendAction(betId: string): Promise<{ ok?: boolean; group?: { id: string; name: string }; error?: string }> {
+  try {
+    const user = await requireUser();
+    await enforce("write", user.id);
+    const id = zId.parse(betId);
+    const bet = await prisma.bet.findUnique({ where: { id }, select: { id: true, creatorId: true, groupId: true, picks: { select: { userId: true } } } });
+    if (!bet || bet.creatorId !== user.id) throw new BetError("Only the creator can send this bet to a group");
+    if (bet.groupId) throw new BetError("This bet is already in a group");
+    const name = `${user.username.slice(0, 31)}'s group`;
+    let code = randomCode(8);
+    while (await prisma.group.findUnique({ where: { inviteCode: code } })) code = randomCode(8);
+    const members = [...new Set([user.id, ...bet.picks.map((p) => p.userId)])];
+    const g = await prisma.$transaction(async (tx) => {
+      const g = await tx.group.create({ data: { name, inviteCode: code, members: { create: members.map((userId) => ({ userId })) } } });
+      await tx.bet.update({ where: { id: bet.id }, data: { groupId: g.id } });
+      await tx.activity.create({ data: { type: "GROUP_CREATED", text: `started ${name}`, userId: user.id, groupId: g.id } });
+      return g;
+    });
+    await awardBadges(prisma, user.id);
+    revalidatePath("/", "layout");
+    return { ok: true, group: { id: g.id, name: g.name } };
+  } catch (e) {
+    return fail(e, "createGroupAndSendAction");
   }
 }
 
