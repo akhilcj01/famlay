@@ -1,0 +1,69 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #07080a;
+  --color-panel: #0e1014;
+  --color-panel-2: #14171c;
+  --color-line: #1d2129;
+  --color-mute: #7c8595;
+  --color-ink: #f3f5f8;
+  --color-yes: #00f08a;
+  --color-yes-dim: #00f08a1f;
+  --color-no: #ff3d63;
+  --color-no-dim: #ff3d631f;
+  --color-draw: #b9c1cf;
+  --color-gold: #ffc940;
+  --font-sans: ui-sans-serif, -apple-system, "SF Pro Display", "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", "Roboto Mono", Menlo, monospace;
+}
+
+html,
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  background-image:
+    radial-gradient(60rem 30rem at 50% -10rem, #00f08a0d, transparent 60%),
+    radial-gradient(40rem 20rem at 110% 10%, #ff3d630a, transparent 60%);
+  background-attachment: fixed;
+  min-height: 100dvh;
+}
+
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.glow-yes {
+  box-shadow: 0 0 0 1px var(--color-yes), 0 0 24px -4px #00f08a80;
+}
+.glow-no {
+  box-shadow: 0 0 0 1px var(--color-no), 0 0 24px -4px #ff3d6380;
+}
+.glow-draw {
+  box-shadow: 0 0 0 1px var(--color-draw), 0 0 24px -6px #b9c1cf60;
+}
+
+input[type="range"] {
+  accent-color: var(--color-yes);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+@keyframes ticker {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.animate-ticker {
+  animation: ticker 40s linear infinite;
+}

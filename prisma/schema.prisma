@@ -1,0 +1,146 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String        @id @default(cuid())
+  username  String        @unique
+  emoji     String
+  createdAt DateTime      @default(now())
+  bets      Bet[]         @relation("creator")
+  picks     Pick[]
+  groups    GroupMember[]
+  activity  Activity[]
+  paid      Transfer[]    @relation("from")
+  received  Transfer[]    @relation("to")
+}
+
+model Group {
+  id         String        @id @default(cuid())
+  name       String
+  emoji      String        @default("🏆")
+  inviteCode String        @unique
+  createdAt  DateTime      @default(now())
+  members    GroupMember[]
+  bets       Bet[]
+  activity   Activity[]
+}
+
+model GroupMember {
+  id       String   @id @default(cuid())
+  userId   String
+  groupId  String
+  joinedAt DateTime @default(now())
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  group    Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, groupId])
+}
+
+/// template: VIDEO_GAME | SHOOTING | H2H | CUSTOM
+/// stakeType: MONEY | MEALS | CENTS | POINTS
+/// status: OPEN | SETTLED | VOID
+model Bet {
+  id          String     @id @default(cuid())
+  slug        String     @unique
+  title       String
+  template    String
+  input       String     // JSON BetInput
+  why         String     // JSON string[]
+  research    String?    // JSON Research
+  source      String     @default("math")
+  stakeType   String
+  stakeAmount Float
+  vig         Float      @default(0)
+  status      String     @default("OPEN")
+  creatorId   String
+  groupId     String?
+  createdAt   DateTime   @default(now())
+  settledAt   DateTime?
+  creator     User       @relation("creator", fields: [creatorId], references: [id])
+  group       Group?     @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  markets     Market[]
+  picks       Pick[]
+  transfers   Transfer[]
+  activity    Activity[]
+}
+
+model Market {
+  id         String    @id @default(cuid())
+  betId      String
+  key        String
+  kind       String
+  label      String
+  line       Float?
+  sort       Int       @default(0)
+  /// winning outcome key; "PUSH" for a void market; null while open
+  result     String?
+  bet        Bet       @relation(fields: [betId], references: [id], onDelete: Cascade)
+  outcomes   Outcome[]
+  picks      Pick[]
+}
+
+model Outcome {
+  id       String @id @default(cuid())
+  marketId String
+  key      String
+  label    String
+  prob     Float
+  odds     Int
+  sort     Int    @default(0)
+  market   Market @relation(fields: [marketId], references: [id], onDelete: Cascade)
+  picks    Pick[]
+}
+
+/// result: PENDING | WIN | LOSS | PUSH
+model Pick {
+  id        String   @id @default(cuid())
+  betId     String
+  marketId  String
+  outcomeId String
+  userId    String
+  stake     Float
+  odds      Int
+  result    String   @default("PENDING")
+  net       Float    @default(0)
+  createdAt DateTime @default(now())
+  settledAt DateTime?
+  bet       Bet      @relation(fields: [betId], references: [id], onDelete: Cascade)
+  market    Market   @relation(fields: [marketId], references: [id], onDelete: Cascade)
+  outcome   Outcome  @relation(fields: [outcomeId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, marketId])
+}
+
+model Transfer {
+  id        String   @id @default(cuid())
+  betId     String
+  fromId    String
+  toId      String
+  amount    Float
+  stakeType String
+  createdAt DateTime @default(now())
+  bet       Bet      @relation(fields: [betId], references: [id], onDelete: Cascade)
+  from      User     @relation("from", fields: [fromId], references: [id], onDelete: Cascade)
+  to        User     @relation("to", fields: [toId], references: [id], onDelete: Cascade)
+}
+
+/// type: JOINED | BET_CREATED | PICK | SETTLED | GROUP_JOINED | GROUP_CREATED
+model Activity {
+  id        String   @id @default(cuid())
+  type      String
+  text      String
+  userId    String
+  betId     String?
+  groupId   String?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bet       Bet?     @relation(fields: [betId], references: [id], onDelete: Cascade)
+  group     Group?   @relation(fields: [groupId], references: [id], onDelete: Cascade)
+}
