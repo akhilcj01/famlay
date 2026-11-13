@@ -91,7 +91,7 @@
       "name": "Twenty-Five Deep",
       "replaces": "The House",
       "tier": "gold",
-      "icon": "SquaresFour",
+      "icon": "Stack",
       "share_moment": false,
       "share_card": null,
       "needs": "existing",
