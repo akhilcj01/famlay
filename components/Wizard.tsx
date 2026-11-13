@@ -71,6 +71,7 @@ export function Wizard({
   aiEnabled,
   suggestions,
   initialPrompt,
+  autoParse = false,
 }: {
   me: string;
   friends: string[];
@@ -78,6 +79,8 @@ export function Wizard({
   aiEnabled: boolean;
   suggestions: Suggestion[];
   initialPrompt?: string;
+  /** cold-start idea tap (/new?q=…&go=1): parse right away so the editable tile is the first thing you see */
+  autoParse?: boolean;
 }) {
   const router = useRouter();
   const friend = friends.find((f) => f !== me) ?? "Friend";
@@ -120,6 +123,14 @@ export function Wizard({
     const id = setInterval(() => setPlaceholder((i) => (i + 1) % examples.length), 3200);
     return () => clearInterval(id);
   }, [examples.length]);
+
+  const autoParsed = useRef(false);
+  useEffect(() => {
+    if (!autoParse || autoParsed.current || !initialPrompt || initialPrompt.trim().length < 3) return;
+    autoParsed.current = true;
+    void generateFromText(undefined, initialPrompt);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount
+  }, []);
 
   const go = (n: number) => {
     setDir(n > step ? 1 : -1);
@@ -633,7 +644,7 @@ export function Wizard({
                   Back
                 </button>
                 <button type="button" disabled={sending || !(stakeAmount > 0)} onClick={send} className="press h-[52px] flex-1 rounded-[10px] bg-ink text-body font-semibold text-bg disabled:opacity-50">
-                  {sending ? "Posting…" : groupId ? "Send to group" : "Post the line"}
+                  {sending ? "Posting…" : groupId || groups.length === 0 ? "Send to group" : "Post the line"}
                 </button>
               </div>
               <p className="mt-3 text-center text-label text-ink-3">For fun and IOU tracking only. Not real-money gambling.</p>
@@ -1186,7 +1197,7 @@ function BetPreview({
         </p>
       )}
       <button type="button" onClick={onSend} disabled={sending || !(stakeAmount > 0)} aria-busy={sending} className="press mt-4 h-[52px] w-full rounded-[10px] bg-ink text-body font-semibold text-bg disabled:opacity-50">
-        {sending ? "Posting…" : groupId ? "Send to group" : "Post the line"}
+        {sending ? "Posting…" : groupId || groups.length === 0 ? "Send to group" : "Post the line"}
       </button>
     </section>
   );

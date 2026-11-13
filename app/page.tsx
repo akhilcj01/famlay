@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { ActivityList, activityInclude } from "@/components/ActivityList";
 import { AnimatedNumber } from "@/components/AnimatedNumber";
 import { BetCard, betCardInclude } from "@/components/BetCard";
+import { ColdStart } from "@/components/ColdStart";
 import { Live } from "@/components/Live";
 import { StakeNumber } from "@/components/StakeNumber";
 import { StreakFlame } from "@/components/StreakFlame";
@@ -10,6 +11,8 @@ import { SuggestedBets } from "@/components/SuggestedBets";
 import { ButtonLink, Card, Empty, ResultDots, SectionTitle } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { BADGE_BY_ID, BADGES } from "@/lib/badges";
+import { coldStartIdeas } from "@/lib/cold-start";
+import { inviteCategoryFor } from "@/lib/invite";
 import { prisma } from "@/lib/db";
 import { aiEnabled } from "@/lib/env";
 import { loadSuggestions } from "@/lib/personalize";
@@ -25,6 +28,15 @@ export default async function Home() {
 
   const groups = await prisma.groupMember.findMany({ where: { userId: user.id }, select: { groupId: true } });
   const groupIds = groups.map((g) => g.groupId);
+
+  // Cold start (R13 §2, DIRECTION §4.12 B): no group, and no bet created or picked.
+  if (groupIds.length === 0) {
+    const [created, picked] = await Promise.all([prisma.bet.count({ where: { creatorId: user.id } }), prisma.pick.count({ where: { userId: user.id } })]);
+    if (created === 0 && picked === 0) {
+      const ideas = coldStartIdeas({ inviteCategory: await inviteCategoryFor(prisma, user.id).catch(() => null) });
+      return <ColdStart username={user.username} ideas={ideas} />;
+    }
+  }
   const visible = {
     OR: [{ creatorId: user.id }, { groupId: { in: groupIds } }, { picks: { some: { userId: user.id } } }],
   };

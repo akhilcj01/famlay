@@ -8,10 +8,10 @@ import { loadSuggestions } from "@/lib/personalize";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Call a bet" };
 
-export default async function NewBet({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+export default async function NewBet({ searchParams }: { searchParams: Promise<{ q?: string; go?: string }> }) {
   const user = await getCurrentUser();
-  const { q } = await searchParams;
-  if (!user) redirect(`/welcome?next=${encodeURIComponent(q ? `/new?q=${q}` : "/new")}`);
+  const { q, go } = await searchParams;
+  if (!user) redirect(`/welcome?next=${encodeURIComponent(q ? `/new?q=${encodeURIComponent(q)}${go === "1" ? "&go=1" : ""}` : "/new")}`);
   const [groups, mates, { suggestions }] = await Promise.all([
     prisma.group.findMany({ where: { members: { some: { userId: user.id } } }, orderBy: { createdAt: "asc" } }),
     prisma.groupMember.findMany({
@@ -30,6 +30,7 @@ export default async function NewBet({ searchParams }: { searchParams: Promise<{
       aiEnabled={aiEnabled()}
       suggestions={suggestions}
       initialPrompt={typeof q === "string" ? q.slice(0, 280) : undefined}
+      autoParse={go === "1"}
     />
   );
 }
