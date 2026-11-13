@@ -38,6 +38,9 @@ model User {
   setMkts      Market[]         @relation("lineSetter")
   proposals    SettleProposal[]
   votes        SettleVote[]
+  pendingPicks PendingPick[]     @relation("holdUser")
+  invites      PendingPick[]     @relation("holdInviter")
+  notices      Notification[]
 }
 
 model Session {
@@ -84,6 +87,8 @@ model GroupMember {
 model Bet {
   id          String           @id @default(cuid())
   slug        String           @unique
+  /// unguessable, rotatable invite token for /b/{slug}?s={token} (R12/R13). Null until first shared.
+  shareToken  String?          @unique
   title       String
   template    String
   category    String           @default("other")
@@ -111,6 +116,7 @@ model Bet {
   transfers   Transfer[]
   activity    Activity[]
   proposals   SettleProposal[]
+  holds       PendingPick[]
 
   @@index([creatorId])
   @@index([groupId])
@@ -160,6 +166,7 @@ model Outcome {
   market    Market     @relation(fields: [marketId], references: [id], onDelete: Cascade)
   picks     Pick[]
   ticks     OddsTick[]
+  holds     PendingPick[]
 
   @@index([marketId])
 }
@@ -201,6 +208,51 @@ model Pick {
   @@unique([userId, marketId])
   @@index([betId])
   @@index([userId])
+}
+
+/// A side picked on an invite link before the visitor has an account (R13 / DIRECTION §4.12).
+/// Held server-side for 24h, bound to the bet's share token at the time and to one browser
+/// (sha256 of the httpOnly hold cookie). It becomes a real Pick only at sign-up / sign-in (or the
+/// signed-in tap) and only if the bet is still OPEN, the token still matches and it hasn't expired.
+/// outcome: LOCKED (became a Pick) | CLOSED (bet locked first) | EXPIRED | REPLACED (re-picked) |
+///          REVOKED (token rotated). Null while the hold is live.
+model PendingPick {
+  id         String    @id @default(cuid())
+  betId      String
+  marketId   String
+  outcomeId  String
+  shareToken String
+  nonceHash  String
+  inviterId  String?
+  userId     String?
+  pickId     String?
+  outcome    String?
+  createdAt  DateTime  @default(now())
+  expiresAt  DateTime
+  consumedAt DateTime?
+  bet        Bet       @relation(fields: [betId], references: [id], onDelete: Cascade)
+  side       Outcome   @relation(fields: [outcomeId], references: [id], onDelete: Cascade)
+  inviter    User?     @relation("holdInviter", fields: [inviterId], references: [id], onDelete: SetNull)
+  user       User?     @relation("holdUser", fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([betId, nonceHash])
+  @@index([userId])
+}
+
+/// Notification outbox (notification-catalog.md). `type` is a catalog id; `dedupeKey` enforces each
+/// type's "once per …" cap. Delivery (web push) is E13; rows are the in-app record until then.
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  type      String
+  dedupeKey String    @unique
+  /// JSON payload: copy placeholders + deep link
+  data      String
+  createdAt DateTime  @default(now())
+  readAt    DateTime?
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
 }
 
 /// A debt created by settlement. paidAt is set when either side marks it settled up; the marker

@@ -1,16 +1,26 @@
 #!/usr/bin/env node
 /**
  * Regenerates the baseline SQL migrations for both providers from prisma/schema.prisma.
- * No database needed. Use while the app is pre-launch; after launch, add incremental
- * migrations with `prisma migrate dev` against a real Postgres instead.
+ * No database needed. Only valid while 0001_init is the sole migration: since 0002_invite_holds
+ * the baseline is frozen and new changes ship as additive numbered migrations (this script refuses).
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const prisma = join(root, "node_modules/.bin/prisma");
+
+// Once an incremental migration exists (0002_invite_holds onward), the baseline is frozen:
+// regenerating 0001_init would fold those changes in and break `migrate deploy` on existing DBs.
+for (const dir of ["prisma/migrations", "prisma/postgres/migrations"]) {
+  const later = existsSync(join(root, dir)) ? readdirSync(join(root, dir)).filter((d) => /^\d{4}_/.test(d) && !d.startsWith("0001_")) : [];
+  if (later.length) {
+    console.error(`[migrations] ${dir} already has incremental migrations (${later.join(", ")}). 0001_init is frozen; add a new numbered migration with \`prisma migrate diff\` instead.`);
+    process.exit(1);
+  }
+}
 execFileSync("node", [join(root, "scripts/db.mjs"), "pg-schema"], { stdio: "inherit" });
 
 for (const [schema, dir, provider] of [
