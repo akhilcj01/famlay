@@ -45,6 +45,9 @@ model User {
   notices      Notification[]
   pushSubs     PushSubscription[]
   noticePrefs  NotificationPref[]
+  leadSeen     LeadMomentSeen[]
+  rivalShares  RivalryShare[]   @relation("rivalShareOwner")
+  rivalShared  RivalryShare[]   @relation("rivalShareFriend")
   /// IANA timezone (e.g. "America/Chicago") for quiet hours; null falls back to America/New_York
   tz           String?
 }
@@ -413,4 +416,34 @@ model RateHit {
   createdAt DateTime @default(now())
 
   @@index([key, createdAt])
+}
+
+/// Lead-change moments a user has already seen (DIRECTION §4.15). Server-side, per user and not per
+/// device, so the one-time moment plays once across home, the rivalry page and the bet page.
+/// `eventKey` is LeadChangeEvent.id: `${friendId}:${betId}:${kind}`.
+model LeadMomentSeen {
+  userId   String
+  eventKey String
+  seenAt   DateTime @default(now())
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, eventKey])
+}
+
+/// A public rivalry link (/r/[token]). Created only when someone taps Share; either player can
+/// revoke it, after which the page and its cards 404. `ownerId` shared it and reads first.
+model RivalryShare {
+  id          String    @id @default(cuid())
+  /// unguessable, 128 bits, base64url
+  token       String    @unique
+  ownerId     String
+  friendId    String
+  createdAt   DateTime  @default(now())
+  revokedAt   DateTime?
+  revokedById String?
+  owner       User      @relation("rivalShareOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  friend      User      @relation("rivalShareFriend", fields: [friendId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, friendId])
+  @@index([friendId])
 }

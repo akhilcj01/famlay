@@ -4,7 +4,9 @@ import type { RivalryShareView, ShareSide } from "@/lib/rivalry-share";
 import { cn } from "@/lib/util";
 import { ShareRivalryButton } from "./ShareRivalryButton";
 
-export type PublicViewer = { kind: "guest" } | { kind: "member" } | { kind: "participant"; rivalryHref: string; shareUrl: string };
+import type { RivalryLink } from "./useRivalryShare";
+
+export type PublicViewer = { kind: "guest" } | { kind: "member" } | { kind: "participant"; rivalryHref: string; link: RivalryLink };
 
 function Mono({ s }: { s: ShareSide }) {
   return (
@@ -15,7 +17,7 @@ function Mono({ s }: { s: ShareSide }) {
 }
 
 /**
- * Public rivalry page body (/vs/[a]/[b], DIRECTION §4.15). Record only: scoreboard, headline,
+ * Public rivalry page body (/r/[token], DIRECTION §4.15). Record only: scoreboard, headline,
  * streak, settled count, the last five results by winner. No stakes, nets, IOUs or amounts exist
  * in the view-model, so none can render. Plain anchors (no client router needed) so it renders
  * to static markup in tests.
@@ -77,7 +79,7 @@ export function PublicRivalry({ v, viewer }: { v: RivalryShareView; viewer: Publ
             Open your full rivalry
             <ArrowRightIcon size={18} weight="bold" aria-hidden />
           </a>
-          <ShareRivalryButton url={viewer.shareUrl} title={`${v.a.name} vs ${v.b.name} on ${APP.name}`} text={`${v.headline}. ${v.cta}.`} imageUrl={`${v.path}/card?size=square&v=${v.wins}-${v.losses}-${v.pushes}`} label="Share" className="px-2" />
+          <ShareRivalryButton link={viewer.link} title={`${v.a.name} vs ${v.b.name} on ${APP.name}`} text={`${v.headline}. ${v.cta}.`} label="Share" className="px-2" />
         </div>
       )}
 

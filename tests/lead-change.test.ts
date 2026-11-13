@@ -152,14 +152,15 @@ describe("pickHomeEvent / isFresh", () => {
 });
 
 describe("leadMomentData", () => {
-  it("builds the moment for celebrations only, with the public /vs share link and no amounts", async () => {
+  it("builds the moment for celebrations only, with the viewer's live link or none (minted on tap), and no amounts", async () => {
     const { leadMomentData } = await import("@/lib/lead-moment");
     const e = ev(seq("WLWLW"))!;
-    const d = leadMomentData(e, { id: "akhil", username: "Akhil" }, "https://callit.app")!;
+    const link = { url: "https://callit.app/r/AAAAAAAAAAAAAAAAAAAAAA", imageUrl: "/r/AAAAAAAAAAAAAAAAAAAAAA/card?size=square&v=3-2-0" };
+    const d = leadMomentData(e, { id: "akhil", username: "Akhil" }, link)!;
     expect(d).toMatchObject({ kind: "took_lead", kicker: "New leader", before: { w: 2, l: 2 }, after: { w: 3, l: 2 }, headline: "You took the lead over Dev" });
-    expect(d.share.url).toBe("https://callit.app/vs/Akhil/Dev");
-    expect(d.share.imageUrl).toBe("/vs/Akhil/Dev/card?size=square&v=3-2-0");
-    expect(JSON.stringify(d)).not.toMatch(/[$¢]|pts|meal|IOU/);
-    expect(leadMomentData(ev(seq("WLWLL"))!, { id: "akhil", username: "Akhil" }, "https://callit.app")).toBeNull();
+    expect(d.share).toMatchObject({ friendId: e.friendId, url: link.url, imageUrl: link.imageUrl });
+    expect(leadMomentData(e, { id: "akhil", username: "Akhil" }, null)!.share).toMatchObject({ url: null, imageUrl: null });
+    expect(JSON.stringify(d)).not.toMatch(/[$¢]|pts|meal|IOU|\/vs\//);
+    expect(leadMomentData(ev(seq("WLWLL"))!, { id: "akhil", username: "Akhil" }, null)).toBeNull();
   });
 });

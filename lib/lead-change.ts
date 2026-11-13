@@ -1,8 +1,10 @@
 /**
  * Lead-change moments (DIRECTION §3.12 item 1, §4.15). Pure: no React, no Prisma.
  *
- * Input is one viewer's head-to-head results against one friend (the same games lib/stats.ts
- * counts: opposite sides of the same market, first pick per person, one game per market).
+ * Input is one viewer's head-to-head results against one friend: exactly the games lib/stats.ts
+ * counts (pairResult(): different sides, one of the two won; shared losses and games a third person
+ * won are not games; first pick per person; one game per market). The loaders in
+ * lib/rivalry-load.ts read them from rivalryGames() / headToHeadGames(), never a second rule.
  * Output is the event caused by the MOST RECENT settlement, if any.
  *
  * Rules
@@ -37,6 +39,8 @@ export type LeadChangeEvent = {
   friendId: string;
   friendName: string;
   betId: string;
+  /** every bet in the batch (one settle can close several): the bet page plays the moment when it's one of these */
+  betIds: string[];
   /** title of that bet, for "Settled on …" (only when the caller passes one) */
   betTitle: string | null;
   recordBefore: WLT;
@@ -96,6 +100,7 @@ export function leadChange({ friendId, friendName, games }: { friendId: string; 
     friendId,
     friendName,
     betId: anchor.betId,
+    betIds: [...new Set(batch.map((g) => g.betId))].sort(),
     betTitle: anchor.title ?? null,
     recordBefore,
     recordAfter,
@@ -114,8 +119,8 @@ export const isFresh = (e: Pick<LeadChangeEvent, "settledAt">, now: Date, days =
 };
 
 /**
- * Home: at most one event, the most recent unseen celebration that's still fresh.
- * `seen` is the client's set of dismissed ids (localStorage); the server passes candidates only.
+ * At most one event: the most recent unseen celebration that's still fresh. `seen` is the user's
+ * server-side seen keys (LeadMomentSeen, lib/lead-seen.ts), so it holds across devices.
  */
 export function pickHomeEvent(events: (LeadChangeEvent | null)[], seen: ReadonlySet<string>, now: Date): LeadChangeEvent | null {
   return (

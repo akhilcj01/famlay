@@ -4,6 +4,7 @@ import { prisma } from "./db";
 import { getFeedForViewer } from "./feed";
 import { loadSuggestions } from "./personalize";
 import { profileView } from "./profile-data";
+import { loadRivalryShare } from "./rivalry-load";
 import { rivalry } from "./stats";
 import { groupStory, userStory, wrappedCardData } from "./wrapped-data";
 
@@ -35,6 +36,8 @@ export type SurfaceFixtures = {
   /** Signed in, not on any money / meals bet, not in the group; knows the owner from a points bet. */
   visitor: { id: string; username: string };
   group: { id: string; inviteCode: string };
+  /** Public rivalry links (/r/[token]) between the owner and the rival, who played the money and meals bets. */
+  rivalryLink: { token: string; revokedToken: string };
 };
 
 export type SurfaceKind = "page" | "image" | "json" | "sse";
@@ -60,6 +63,7 @@ const viewerId = (f: SurfaceFixtures, v: ViewerKind) => (v === "anon" ? null : v
 const allBets = (f: SurfaceFixtures) => [f.groupMoney, f.groupMeals, f.loneMoney, f.openMoney];
 const TITLE = "Lefty vs Righty";
 /** Wrapped decks are at most ~12 slides; the OG route clamps the index, so this covers every card. */
+const CARD_SIZES = ["og", "square", "story"] as const;
 const SLIDES = Array.from({ length: 12 }, (_, i) => i);
 
 export const PUBLIC_SURFACES: PublicSurface[] = [
@@ -202,6 +206,24 @@ export const PUBLIC_SURFACES: PublicSurface[] = [
     urls: (f) => [`/rivals/${f.owner.id}`],
     viewers: ["anon", "visitor"],
     data: async (f, v) => (v === "visitor" ? rivalry(prisma, f.visitor.id, f.owner.id) : null),
+  },
+  {
+    id: "rivalry-link",
+    route: "/r/[token]",
+    kind: "page",
+    // Revocable public rivalry link. The owner is a participant (gets Share), the others are strangers.
+    urls: (f) => [`/r/${f.rivalryLink.token}`],
+    viewers: ["anon", "visitor", "owner"],
+    data: async (f) => loadRivalryShare(prisma, f.rivalryLink.token, "https://callit.app"),
+    marker: (f) => f.owner.username,
+  },
+  {
+    id: "rivalry-link-card",
+    route: "/r/[token]/card",
+    kind: "image",
+    urls: (f) => CARD_SIZES.map((size) => `/r/${f.rivalryLink.token}/card?size=${size}&v=1`),
+    viewers: ["anon"],
+    data: async (f) => (await loadRivalryShare(prisma, f.rivalryLink.token, "https://callit.app"))?.view ?? null,
   },
   {
     id: "live-events",

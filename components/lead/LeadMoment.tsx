@@ -3,52 +3,35 @@
 import { CheckIcon, ExportIcon } from "@phosphor-icons/react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { markLeadMomentSeenAction } from "@/app/actions";
 import { useRivalryShare } from "@/components/rivalry/useRivalryShare";
 import type { LeadMomentData } from "@/lib/lead-moment";
 import { DUR, EASE_IN, EASE_IN_OUT, EASE_OUT } from "@/lib/motion";
 import { cn } from "@/lib/util";
 
-const SEEN_KEY = "callit:lead-moment-seen";
-const SEEN_MAX = 200;
-
-function readSeen(): Set<string> {
-  try {
-    const raw = window.localStorage.getItem(SEEN_KEY);
-    const xs = raw ? (JSON.parse(raw) as unknown) : [];
-    return new Set(Array.isArray(xs) ? xs.filter((x): x is string => typeof x === "string") : []);
-  } catch {
-    return new Set();
-  }
-}
-
-function markSeen(id: string) {
-  try {
-    const xs = [...readSeen()].filter((x) => x !== id);
-    xs.push(id);
-    window.localStorage.setItem(SEEN_KEY, JSON.stringify(xs.slice(-SEEN_MAX)));
-  } catch {
-    // Private mode / storage full: the moment may show again; never block the page.
-  }
-}
-
 /**
- * Mount point for Home and the rivalry page. `events` come newest first from the server (already
- * fresh and celebratory); the first one this device hasn't seen opens, at most one per page view.
- * It's marked seen the moment it opens, so a reload or the other surface never replays it.
+ * Mount point for Home, the rivalry page and the settled bet page. `events` come newest first from
+ * the server, already fresh, celebratory and unseen for this USER (LeadMomentSeen, any device). The
+ * first one opens and is marked seen on the server the moment it opens, so a reload, another
+ * surface or another phone never replays it. One per page view.
  */
-export function LeadMomentGate({ events }: { events: LeadMomentData[] }) {
+export function LeadMomentGate({ events, delayMs = 0 }: { events: LeadMomentData[]; delayMs?: number }) {
   const [data, setData] = useState<LeadMomentData | null>(null);
+  const opened = useRef<string | null>(null);
   useEffect(() => {
-    const seen = readSeen();
-    const next = events.find((e) => !seen.has(e.id));
-    if (!next) return;
-    markSeen(next.id);
-    setData(next);
-  }, [events]);
-  const close = useCallback(() => {
-    if (data) markSeen(data.id);
-    setData(null);
-  }, [data]);
+    const next = events[0];
+    if (!next || opened.current) return;
+    // The bet page waits for its own result beat (count-up + burst, ~1.2s) before the moment opens.
+    const t = window.setTimeout(() => {
+      if (opened.current) return;
+      opened.current = next.id;
+      setData(next);
+      // Fire and forget: a failed write only means the moment may show once more somewhere.
+      void markLeadMomentSeenAction(next.id).catch(() => {});
+    }, delayMs);
+    return () => window.clearTimeout(t);
+  }, [events, delayMs]);
+  const close = useCallback(() => setData(null), []);
   return <AnimatePresence>{data && <LeadMoment key={data.id} data={data} onClose={close} />}</AnimatePresence>;
 }
 
@@ -105,7 +88,12 @@ export function LeadMoment({ data, onClose }: { data: LeadMomentData; onClose: (
   const descId = useId();
   const panel = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(null);
-  const { share: doShare, status } = useRivalryShare(data.share);
+  const { share: doShare, status, busy } = useRivalryShare({
+    friendId: data.share.friendId,
+    link: data.share.url && data.share.imageUrl ? { url: data.share.url, imageUrl: data.share.imageUrl } : null,
+    title: data.share.title,
+    text: data.share.text,
+  });
   const [shownAfter, setShownAfter] = useState(!play);
 
   // Beat timings (s): content in 0 → 0.24, roll at 0.32 for 0.4, copy at 0.56, actions at 0.68.
@@ -240,9 +228,15 @@ export function LeadMoment({ data, onClose }: { data: LeadMomentData; onClose: (
         </div>
 
         <motion.div {...fade(play ? 0.68 : 0)} className="mt-10 grid gap-2">
-          <button type="button" onClick={() => void onShare()} className="press flex h-12 items-center justify-center gap-2 rounded-[10px] bg-ink text-body font-semibold text-bg">
+          <button
+            type="button"
+            onClick={() => void onShare()}
+            disabled={busy}
+            aria-busy={busy || undefined}
+            className="press flex h-12 items-center justify-center gap-2 rounded-[10px] bg-ink text-body font-semibold text-bg disabled:opacity-70"
+          >
             {copied ? <CheckIcon size={18} weight="bold" aria-hidden /> : <ExportIcon size={18} weight="bold" aria-hidden />}
-            {copied ? "Link copied" : "Share"}
+            {copied ? "Link copied" : status === "Link ready. Tap Share again" ? "Link ready, tap to share" : "Share"}
           </button>
           <button type="button" onClick={onClose} className="press flex h-12 items-center justify-center rounded-[10px] border border-line-strong text-body font-semibold hover:bg-surface-2">
             Done

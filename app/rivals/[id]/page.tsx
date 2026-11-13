@@ -5,15 +5,15 @@ import { AnimatedNumber } from "@/components/AnimatedNumber";
 import { DebtList, SettleUpAll } from "@/components/DebtList";
 import { LeadMomentGate } from "@/components/lead/LeadMoment";
 import { Monogram } from "@/components/market/Monogram";
+import { RevokeRivalryLink } from "@/components/rivalry/RevokeRivalryLink";
 import { ShareRivalryButton } from "@/components/rivalry/ShareRivalryButton";
 import { getCurrentUser } from "@/lib/auth";
 import { canUnmarkPaid } from "@/lib/bets";
 import { prisma } from "@/lib/db";
 import { netLine, recordText, type NetLine } from "@/lib/home-ledgers";
-import { isCelebration, isFresh, quietLine } from "@/lib/lead-change";
-import { leadMomentData } from "@/lib/lead-moment";
-import { leadEventsFor } from "@/lib/rivalry-load";
-import { rivalryPath } from "@/lib/rivalry-share";
+import { isFresh, quietLine } from "@/lib/lead-change";
+import { activeRivalryLink, liveRivalryLinks, rivalryCardPath, rivalryLinkPath } from "@/lib/rivalry-link";
+import { leadEventsFor, leadMomentsFor } from "@/lib/rivalry-load";
 import { appUrl } from "@/lib/url";
 import { fmtImplied, fmtOdds, fmtSideLabel, identityColor, minus, shortDate, streakText } from "@/lib/market-view";
 import { IOU_DISCLAIMER, STAKE_TYPES, formatStake, isIouStake } from "@/lib/stakes";
@@ -51,18 +51,22 @@ export default async function Rivalry({ params }: { params: Promise<{ id: string
   if (!me) redirect(`/welcome?next=/rivals/${id}`);
   const them = await prisma.user.findUnique({ where: { id }, select: { id: true, username: true } });
   if (!them || them.id === me.id) notFound();
-  const [r, myRec, theirRec, [leadEvent], base] = await Promise.all([
+  const base = await appUrl();
+  const [r, myRec, theirRec, [leadEvent], moments, myLink, liveLinks] = await Promise.all([
     rivalry(prisma, me.id, them.id),
     userRecord(prisma, me.id),
     userRecord(prisma, them.id),
     leadEventsFor(prisma, me.id, { friendId: them.id }),
-    appUrl(),
+    leadMomentsFor(prisma, me, { friendId: them.id, base, limit: 1 }),
+    activeRivalryLink(prisma, me.id, them.id),
+    liveRivalryLinks(prisma, me.id, them.id),
   ]);
-  // Lead-change moment (§4.15): a fresh celebration opens once per device; the other side gets one quiet line.
+  // Lead-change moment (§4.15): a fresh celebration opens once per user (server seen flag, any
+  // device); the other side gets one quiet line.
   const fresh = leadEvent && isFresh(leadEvent, new Date()) ? leadEvent : null;
-  const moment = fresh && isCelebration(fresh.kind) ? leadMomentData(fresh, me, base) : null;
   const quiet = fresh ? quietLine(fresh) : null;
-  const sharePath = rivalryPath(me.username, them.username);
+  // Public link: minted on the first Share tap, revocable by either player (lib/rivalry-link.ts).
+  const link = myLink ? { url: `${base}${rivalryLinkPath(myLink.token)}`, imageUrl: rivalryCardPath(myLink.token, "square", r) } : null;
 
   const decided = r.wins + r.losses;
   const share = decided ? r.wins / decided : null;
@@ -97,7 +101,7 @@ export default async function Rivalry({ params }: { params: Promise<{ id: string
 
   return (
     <div>
-      {moment && <LeadMomentGate events={[moment]} />}
+      {moments.length > 0 && <LeadMomentGate events={moments} />}
       <div className="flex items-center justify-between gap-3">
         <Link href="/rivals" className="-ml-2 inline-flex h-11 items-center gap-1 rounded-[10px] px-2 text-label font-semibold text-ink-2 hover:text-ink">
           <CaretLeftIcon size={16} aria-hidden />
@@ -105,10 +109,10 @@ export default async function Rivalry({ params }: { params: Promise<{ id: string
         </Link>
         {r.games.length > 0 && (
           <ShareRivalryButton
-            url={`${base}${sharePath}`}
+            friendId={them.id}
+            link={link}
             title={`${me.username} vs ${them.username} on Callit`}
             text={`${me.username} ${r.wins}–${r.losses} ${them.username}. Run it back on Callit.`}
-            imageUrl={`${sharePath}/card?size=square&v=${r.wins}-${r.losses}-${r.pushes}`}
           />
         )}
       </div>
@@ -192,6 +196,8 @@ export default async function Rivalry({ params }: { params: Promise<{ id: string
           </a>
         )}
       </div>
+
+      {liveLinks > 0 && <RevokeRivalryLink friendId={them.id} friendName={them.username} className="mt-3" />}
 
       {ious.length > 0 && (
         <section id="settle" className="mt-8 scroll-mt-20" aria-labelledby="settle-h">

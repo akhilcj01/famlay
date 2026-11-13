@@ -9,6 +9,7 @@ import webpush from "web-push";
 import { createBet, placePick, settleBet } from "@/lib/bets";
 import { APP } from "@/lib/config";
 import { ensureShareToken } from "@/lib/invite";
+import { ensureRivalryLink, newRivalryToken } from "@/lib/rivalry-link";
 import { buildMarket } from "@/lib/odds/models";
 import type { AnyInput } from "@/lib/odds/types";
 import { PUBLIC_SURFACES, type PublicSurface, type SurfaceFixtures, type ViewerKind } from "@/lib/public-surfaces";
@@ -188,7 +189,13 @@ async function seed(): Promise<SurfaceFixtures> {
   const pts = await createBet(db, { creatorId: owner.id, title: "Points side bet", input, groupId: null, markets: [market()], why: [], stakeType: "POINTS", stakeAmount: 100 });
   await placePick(db, { userId: visitor.id, outcomeId: pts.markets[0].outcomes[1].id });
 
+  // Rivalry links: a live one from the owner to the rival (who lost the money and meals bets to them),
+  // and a revoked one, which must 404 on the page and the card.
+  const rivalryLink = { token: await ensureRivalryLink(db, owner.id, rival.id), revokedToken: newRivalryToken() };
+  await db.rivalryShare.create({ data: { token: rivalryLink.revokedToken, ownerId: rival.id, friendId: owner.id, revokedAt: new Date(), revokedById: rival.id } });
+
   return {
+    rivalryLink,
     groupMoney,
     groupMeals,
     loneMoney,
@@ -296,7 +303,7 @@ describe("privacy sweep: fixtures", () => {
   });
 
   it("every share route in the app is in lib/public-surfaces.ts", async () => {
-    const SHARE_ROOTS = ["b", "u", "wrapped", "join", "rivals", "groups", "api/og", "feed"];
+    const SHARE_ROOTS = ["b", "u", "wrapped", "join", "rivals", "groups", "api/og", "feed", "r"];
     const found: string[] = [];
     const walk = async (dir: string) => {
       for (const e of await readdir(dir, { withFileTypes: true })) {
@@ -352,5 +359,17 @@ describe.skipIf(!SERVER)(`privacy sweep: next start on :${PORT} (HTML, RSC, JSON
       leaks.push(...scanRsc(where, rsc));
     }
     expect(leaks).toEqual([]);
+  });
+
+  it("a revoked rivalry link 404s on the page and every card", async () => {
+    for (const path of [`/r/${f.rivalryLink.revokedToken}`, ...["og", "square", "story"].map((s) => `/r/${f.rivalryLink.revokedToken}/card?size=${s}`)]) {
+      for (const v of ["anon", "owner"] as const) {
+        const r = await get(path, v);
+        expect(r.status, `${path} as ${v}`).toBe(404);
+        const body = await r.res.text();
+        expect(body, `${path} as ${v}`).not.toContain("data-public-rivalry");
+        expect(r.type, `${path} as ${v}`).not.toMatch(/^image\//);
+      }
+    }
   });
 });

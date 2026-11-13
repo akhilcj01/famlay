@@ -1,26 +1,33 @@
-// Prisma loaders for lead-change events (lib/lead-change.ts) and the public rivalry view
-// (lib/rivalry-share.ts). The pure logic lives in those files; this is only the query layer.
+// Prisma loaders for lead-change events (lib/lead-change.ts), the one-time moment
+// (lib/lead-moment.ts) and the public rivalry link (lib/rivalry-share.ts, /r/[token]). The pure
+// logic lives in those files; this is only the query layer. Every record here comes from the one
+// head-to-head rule in lib/stats.ts (pairResult): rivalryGames() for a pair, headToHeadGames() for
+// "all my friends" on Home.
 import type { PrismaClient } from "@prisma/client";
-import { leadChange, LEAD_FRESH_DAYS, type H2HResult, type LeadChangeEvent } from "./lead-change";
+import { isCelebration, isFresh, leadChange, LEAD_FRESH_DAYS, type H2HResult, type LeadChangeEvent } from "./lead-change";
+import { leadMomentData, type LeadMomentData } from "./lead-moment";
+import { unseenLeadKeys } from "./lead-seen";
+import { activeRivalryLink, rivalryCardPath, rivalryLinkPath, rivalryShareByToken } from "./rivalry-link";
 import { rivalryShareView, type ShareGame, type ShareUser } from "./rivalry-share";
-import { headToHeadGames } from "./stats";
+import { headToHeadGames, rivalryGames } from "./stats";
 
 type DecidedGame = { opponentId: string; betId: string; result: "W" | "L" | "P"; settledAt: Date };
 
-/** Decided head-to-head games for `meId` (same rule as headToHeadGames), optionally vs one friend. */
+/** Decided head-to-head games for `meId`, optionally vs one friend (then exactly rivalry()'s games). */
 async function decidedGames(db: PrismaClient, meId: string, friendId?: string): Promise<DecidedGame[]> {
-  const mine = await db.pick.findMany({
-    where: { userId: meId, ...(friendId ? { market: { picks: { some: { userId: friendId } } } } : {}) },
-    select: { marketId: true },
-  });
+  if (friendId) {
+    const r = await rivalryGames(db, meId, friendId);
+    return r.games.map((g) => ({ opponentId: friendId, betId: g.betId, result: g.result, settledAt: g.at }));
+  }
+  const mine = await db.pick.findMany({ where: { userId: meId }, select: { marketId: true } });
   if (!mine.length) return [];
   const picks = await db.pick.findMany({
-    where: { marketId: { in: [...new Set(mine.map((p) => p.marketId))] }, ...(friendId ? { userId: { in: [meId, friendId] } } : {}) },
+    where: { marketId: { in: [...new Set(mine.map((p) => p.marketId))] } },
     select: { userId: true, betId: true, marketId: true, outcomeId: true, result: true, createdAt: true, settledAt: true },
   });
   return headToHeadGames(meId, picks)
-    .filter((g) => g.result && (!friendId || g.opponentId === friendId))
-    .map((g) => ({ opponentId: g.opponentId, betId: g.betId, result: g.result!, settledAt: g.at }));
+    .filter((g): g is typeof g & { result: "W" | "L" | "P" } => g.result !== null)
+    .map((g) => ({ opponentId: g.opponentId, betId: g.betId, result: g.result, settledAt: g.at }));
 }
 
 const titlesFor = async (db: PrismaClient, ids: string[]) =>
@@ -28,9 +35,10 @@ const titlesFor = async (db: PrismaClient, ids: string[]) =>
 
 /**
  * The latest lead-change event per friend for `viewerId`. With `friendId`, just that friend (the
- * rivalry page). Without it (Home), only friends with a settlement in the last 7 days are computed.
+ * rivalry page). Without it (Home, the bet page), only friends with a settlement in the last 7 days
+ * are computed; `friendIds` narrows that further (the bet page passes the bet's other players).
  */
-export async function leadEventsFor(db: PrismaClient, viewerId: string, opts: { friendId?: string; now?: Date } = {}): Promise<LeadChangeEvent[]> {
+export async function leadEventsFor(db: PrismaClient, viewerId: string, opts: { friendId?: string; friendIds?: string[]; now?: Date } = {}): Promise<LeadChangeEvent[]> {
   const now = opts.now ?? new Date();
   if (!opts.friendId) {
     const since = new Date(now.getTime() - LEAD_FRESH_DAYS * 86_400_000);
@@ -38,8 +46,9 @@ export async function leadEventsFor(db: PrismaClient, viewerId: string, opts: { 
     if (!recent) return [];
   }
   const games = await decidedGames(db, viewerId, opts.friendId);
+  const only = opts.friendIds ? new Set(opts.friendIds) : null;
   const byFriend = new Map<string, DecidedGame[]>();
-  for (const g of games) byFriend.set(g.opponentId, [...(byFriend.get(g.opponentId) ?? []), g]);
+  for (const g of games) if (!only || only.has(g.opponentId)) byFriend.set(g.opponentId, [...(byFriend.get(g.opponentId) ?? []), g]);
   const since = now.getTime() - LEAD_FRESH_DAYS * 86_400_000;
   const live = [...byFriend].filter(([, xs]) => opts.friendId || xs.some((g) => g.settledAt.getTime() >= since));
   if (!live.length) return [];
@@ -59,21 +68,41 @@ export async function leadEventsFor(db: PrismaClient, viewerId: string, opts: { 
     .filter((e): e is LeadChangeEvent => !!e);
 }
 
-/** Case-insensitive username lookup (usernameKey). */
-const byName = (db: PrismaClient, raw: string) => {
-  let name = raw;
-  try {
-    name = decodeURIComponent(raw);
-  } catch {}
-  return /^[\p{L}\p{N}_.\- ]{1,40}$/u.test(name) ? db.user.findUnique({ where: { usernameKey: name.trim().toLowerCase() }, select: { id: true, username: true } }) : Promise.resolve(null);
-};
+/**
+ * Moments the viewer should still see, newest first: fresh celebrations they haven't seen on ANY
+ * device (LeadMomentSeen). `betId` keeps only events whose settle batch includes that bet (the
+ * settled bet page). Share data carries the viewer's live link when one exists; otherwise the
+ * client mints one on tap.
+ */
+export async function leadMomentsFor(
+  db: PrismaClient,
+  viewer: { id: string; username: string },
+  opts: { friendId?: string; friendIds?: string[]; betId?: string; base: string; now?: Date; limit?: number },
+): Promise<LeadMomentData[]> {
+  const now = opts.now ?? new Date();
+  const events = (await leadEventsFor(db, viewer.id, { friendId: opts.friendId, friendIds: opts.friendIds, now }))
+    .filter((e) => isCelebration(e.kind) && isFresh(e, now) && (!opts.betId || e.betIds.includes(opts.betId)))
+    .sort((a, b) => b.settledAt.getTime() - a.settledAt.getTime() || (a.id < b.id ? -1 : 1));
+  const unseen = await unseenLeadKeys(db, viewer.id, events.map((e) => e.id));
+  const out: LeadMomentData[] = [];
+  for (const e of events.filter((x) => unseen.has(x.id)).slice(0, opts.limit ?? 5)) {
+    const link = await activeRivalryLink(db, viewer.id, e.friendId);
+    const rec = { wins: e.recordAfter.w, losses: e.recordAfter.l, pushes: e.recordAfter.t };
+    const d = leadMomentData(e, viewer, link ? { url: `${opts.base}${rivalryLinkPath(link.token)}`, imageUrl: rivalryCardPath(link.token, "square", rec) } : null);
+    if (d) out.push(d);
+  }
+  return out;
+}
 
-/** Public rivalry view for /vs/[a]/[b] and its cards; null when either user is unknown or a == b. */
-export async function loadRivalryShare(db: PrismaClient, aName: string, bName: string, base?: string | null) {
-  const [a, b] = await Promise.all([byName(db, aName), byName(db, bName)]);
-  if (!a || !b || a.id === b.id) return null;
-  const games = await decidedGames(db, a.id, b.id);
-  const bets = await titlesFor(db, games.map((g) => g.betId));
-  const shareGames: ShareGame[] = games.map((g) => ({ betId: g.betId, result: g.result, settledAt: g.settledAt, title: bets.get(g.betId)?.title ?? "", groupId: bets.get(g.betId)?.groupId ?? null }));
-  return { a: a as ShareUser, b: b as ShareUser, view: rivalryShareView({ a, b, games: shareGames, base }) };
+/** Public rivalry view for /r/[token] and its cards; null when the token is unknown or revoked. */
+export async function loadRivalryShare(db: PrismaClient, token: string, base?: string | null) {
+  const s = await rivalryShareByToken(db, token);
+  if (!s) return null;
+  const a: ShareUser = s.owner;
+  const b: ShareUser = s.friend;
+  const r = await rivalryGames(db, a.id, b.id);
+  const bets = await titlesFor(db, r.games.map((g) => g.betId));
+  // Only result fields cross into the view-model: no net, stake or IOU field exists on ShareGame.
+  const shareGames: ShareGame[] = r.games.map((g) => ({ betId: g.betId, result: g.result, settledAt: g.at, title: bets.get(g.betId)?.title ?? "", groupId: bets.get(g.betId)?.groupId ?? null }));
+  return { a, b, token: s.token, view: rivalryShareView({ a, b, games: shareGames, base, path: rivalryLinkPath(s.token) }) };
 }

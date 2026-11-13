@@ -89,6 +89,8 @@ export type RivalryGame = {
   theirPick: string;
   result: "W" | "L" | "P";
   at: Date;
+  /** same as `at` for decided games (the settle instant every pick on the bet shares) */
+  settledAt?: Date;
   /** the viewer's net on this pick, in the bet's stake (participants only: the viewer is always one here) */
   net?: number;
   stakeType?: string;
@@ -99,7 +101,7 @@ export type RivalryGame = {
 /** A head-to-head pick that hasn't settled: both of you are on opposite sides of a live market. */
 export type RivalryOpenGame = Omit<RivalryGame, "result" | "net"> & { myProb: number; myOdds: number };
 
-export type H2HPick = { userId: string; betId: string; marketId: string; outcomeId: string; result: string; createdAt: Date; settledAt: Date | null };
+export type H2HPick = { userId: string; betId?: string; marketId: string; outcomeId: string; result: string; createdAt: Date; settledAt: Date | null };
 export type H2HGame = {
   opponentId: string;
   betId: string;
@@ -111,36 +113,63 @@ export type H2HGame = {
 };
 
 /**
- * Pure: every head-to-head game for `meId`, one per (market, opponent). Same rule as rivalry():
- * a game counts only when both of you picked the same market on opposite sides; each person's first
- * pick on that market is the one that counts. Open (pending) games come back with result null.
+ * THE head-to-head rule (DIRECTION §4.15 item 1; agreed with Product and cbet, Nov 13). One market
+ * is one game for a pair (me, them) only when:
+ *  - both picked it, on different sides (each person's FIRST pick on the market is the one that
+ *    counts, so a repeat pick never adds a game), and
+ *  - one of the two won: my WIN + their LOSS is a W, my LOSS + their WIN is an L.
+ * A shared loss (a third side won) or a game a third person won doesn't count for the pair. A void
+ * (both PUSH) is a push. Open: both still pending. Anything else (mixed or partial settles) is not
+ * a game. Because the rule only looks at the pair, both friends' records always mirror each other.
  */
-export function headToHeadGames(meId: string, picks: H2HPick[]): H2HGame[] {
-  const byMarket = new Map<string, H2HPick[]>();
-  for (const p of picks) {
-    const xs = byMarket.get(p.marketId) ?? [];
-    xs.push(p);
-    byMarket.set(p.marketId, xs);
+export function pairResult(mine: { outcomeId: string; result: string }, theirs: { outcomeId: string; result: string }): "W" | "L" | "P" | "open" | null {
+  if (mine.outcomeId === theirs.outcomeId) return null;
+  if (mine.result === "PENDING" || theirs.result === "PENDING") return mine.result === "PENDING" && theirs.result === "PENDING" ? "open" : null;
+  if (mine.result === "WIN" && theirs.result === "LOSS") return "W";
+  if (mine.result === "LOSS" && theirs.result === "WIN") return "L";
+  if (mine.result === "PUSH" && theirs.result === "PUSH") return "P";
+  return null;
+}
+
+/** Each person's first pick per market (createdAt, then input order). */
+function firstPicksByMarket<P extends H2HPick>(picks: P[]): Map<string, Map<string, P>> {
+  const out = new Map<string, Map<string, P>>();
+  const sorted = picks.map((p, i) => ({ p, i })).sort((a, b) => a.p.createdAt.getTime() - b.p.createdAt.getTime() || a.i - b.i);
+  for (const { p } of sorted) {
+    let m = out.get(p.marketId);
+    if (!m) out.set(p.marketId, (m = new Map()));
+    if (!m.has(p.userId)) m.set(p.userId, p);
   }
-  const out: H2HGame[] = [];
-  for (const xs of byMarket.values()) {
-    const first = new Map<string, H2HPick>();
-    for (const p of [...xs].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) if (!first.has(p.userId)) first.set(p.userId, p);
+  return out;
+}
+
+export type PairGame<P> = { opponentId: string; mine: P; theirs: P; result: "W" | "L" | "P" | null; at: Date };
+
+/** Pure: every head-to-head game for `meId` under pairResult(), optionally vs one opponent, with both picks. */
+export function pairGames<P extends H2HPick>(meId: string, picks: P[], opponentId?: string): PairGame<P>[] {
+  const out: PairGame<P>[] = [];
+  for (const first of firstPicksByMarket(picks).values()) {
     const mine = first.get(meId);
     if (!mine) continue;
-    for (const [opponentId, theirs] of first) {
-      if (opponentId === meId || theirs.outcomeId === mine.outcomeId) continue;
-      const pending = mine.result === "PENDING";
+    for (const [oid, theirs] of first) {
+      if (oid === meId || (opponentId && oid !== opponentId)) continue;
+      const r = pairResult(mine, theirs);
+      if (!r) continue;
       out.push({
-        opponentId,
-        betId: mine.betId,
-        marketId: mine.marketId,
-        result: pending ? null : mine.result === "WIN" ? "W" : mine.result === "LOSS" ? "L" : "P",
-        at: pending ? new Date(Math.max(mine.createdAt.getTime(), theirs.createdAt.getTime())) : (mine.settledAt ?? mine.createdAt),
+        opponentId: oid,
+        mine,
+        theirs,
+        result: r === "open" ? null : r,
+        at: r === "open" ? new Date(Math.max(mine.createdAt.getTime(), theirs.createdAt.getTime())) : (mine.settledAt ?? mine.createdAt),
       });
     }
   }
   return out;
+}
+
+/** Pure: every head-to-head game for `meId`, one per (market, opponent), under pairResult(). Open games have result null. */
+export function headToHeadGames(meId: string, picks: H2HPick[]): H2HGame[] {
+  return pairGames(meId, picks).map((g) => ({ opponentId: g.opponentId, betId: g.mine.betId ?? "", marketId: g.mine.marketId, result: g.result, at: g.at }));
 }
 
 export type StreakKind = "W" | "L";
@@ -170,28 +199,16 @@ export function headToHeadStreak(games: { result: "W" | "L" | "P"; at: Date }[])
 export type StreakPick = { userId: string; marketId: string; outcomeId: string; result: string; settledAt: Date | null; createdAt: Date };
 
 /**
- * Pure: current head-to-head streak for `meId` against every opponent, from settled picks.
- * Same rule as rivalry(): a game counts only when both picked the same market on opposite
- * sides; pending picks are ignored. Sorted longest streak first.
+ * Pure: current head-to-head streak for `meId` against every opponent, from settled picks, under
+ * the same pairResult() rule as rivalry(). Pending picks are ignored. Sorted longest streak first.
  */
 export function rivalStreaks(meId: string, picks: StreakPick[]): RivalStreak[] {
-  const byMarket = new Map<string, StreakPick[]>();
-  for (const p of picks) {
-    if (p.result === "PENDING") continue;
-    const xs = byMarket.get(p.marketId) ?? [];
-    xs.push(p);
-    byMarket.set(p.marketId, xs);
-  }
   const games = new Map<string, { result: "W" | "L" | "P"; at: Date }[]>();
-  for (const xs of byMarket.values()) {
-    const mine = xs.find((p) => p.userId === meId);
-    if (!mine) continue;
-    for (const theirs of xs) {
-      if (theirs.userId === meId || theirs.outcomeId === mine.outcomeId) continue;
-      const list = games.get(theirs.userId) ?? [];
-      list.push({ result: mine.result === "WIN" ? "W" : mine.result === "LOSS" ? "L" : "P", at: mine.settledAt ?? mine.createdAt });
-      games.set(theirs.userId, list);
-    }
+  for (const g of pairGames(meId, picks)) {
+    if (!g.result) continue;
+    const list = games.get(g.opponentId) ?? [];
+    list.push({ result: g.result, at: g.at });
+    games.set(g.opponentId, list);
   }
   const out: RivalStreak[] = [];
   for (const [opponentId, list] of games) {
@@ -219,22 +236,64 @@ export async function rivalStreaksFor(db: PrismaClient, userId: string) {
   return rivalStreaks(userId, picks);
 }
 
-/** One-on-one ledger: net balance from transfers + record on markets where you took opposite sides. */
-export async function rivalry(db: PrismaClient, meId: string, themId: string) {
-  const transfers = await db.transfer.findMany({
-    where: {
-      OR: [
-        { fromId: meId, toId: themId },
-        { fromId: themId, toId: meId },
-      ],
-    },
-    include: {
-      from: { select: { id: true, username: true, emoji: true } },
-      to: { select: { id: true, username: true, emoji: true } },
-      bet: { select: { title: true, slug: true } },
-    },
-    orderBy: { createdAt: "desc" },
+/**
+ * Head-to-head games between two people (the pairResult() rule), with labels for the history list.
+ * No transfers: share surfaces and the lead-change loader read this. `net` is `meId`'s own pick net,
+ * so only call it with the viewer as `meId` where it reaches a page (the public share drops it).
+ */
+export async function rivalryGames(db: PrismaClient, meId: string, themId: string) {
+  const picks = await db.pick.findMany({
+    where: { userId: { in: [meId, themId] }, market: { AND: [{ picks: { some: { userId: meId } } }, { picks: { some: { userId: themId } } }] } },
+    include: { outcome: { select: { label: true, prob: true } }, market: { select: { label: true } }, bet: { select: { slug: true, title: true, stakeType: true, prompt: true } } },
   });
+  const games: RivalryGame[] = [];
+  const openGames: RivalryOpenGame[] = [];
+  for (const g of pairGames(meId, picks, themId)) {
+    const p = g.mine;
+    const base = {
+      betId: p.betId,
+      slug: p.bet.slug,
+      title: p.bet.title,
+      market: p.market.label,
+      myPick: p.outcome.label,
+      theirPick: g.theirs.outcome.label,
+      stakeType: p.bet.stakeType,
+      prompt: p.bet.prompt,
+    };
+    if (g.result === null) openGames.push({ ...base, at: p.createdAt, myProb: p.outcome.prob, myOdds: p.odds });
+    else games.push({ ...base, result: g.result, at: g.at, settledAt: g.at, net: p.net });
+  }
+  games.sort((a, b) => b.at.getTime() - a.at.getTime() || (a.betId < b.betId ? 1 : -1));
+  openGames.sort((a, b) => b.at.getTime() - a.at.getTime());
+  const wins = games.filter((g) => g.result === "W").length;
+  const losses = games.filter((g) => g.result === "L").length;
+  const pushes = games.filter((g) => g.result === "P").length;
+  return { wins, losses, pushes, open: openGames.length, games, openGames, last10: games.slice(0, 10), streak: headToHeadStreak(games) };
+}
+
+/**
+ * One-on-one ledger: the single source for a pair's record (home ledger, rivalry page, lead-change
+ * moment, share card and public page all count games with pairResult()), plus the money side from
+ * transfers (viewer only).
+ */
+export async function rivalry(db: PrismaClient, meId: string, themId: string) {
+  const [transfers, g] = await Promise.all([
+    db.transfer.findMany({
+      where: {
+        OR: [
+          { fromId: meId, toId: themId },
+          { fromId: themId, toId: meId },
+        ],
+      },
+      include: {
+        from: { select: { id: true, username: true, emoji: true } },
+        to: { select: { id: true, username: true, emoji: true } },
+        bet: { select: { title: true, slug: true } },
+      },
+      orderBy: { createdAt: "desc" },
+    }),
+    rivalryGames(db, meId, themId),
+  ]);
   /** All-time net (paid or not) and what's still outstanding. */
   const net: NetByStake = {};
   const outstanding: NetByStake = {};
@@ -243,46 +302,8 @@ export async function rivalry(db: PrismaClient, meId: string, themId: string) {
     net[t.stakeType] = (net[t.stakeType] ?? 0) + sign * t.amount;
     if (!t.paidAt) outstanding[t.stakeType] = (outstanding[t.stakeType] ?? 0) + sign * t.amount;
   }
-
-  const myPicks = await db.pick.findMany({
-    where: { userId: meId, market: { picks: { some: { userId: themId } } } },
-    include: {
-      outcome: true,
-      market: { include: { picks: { where: { userId: themId }, include: { outcome: true } } } },
-      bet: true,
-    },
-    orderBy: { createdAt: "desc" },
-  });
-  const games: RivalryGame[] = [];
-  const openGames: RivalryOpenGame[] = [];
-  let open = 0;
-  for (const p of myPicks) {
-    const theirs = p.market.picks[0];
-    if (!theirs || theirs.outcomeId === p.outcomeId) continue; // same side → not a rivalry game
-    const base = {
-      betId: p.betId,
-      slug: p.bet.slug,
-      title: p.bet.title,
-      market: p.market.label,
-      myPick: p.outcome.label,
-      theirPick: theirs.outcome.label,
-      stakeType: p.bet.stakeType,
-      prompt: p.bet.prompt,
-    };
-    if (p.result === "PENDING") {
-      open++;
-      openGames.push({ ...base, at: p.createdAt, myProb: p.outcome.prob, myOdds: p.odds });
-      continue;
-    }
-    games.push({ ...base, result: p.result === "WIN" ? "W" : p.result === "LOSS" ? "L" : "P", at: p.settledAt ?? p.createdAt, net: p.net });
-  }
-  games.sort((a, b) => b.at.getTime() - a.at.getTime());
-  openGames.sort((a, b) => b.at.getTime() - a.at.getTime());
-  const wins = games.filter((g) => g.result === "W").length;
-  const losses = games.filter((g) => g.result === "L").length;
   const unpaid = transfers.filter((t) => !t.paidAt);
-  const pushes = games.filter((g) => g.result === "P").length;
-  return { net, outstanding, unpaid, transfers, wins, losses, pushes, open, games, openGames, last10: games.slice(0, 10), streak: headToHeadStreak(games) };
+  return { net, outstanding, unpaid, transfers, ...g };
 }
 
 /** Everyone you've taken the other side against, or exchanged stakes with. */

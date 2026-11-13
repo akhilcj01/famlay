@@ -31,6 +31,9 @@ import { ensureHoldNonceHash, readHoldNonceHash } from "@/lib/hold-cookie";
 import { commitHold, createHold, invitePick, recordInviteSignup, resolveInviter, rotateShareToken } from "@/lib/invite";
 import { recordNotices, selectInvitedToBet } from "@/lib/notify";
 import { pushPrefSchema, setPushPref } from "@/lib/notify-prefs";
+import { markLeadSeen } from "@/lib/lead-seen";
+import { ensureRivalryLink, revokeRivalryLinks, rivalryCardPath, rivalryLinkPath } from "@/lib/rivalry-link";
+import { rivalryGames } from "@/lib/stats";
 import { absoluteUrl } from "@/lib/url";
 import { RateLimitError, clientIp, enforce } from "@/lib/ratelimit";
 import { CsrfError, assertSameOrigin } from "@/lib/security";
@@ -482,6 +485,52 @@ export async function markBadgesSeenAction(badgeIds?: string[]): Promise<void> {
     where: { userId: user.id, seen: false, ...(ids.data ? { badge: { in: ids.data } } : {}) },
     data: { seen: true },
   });
+}
+
+// ---------------- Rivalry links + lead moments (DIRECTION §4.15) ----------------
+
+/**
+ * Share a rivalry: reuse the viewer's live /r/{token} link to `friendId` or mint one. The token is
+ * only ever created here, on a Share tap. Returns the absolute page URL and the square card path.
+ */
+export async function shareRivalryAction(friendId: string): Promise<{ url?: string; imageUrl?: string; error?: string }> {
+  try {
+    const user = await requireUser();
+    await enforce("write", user.id);
+    const id = zId.parse(friendId);
+    const token = await ensureRivalryLink(prisma, user.id, id);
+    const r = await rivalryGames(prisma, user.id, id);
+    revalidatePath(`/rivals/${id}`);
+    return { url: await absoluteUrl(rivalryLinkPath(token)), imageUrl: rivalryCardPath(token, "square", r) };
+  } catch (e) {
+    return fail(e, "shareRivalryAction");
+  }
+}
+
+/** Either player kills every live link between the two of them; the page and cards 404 after. */
+export async function revokeRivalryLinksAction(friendId: string): Promise<ActionResult & { count?: number }> {
+  try {
+    const user = await requireUser();
+    await enforce("write", user.id);
+    const id = zId.parse(friendId);
+    const count = await revokeRivalryLinks(prisma, user.id, id);
+    revalidatePath(`/rivals/${id}`);
+    return { ok: true, count };
+  } catch (e) {
+    return fail(e, "revokeRivalryLinksAction");
+  }
+}
+
+/** The one-time lead moment opened: mark it seen for this user on every device. Silent on bad input. */
+export async function markLeadMomentSeenAction(eventKey: string): Promise<void> {
+  try {
+    await assertSameOrigin();
+  } catch {
+    return;
+  }
+  const user = await getCurrentUser();
+  if (!user || typeof eventKey !== "string") return;
+  await markLeadSeen(prisma, user.id, eventKey.slice(0, 200));
 }
 
 // ---------------- Notification settings ----------------

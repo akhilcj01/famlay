@@ -1,6 +1,6 @@
 /**
  * Rivalry share view-model (DIRECTION §3.10, §3.12, §4.15; link-preview-spec §1.5 rule 6).
- * Pure: no React, no Prisma. Feeds the public page /vs/[a]/[b], its og:image and the
+ * Pure: no React, no Prisma. Feeds the public page /r/[token], its og:image and the
  * 1:1 / 9:16 share cards, so all four surfaces print exactly the same, amount-free facts:
  * two names, the head-to-head record, a streak, the number of settled bets and a few results.
  *
@@ -32,7 +32,7 @@ export type RivalryShareView = {
   /** "Akhil W-3" (whoever is on a winning run of 2+), else null */
   streak: { owner: "a" | "b"; name: string; text: string } | null;
   recent: { key: string; title: string; winner: "a" | "b" | null; date: string }[];
-  /** "callit.app/vs/akhil/tj", or null when the host is loopback (never print localhost) */
+  /** "callit.app/r/{token}", or null when the host is loopback (never print localhost) */
   link: string | null;
   path: string;
   cta: string;
@@ -66,8 +66,6 @@ export function publicHost(base: string | null | undefined): string | null {
   }
 }
 
-export const rivalryPath = (a: string, b: string) => `/vs/${encodeURIComponent(a)}/${encodeURIComponent(b)}`;
-
 const side = (u: ShareUser): ShareSide => {
   const color = identityColor(u.id);
   return { id: u.id, name: u.username, initial: monogram(u.username, 1), color, tint: mixOnSurface(color, 0.16), edge: mixOnSurface(color, 0.36) };
@@ -75,7 +73,8 @@ const side = (u: ShareUser): ShareSide => {
 
 const fmtDate = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/New_York" });
 
-export function rivalryShareView({ a, b, games, base }: { a: ShareUser; b: ShareUser; games: ShareGame[]; base?: string | null }): RivalryShareView {
+/** `path` is the share's own URL path (/r/{token}): the link is unguessable and revocable (lib/rivalry-link.ts). */
+export function rivalryShareView({ a, b, games, base, path }: { a: ShareUser; b: ShareUser; games: ShareGame[]; base?: string | null; path: string }): RivalryShareView {
   const wins = games.filter((g) => g.result === "W").length;
   const losses = games.filter((g) => g.result === "L").length;
   const pushes = games.filter((g) => g.result === "P").length;
@@ -112,7 +111,6 @@ export function rivalryShareView({ a, b, games, base }: { a: ShareUser; b: Share
       date: fmtDate(g.settledAt),
     }));
 
-  const path = rivalryPath(a.username, b.username);
   const host = publicHost(base);
   const record = `${wins}${EN}${losses}`;
   const ogDescription = !settled

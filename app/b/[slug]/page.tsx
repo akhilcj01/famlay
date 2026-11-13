@@ -9,6 +9,7 @@ import { InviteLanding, type InviteHold } from "@/components/invite/InviteLandin
 import { InviteClosed, InviteLocked } from "@/components/invite/InviteStates";
 import type { PendingLine } from "@/components/LinePanel";
 import { Live } from "@/components/Live";
+import { LeadMomentGate } from "@/components/lead/LeadMoment";
 import { LeadMarket } from "@/components/market/LeadMarket";
 import { Monogram } from "@/components/market/Monogram";
 import { SlipIdle } from "@/components/market/SlipIdle";
@@ -32,6 +33,7 @@ import { storedOddsSource } from "@/lib/odds/source";
 import type { Research } from "@/lib/odds/types";
 import { betCardPath, shareMetadata, SHARE_ROBOTS } from "@/lib/og";
 import { IOU_DISCLAIMER, STAKES, formatStake, isIouStake, isStakeType } from "@/lib/stakes";
+import { leadMomentsFor } from "@/lib/rivalry-load";
 import { rivalStreaksFor, streakLabel } from "@/lib/stats";
 import { absoluteUrl, appUrl } from "@/lib/url";
 import { cn, safeJson, timeAgo } from "@/lib/util";
@@ -252,6 +254,14 @@ export default async function BetPage({ params, searchParams }: { params: Promis
 
   // Rival streaks (cbet's rivalStreaks): only for people you've actually taken the other side against.
   const streaks = me ? new Map((await rivalStreaksFor(prisma, me.id)).map((s) => [s.opponentId, s])) : new Map();
+
+  // Lead-change moment (§4.15 item 4): this settle put you ahead of (or level with) someone on the
+  // bet. Same server seen flag as Home and the rivalry page, so it plays once per user, anywhere.
+  // Only for people on the bet; the moment carries records only, never an amount.
+  const moments =
+    me && isParticipant && bet.status === "SETTLED"
+      ? await leadMomentsFor(prisma, me, { friendIds: participantIds.filter((id) => id !== me.id), betId: bet.id, base: await appUrl(), limit: 1 }).catch(() => [])
+      : [];
 
   const others = [...people.entries()].filter(([id]) => id !== me?.id).map(([, p]) => p.username);
   const audience = bet.group ? bet.group.name : others.length ? names(others.slice(0, 3).concat(others.length > 3 ? [`${others.length - 3} more`] : [])) : "Anyone with the link";
@@ -479,6 +489,7 @@ export default async function BetPage({ params, searchParams }: { params: Promis
   return (
     <div className="bleed-desktop">
       <Live topic={`bet:${bet.slug}`} />
+      {moments.length > 0 && <LeadMomentGate events={moments} delayMs={1400} />}
       <BetBoard
         markets={markets}
         offeredById={offeredById}
