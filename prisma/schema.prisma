@@ -41,6 +41,9 @@ model User {
   pendingPicks PendingPick[]     @relation("holdUser")
   invites      PendingPick[]     @relation("holdInviter")
   notices      Notification[]
+  pushSubs     PushSubscription[]
+  /// IANA timezone (e.g. "America/Chicago") for quiet hours; null falls back to America/New_York
+  tz           String?
 }
 
 model Session {
@@ -240,19 +243,56 @@ model PendingPick {
 }
 
 /// Notification outbox (notification-catalog.md). `type` is a catalog id; `dedupeKey` enforces each
-/// type's "once per …" cap. Delivery (web push) is E13; rows are the in-app record until then.
+/// type's "once per …" cap. Every row is the in-app inbox entry; lib/notify-send.ts delivers web push.
 model Notification {
-  id        String    @id @default(cuid())
-  userId    String
-  type      String
-  dedupeKey String    @unique
+  id          String    @id @default(cuid())
+  userId      String
+  type        String
+  dedupeKey   String    @unique
   /// JSON payload: copy placeholders + deep link
-  data      String
-  createdAt DateTime  @default(now())
-  readAt    DateTime?
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  data        String
+  createdAt   DateTime  @default(now())
+  /// seen in the in-app inbox
+  readAt      DateTime?
+  /// opened: inbox row tapped or push clicked
+  openedAt    DateTime?
+  /// QUEUED | SENDING | DEFERRED (quiet hours) | SENT (push) | GROUPED (rode another row's push)
+  /// | IN_APP (inbox only; see reason) | SUPPRESSED (type not enabled for delivery in v1)
+  status      String    @default("QUEUED")
+  /// why a row ended IN_APP / SUPPRESSED / DEFERRED (no_subscription, quiet_hours, backoff, ...)
+  reason      String?
+  /// DEFERRED rows wait until this instant (08:00 recipient-local)
+  sendAfter   DateTime?
+  /// when the push went out (SENT and GROUPED rows share the leader's time)
+  sentAt      DateTime?
+  /// GROUPED rows: the row whose push carried them
+  groupLeadId String?
+  /// sender run that claimed the row (idempotent, overlapping cron runs never double-send)
+  claimId     String?
+  claimedAt   DateTime?
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
+  @@index([status, sendAfter])
+}
+
+/// A browser Web Push subscription (Push API). iOS only gets one from the Home Screen web app.
+model PushSubscription {
+  id         String    @id @default(cuid())
+  userId     String
+  endpoint   String    @unique
+  p256dh     String
+  auth       String
+  userAgent  String?
+  /// iOS/iPadOS device; push is only valid there when `standalone` (Home Screen web app, 16.4+)
+  ios        Boolean   @default(false)
+  standalone Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+  lastOkAt   DateTime?
+  failCount  Int       @default(0)
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 /// A debt created by settlement. paidAt is set when either side marks it settled up; the marker
