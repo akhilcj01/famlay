@@ -73,7 +73,7 @@ export function Leaderboard({ rows, meId }: { rows: Standing[]; meId?: string })
           >
             <Link href={`/u/${encodeURIComponent(r.user.username)}`} className={cn(COLS, "press min-h-[52px] py-2.5 transition-colors duration-[var(--dur-1)] hover:bg-surface-1")}>
               {/* Rank 1 is a gold numeral, not a crown (§2.4). */}
-              <span className={cn("num-md", i === 0 ? "text-gold" : "text-ink-3")} aria-label={`Rank ${i + 1}`}>
+              <span className={cn("num-md", i === 0 && r.wins + r.losses > 0 ? "text-gold" : "text-ink-3")} aria-label={`Rank ${i + 1}`}>
                 {i + 1}
               </span>
               <span className="flex min-w-0 items-center gap-2.5">

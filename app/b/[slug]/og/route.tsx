@@ -15,9 +15,8 @@ export const runtime = "nodejs";
  * stake, amounts, IOUs, the creator's avatar or who picked what. The `v` query only busts
  * caches; the card always renders the bet's current state, so old URLs keep returning 200.
  */
-const C = { bg: "#07080a", panel: "#0e1014", line: "#1d2129", ink: "#f3f5f8", mute: "#7c8595", soft: "#cfd5de", yes: "#00f08a", no: "#ff3d63", draw: "#b9c1cf", gold: "#ffc940" };
+const C = { bg: "#0a0b0d", track: "#1f2328", line: "#24282e", ink: "#f2f4f7", ink2: "#a9b0ba", ink3: "#6b727d", yes: "#1fd69a" };
 
-const tone = (i: number, n: number, key: string) => (key === "draw" ? C.draw : i === 0 ? C.yes : i === n - 1 ? C.no : C.draw);
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
 export const GET = withSafeRoute("GET /b/[slug]/og", async function get(_req: Request, { params }: { params: Promise<{ slug: string }> }) {
@@ -27,47 +26,73 @@ export const GET = withSafeRoute("GET /b/[slug]/og", async function get(_req: Re
   const m = bet?.markets[0];
   const settled = bet?.status === "SETTLED";
   const voided = bet?.status === "VOID";
-  const status = !bet ? null : settled ? { text: "Settled", color: C.gold } : voided ? { text: "Void", color: C.mute } : { text: "Open", color: C.yes };
-  const title = clip(bet?.title ?? "This bet is not available", 90);
-  const titleSize = title.length > 60 ? 54 : title.length > 36 ? 64 : 76;
+  const status = !bet ? null : settled ? "Settled" : voided ? "Void" : "Open";
+  const title = clip(bet?.title ?? "This bet is not available", 80);
+  const titleSize = title.length > 56 ? 44 : title.length > 34 ? 52 : 60;
   const footer = !bet ? APP.name : settled || voided ? `See how it landed on ${APP.name}` : `Pick a side on ${APP.name}`;
+  const outs = m?.outcomes ?? [];
+  const twoWay = outs.length === 2;
+  const state = (key: string) => ({ won: settled && m?.result === key, lost: settled && !!m?.result && m.result !== "PUSH" && m.result !== key });
+  const pct = (p: number) => Math.round(p * 100);
 
   return new ImageResponse(
     (
-      <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", background: C.bg, color: C.ink, padding: 64, fontFamily: "sans-serif" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-          <div style={{ width: 56, height: 56, borderRadius: 14, background: C.yes, color: "#000", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 34, fontWeight: 900 }}>
-            {APP.name[0]}
-          </div>
-          <div style={{ fontSize: 36, fontWeight: 900, display: "flex" }}>{APP.name}</div>
+      <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", background: C.bg, color: C.ink, padding: "56px 64px", fontFamily: "sans-serif" }}>
+        <div style={{ display: "flex", alignItems: "center", fontSize: 30, fontWeight: 500, letterSpacing: -0.6 }}>
+          <div style={{ display: "flex" }}>{APP.name}</div>
           {status && (
-            <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 10, border: `2px solid ${status.color}`, color: status.color, borderRadius: 999, padding: "8px 22px", fontSize: 24, fontWeight: 800, letterSpacing: 3, textTransform: "uppercase" }}>
-              {status.text}
+            <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 12, fontSize: 26, color: C.ink2 }}>
+              <div style={{ width: 12, height: 12, borderRadius: 999, background: status === "Open" ? C.yes : C.ink3, display: "flex" }} />
+              {status}
             </div>
           )}
         </div>
-        <div style={{ fontSize: titleSize, fontWeight: 900, marginTop: 44, lineHeight: 1.08, display: "flex" }}>{title}</div>
-        {m && m.label !== bet?.title && <div style={{ fontSize: 28, color: C.mute, marginTop: 14, display: "flex" }}>{clip(m.label, 70)}</div>}
-        <div style={{ display: "flex", gap: 20, marginTop: "auto" }}>
-          {m?.outcomes.map((o, i) => {
-            const won = settled && m.result === o.key;
-            const lost = settled && !!m.result && m.result !== "PUSH" && m.result !== o.key;
-            return (
-              <div
-                key={o.key}
-                style={{ flex: 1, display: "flex", flexDirection: "column", border: `2px solid ${won ? C.yes : C.line}`, borderRadius: 20, padding: "22px 28px", background: C.panel, opacity: lost ? 0.45 : 1 }}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 28, color: C.soft }}>
-                  <span style={{ display: "flex" }}>{clip(o.label, 22)}</span>
-                  {won && <span style={{ display: "flex", fontSize: 20, fontWeight: 900, color: "#000", background: C.yes, borderRadius: 6, padding: "2px 10px" }}>WON</span>}
+        <div style={{ fontSize: titleSize, fontWeight: 500, marginTop: 36, lineHeight: 1.1, letterSpacing: -1.5, display: "flex" }}>{title}</div>
+        {m && m.label !== bet?.title && <div style={{ fontSize: 26, color: C.ink3, marginTop: 12, display: "flex" }}>{clip(m.label, 70)}</div>}
+
+        {twoWay ? (
+          <div style={{ display: "flex", flexDirection: "column", marginTop: "auto" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
+              {outs.map((o, i) => {
+                const st = state(o.key);
+                return (
+                  <div key={o.key} style={{ display: "flex", flexDirection: "column", alignItems: i === 0 ? "flex-start" : "flex-end", opacity: st.lost ? 0.4 : 1 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 14, fontSize: 30, color: C.ink2 }}>
+                      {clip(o.label, 20)}
+                      {st.won && <div style={{ display: "flex", fontSize: 20, color: C.yes, border: `2px solid ${C.yes}`, borderRadius: 999, padding: "2px 14px", letterSpacing: 2 }}>WON</div>}
+                    </div>
+                    <div style={{ display: "flex", alignItems: "flex-start", fontSize: 168, fontWeight: 500, lineHeight: 1, letterSpacing: -6, marginTop: 4 }}>
+                      {pct(o.prob)}
+                      <div style={{ display: "flex", fontSize: 56, color: C.ink3, marginTop: 18, marginLeft: 6, letterSpacing: 0 }}>%</div>
+                    </div>
+                    <div style={{ display: "flex", fontSize: 26, color: C.ink3 }}>{formatAmericanDisplay(o.odds)}</div>
+                  </div>
+                );
+              })}
+            </div>
+            <div style={{ display: "flex", gap: 8, height: 16, marginTop: 22 }}>
+              <div style={{ display: "flex", width: `${Math.min(97, Math.max(3, pct(outs[0].prob)))}%`, background: C.ink, borderRadius: 999 }} />
+              <div style={{ display: "flex", flex: 1, background: C.track, borderRadius: 999 }} />
+            </div>
+          </div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", marginTop: "auto" }}>
+            {outs.slice(0, 4).map((o) => {
+              const st = state(o.key);
+              return (
+                <div key={o.key} style={{ display: "flex", alignItems: "center", borderTop: `2px solid ${C.line}`, padding: "14px 0", opacity: st.lost ? 0.4 : 1 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 14, fontSize: 32, color: C.ink }}>
+                    {clip(o.label, 30)}
+                    {st.won && <div style={{ display: "flex", fontSize: 20, color: C.yes, border: `2px solid ${C.yes}`, borderRadius: 999, padding: "2px 14px", letterSpacing: 2 }}>WON</div>}
+                  </div>
+                  <div style={{ display: "flex", marginLeft: "auto", fontSize: 26, color: C.ink3 }}>{formatAmericanDisplay(o.odds)}</div>
+                  <div style={{ display: "flex", width: 130, justifyContent: "flex-end", fontSize: 44, fontWeight: 500 }}>{pct(o.prob)}%</div>
                 </div>
-                <div style={{ fontSize: 60, fontWeight: 900, color: tone(i, m.outcomes.length, o.key), display: "flex" }}>{formatAmericanDisplay(o.odds)}</div>
-                <div style={{ fontSize: 24, color: C.mute, display: "flex" }}>{Math.round(o.prob * 100)}% implied</div>
-              </div>
-            );
-          })}
-        </div>
-        <div style={{ display: "flex", marginTop: 28, fontSize: 26, color: C.mute }}>{footer}</div>
+              );
+            })}
+          </div>
+        )}
+        <div style={{ display: "flex", marginTop: 26, fontSize: 24, color: C.ink3 }}>{footer}. Free to play, no real money.</div>
       </div>
     ),
     {

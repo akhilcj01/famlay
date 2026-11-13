@@ -234,6 +234,7 @@ export function VoiceCreate({ me, friends, groups, initialText, autoParse }: { m
             }
           }}
           rows={parse ? 2 : 4}
+          style={{ outline: "none" }}
           placeholder="What's the line?"
           className={cn(
             "block w-full resize-none bg-transparent text-ink outline-none focus-visible:outline-none placeholder:text-ink transition-[font-size] duration-[var(--dur-3)] ease-[var(--ease-out)]",
@@ -387,8 +388,30 @@ export function VoiceCreate({ me, friends, groups, initialText, autoParse }: { m
             </section>
           )}
 
+          {/* One person, one claim: the line is Yes against No. */}
+          {parse.sides.length < 2 && parse.lines[0]?.sides.length === 2 && (
+            <section aria-label="Chances" className="border-t border-line py-5">
+              <p className="mb-4 text-[17px] leading-[1.35] tracking-[-0.01em] text-ink">{parse.lines[0].label}</p>
+              <ChanceSlider
+                sides={parse.lines[0].sides.map((x) => ({ label: x.label }))}
+                chance={parse.lines[0].sides[0].chance}
+                chanceOn={parse.lines[0].sides[0].label}
+                chanceSource={parse.chanceSource}
+                reasoning={parse.chanceSource === "user_set" ? "You set this line by hand." : "No record to go on, so it starts even. Drag to set it."}
+                onChange={(c) =>
+                  setParse((p) => {
+                    if (!p) return p;
+                    const v = round6(Math.min(0.98, Math.max(0.02, c)));
+                    const lines = p.lines.map((l, i) => (i === 0 ? { ...l, sides: [{ ...l.sides[0], chance: v }, { ...l.sides[1], chance: round6(1 - v) }] } : l));
+                    return { ...p, lines, chance: v, chanceOn: lines[0].sides[0].label, chanceSource: "user_set" };
+                  })
+                }
+              />
+            </section>
+          )}
+
           {/* Lines */}
-          {parse.lines.length > 0 && (
+          {parse.lines.length > 1 && (
             <section aria-label="Lines" className="border-t border-line py-5">
               <h2 className="mb-3 text-[13px] text-ink-3">Lines on this bet</h2>
               <ul className="-my-1">

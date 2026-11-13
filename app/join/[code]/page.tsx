@@ -36,7 +36,7 @@ export default async function Join({ params }: { params: Promise<{ code: string 
   const already = user && group.members.some((m) => m.userId === user.id);
   const n = group.members.length;
   return (
-    <div className="pt-6 lg:pt-10">
+    <div className="pt-6 lg:pt-10" data-invite-landing={user ? undefined : ""}>
       <p className="text-[13px] text-ink-3">You&apos;re invited to</p>
       <div className="mt-4 flex items-center gap-4">
         <GroupMark id={group.id} iconKey={group.iconKey} size={64} />

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { markBadgesSeenAction } from "@/app/actions";
 import type { Tier } from "@/lib/badges";
 import { BadgeIcon } from "./BadgeIcon";
-import { claimCelebration, winConfetti } from "./confetti";
+import { claimCelebration } from "./confetti";
 
 export type NewBadge = { id: string; name: string; icon: string; tier: Tier; desc: string };
 
@@ -25,8 +25,8 @@ export function BadgeToast({ badges, userId }: { badges: NewBadge[]; userId: str
     markBadgesSeenAction(unseen.map((b) => b.id)).catch(() => {});
     const fresh = unseen.filter((b) => claimCelebration(`badge:${userId}:${b.id}`));
     if (!fresh.length) return;
+    // Confetti is for wins only (PRD R17). A badge gets the toast and nothing else.
     setQueue((q) => [...q, ...fresh]);
-    winConfetti();
   }, [badges, userId]);
   useEffect(() => {
     if (!queue.length) return;
@@ -39,10 +39,10 @@ export function BadgeToast({ badges, userId }: { badges: NewBadge[]; userId: str
       {b && (
         <motion.div
           key={b.id}
-          initial={{ y: -90, opacity: 0, scale: 0.9 }}
-          animate={{ y: 0, opacity: 1, scale: 1 }}
-          exit={{ y: -90, opacity: 0 }}
-          transition={{ type: "spring", stiffness: 320, damping: 24 }}
+          initial={{ y: -24, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          exit={{ y: -16, opacity: 0 }}
+          transition={{ duration: 0.24, ease: [0.23, 1, 0.32, 1] }}
           className="fixed inset-x-0 top-3 z-[80] mx-auto w-[min(92vw,380px)]"
           role="status"
         >

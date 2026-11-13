@@ -66,7 +66,7 @@ function Mono({ s }: { s: LeadMomentData["me"] }) {
   return (
     <span
       aria-hidden
-      className="grid h-16 w-16 place-items-center rounded-[14px] text-[24px] font-medium leading-none text-ink"
+      className="grid h-16 w-16 place-items-center rounded-full text-[24px] font-medium leading-none text-ink"
       style={{ backgroundColor: `color-mix(in srgb, ${s.color} 16%, var(--color-surface-2))`, boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${s.color} 28%, transparent)` }}
     >
       {s.initial}
@@ -199,10 +199,9 @@ export function LeadMoment({ data, onClose }: { data: LeadMomentData; onClose: (
           </motion.div>
 
           {/* Ahead bar: your share of decided games, sliding from before to after. */}
-          <motion.div {...fade(0)} className="relative mt-6 h-1 overflow-hidden rounded-full" aria-hidden style={{ backgroundColor: `color-mix(in srgb, ${data.them.color === data.me.color ? "var(--color-ink-3)" : data.them.color} 55%, transparent)` }}>
+          <motion.div {...fade(0)} className="relative mt-6 h-2 overflow-hidden rounded-full bg-surface-3" aria-hidden>
             <motion.span
-              className="absolute inset-y-0 left-0 block w-full origin-left"
-              style={{ backgroundColor: data.me.color }}
+              className="absolute inset-y-0 left-0 block w-full origin-left bg-ink"
               initial={{ scaleX: play ? share(data.before) : share(data.after) }}
               animate={{ scaleX: share(data.after) }}
               transition={{ duration: DUR[5], ease: EASE_IN_OUT, delay: ROLL_AT }}
@@ -233,12 +232,12 @@ export function LeadMoment({ data, onClose }: { data: LeadMomentData; onClose: (
             onClick={() => void onShare()}
             disabled={busy}
             aria-busy={busy || undefined}
-            className="press flex h-12 items-center justify-center gap-2 rounded-[10px] bg-ink text-body font-medium text-bg disabled:opacity-70"
+            className="press flex h-12 items-center justify-center gap-2 rounded-full bg-ink text-body font-medium text-bg disabled:opacity-70"
           >
             {copied ? <CheckIcon size={18} weight="bold" aria-hidden /> : <ExportIcon size={18} weight="bold" aria-hidden />}
             {copied ? "Link copied" : status === "Link ready. Tap Share again" ? "Link ready, tap to share" : "Share"}
           </button>
-          <button type="button" onClick={onClose} className="press flex h-12 items-center justify-center rounded-[10px] border border-line-strong text-body font-medium hover:bg-surface-2">
+          <button type="button" onClick={onClose} className="press flex h-12 items-center justify-center rounded-full border border-line-strong text-body font-medium hover:bg-surface-2">
             Done
           </button>
           <p className="sr-only" aria-live="polite">

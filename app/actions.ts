@@ -108,11 +108,36 @@ export async function signUpAction(_prev: ActionResult, fd: FormData): Promise<A
     });
     await prisma.activity.create({ data: { type: "JOINED", text: "joined", userId: user.id } });
     await createSession(user.id);
-    next = await afterInviteAuth(user.id, d, true, next);
+    next = await joinFromNext(user.id, await afterInviteAuth(user.id, d, true, next));
   } catch (e) {
     return fail(e, "signUpAction");
   }
   redirect(next);
+}
+
+/**
+ * Signing up or in from a group invite ("Pick a username to join" on /join/{code}) is the join:
+ * add the membership here so the invite is two taps, and land on the group. Anything else passes through.
+ */
+async function joinFromNext(userId: string, next: string): Promise<string> {
+  const m = /^\/join\/([A-Za-z0-9_-]{1,40})$/.exec(next);
+  if (!m) return next;
+  try {
+    const g = await prisma.group.findUnique({ where: { inviteCode: m[1] } });
+    if (!g) return next;
+    await addGroupMember(userId, g);
+    return `/groups/${g.id}`;
+  } catch (e) {
+    safeActionError(e, "joinFromNext");
+    return next;
+  }
+}
+
+async function addGroupMember(userId: string, g: { id: string; name: string }) {
+  const exists = await prisma.groupMember.findUnique({ where: { userId_groupId: { userId, groupId: g.id } } });
+  if (exists) return;
+  await prisma.groupMember.create({ data: { userId, groupId: g.id } });
+  await prisma.activity.create({ data: { type: "GROUP_JOINED", text: `joined ${g.name}`, userId, groupId: g.id } });
 }
 
 type InviteAuthFields = { holdId?: string; inviteSlug?: string; inviteToken?: string; inviter?: string; localHour?: number };
@@ -151,7 +176,7 @@ export async function signInAction(_prev: ActionResult, fd: FormData): Promise<A
     const ok = user?.passwordHash ? await verifyPassword(d.password, user.passwordHash) : await burnPasswordCheck(d.password);
     if (!user || !ok) return { error: "Wrong email or password." };
     await createSession(user.id);
-    next = await afterInviteAuth(user.id, d, false, next);
+    next = await joinFromNext(user.id, await afterInviteAuth(user.id, d, false, next));
   } catch (e) {
     return fail(e, "signInAction");
   }
@@ -600,10 +625,6 @@ export async function joinGroupAction(fd: FormData) {
   await assertSameOrigin();
   const g = await prisma.group.findUnique({ where: { inviteCode: code.data } });
   if (!g) redirect("/groups?error=invite");
-  const exists = await prisma.groupMember.findUnique({ where: { userId_groupId: { userId: user.id, groupId: g.id } } });
-  if (!exists) {
-    await prisma.groupMember.create({ data: { userId: user.id, groupId: g.id } });
-    await prisma.activity.create({ data: { type: "GROUP_JOINED", text: `joined ${g.name}`, userId: user.id, groupId: g.id } });
-  }
+  await addGroupMember(user.id, g);
   redirect(`/groups/${g.id}`);
 }
