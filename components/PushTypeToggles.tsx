@@ -60,7 +60,7 @@ export function PushTypeToggles({ rows }: { rows: Row[] }) {
                   <span id={`${id}-label`} className="block truncate text-label font-semibold text-ink">
                     {r.label}
                   </span>
-                  <span id={`${id}-desc`} className="mt-0.5 block truncate text-label font-normal text-ink-3">
+                  <span id={`${id}-desc`} className="mt-0.5 line-clamp-2 text-label font-normal text-pretty text-ink-3">
                     {r.description}
                   </span>
                 </span>

@@ -25,10 +25,11 @@ export default async function Settings() {
           <PushTypeToggles rows={rows} />
         </div>
         <p className="mt-3 px-1 text-label text-ink-3">
-          At most two pushes a day, none between 22:00 and 08:00.{" "}
+          At most two pushes a day, and none between <span className="whitespace-nowrap">22:00 and 08:00</span>. Anything held back waits in your{" "}
           <Link href="/inbox" className="text-ink-2 underline decoration-line-strong underline-offset-2 transition-colors duration-[var(--dur-1)] hover:text-ink hover:decoration-ink-3">
             Inbox
           </Link>
+          .
         </p>
       </section>
     </div>

@@ -36,6 +36,14 @@ function Nets({ nets }: { nets: NetLine[] }) {
   );
 }
 
+/**
+ * Phone tab bar clearance (BottomNav: fixed, 60px row + hairline + safe area). Sections and every link or
+ * button inside them scroll to rest above the bar when focused, jumped to, or scrolled into view, and
+ * below the sticky header at the top. Reset at lg, where the SideRail replaces the tab bar.
+ */
+const CLEAR_NAV =
+  "scroll-mt-20 scroll-mb-[calc(5rem+env(safe-area-inset-bottom))] [&_:is(a,button)]:scroll-mb-[calc(5rem+env(safe-area-inset-bottom))] lg:scroll-mb-4 lg:[&_:is(a,button)]:scroll-mb-4";
+
 const CHIP = { W: "bg-yes-tint text-yes", L: "bg-no-tint text-no", P: "bg-surface-2 text-flat" } as const;
 const CHIP_NAME = { W: "Won", L: "Lost", P: "Push" } as const;
 
@@ -200,7 +208,7 @@ export default async function Rivalry({ params }: { params: Promise<{ id: string
       {liveLinks > 0 && <RevokeRivalryLink friendId={them.id} friendName={them.username} className="mt-3" />}
 
       {ious.length > 0 && (
-        <section id="settle" className="mt-8 scroll-mt-20" aria-labelledby="settle-h">
+        <section id="settle" className={cn("mt-8", CLEAR_NAV)} aria-labelledby="settle-h">
           <div className="mb-3 flex items-baseline justify-between gap-3">
             <h2 id="settle-h" className="title-md">
               {unpaid.length ? "Open IOUs" : "Recently settled"}
@@ -232,7 +240,7 @@ export default async function Rivalry({ params }: { params: Promise<{ id: string
         </section>
       )}
 
-      <section className="mt-8" aria-labelledby="history-h">
+      <section id="history" className={cn("mt-8", CLEAR_NAV)} aria-labelledby="history-h">
         <div className="mb-2 flex items-baseline justify-between gap-3">
           <h2 id="history-h" className="title-md">
             History
