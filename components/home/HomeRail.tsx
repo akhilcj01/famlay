@@ -69,7 +69,7 @@ export async function HomeRail({ userId, results, badges }: { userId: string; re
       )}
 
       {board.length > 0 && (
-        <section className="raised hidden overflow-hidden rounded-[14px] border border-line bg-surface-1 lg:block" aria-labelledby="rail-rivals">
+        <section data-surface="rival-standings" className="raised hidden overflow-hidden rounded-[14px] border border-line bg-surface-1 lg:block" aria-labelledby="rail-rivals">
           <h2 id="rail-rivals" className={head}>
             <span className="text-label font-semibold">Rival standings</span>
             <span className="num-sm text-ink-3">vs you</span>

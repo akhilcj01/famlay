@@ -20,7 +20,8 @@ import { formatStake } from "@/lib/stakes";
  *
  * Seeds settled bets with a money stake (37.13) and a meals stake (4 meals), an open money bet with
  * locked picks, and the Pick.net values and IOU transfers settling creates. Then, for every surface
- * and every viewer it lists (logged out, a signed-in non-participant, the share's subject):
+ * and every viewer it lists (logged out, a signed-in non-participant, a group member who is on none of
+ * the group's money / meals bets, the share's subject):
  *
  *  1. data: the surface's in-process loader / OG text inputs (always; PNG bytes can't be grepped).
  *  2. server: a real `next start` of a fresh `next build` on port 3440, fetching the HTML, the RSC
@@ -153,6 +154,48 @@ function scanData(where: string, data: unknown): string[] {
   return scanText(`${where} [data]`, json ?? "null");
 }
 
+/** The element that carries `attr` (e.g. data-surface="leaderboard"), start tag to matching end tag. */
+function sliceElement(html: string, attr: string): string | null {
+  const at = html.indexOf(attr);
+  if (at < 0) return null;
+  const start = html.lastIndexOf("<", at);
+  const tag = /^<([a-zA-Z][\w-]*)/.exec(html.slice(start))?.[1];
+  if (!tag) return null;
+  const re = new RegExp(`<(/?)${tag}\\b[^>]*>`, "g");
+  re.lastIndex = start;
+  let depth = 0;
+  for (let m = re.exec(html); m; m = re.exec(html)) {
+    if (m[0].endsWith("/>")) continue;
+    depth += m[1] ? -1 : 1;
+    if (depth === 0) return html.slice(start, re.lastIndex);
+  }
+  return html.slice(start);
+}
+
+/** The JSON value of the first `"key":` in a flight payload (a client component's prop), bracket-matched. */
+function sliceJsonValue(text: string, key: string): string | null {
+  const at = text.indexOf(`"${key}":`);
+  if (at < 0) return null;
+  const start = at + key.length + 3;
+  const open = text[start];
+  if (open !== "[" && open !== "{") return text.slice(start, text.indexOf(",", start));
+  let depth = 0;
+  let inStr = false;
+  for (let i = start; i < text.length; i++) {
+    const c = text[i];
+    if (inStr) {
+      if (c === "\\") i++;
+      else if (c === '"') inStr = false;
+    } else if (c === '"') inStr = true;
+    else if (c === "[" || c === "{") depth++;
+    else if (c === "]" || c === "}") {
+      depth--;
+      if (depth === 0) return text.slice(start, i + 1);
+    }
+  }
+  return text.slice(start);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Fixtures
 // ---------------------------------------------------------------------------------------------
@@ -170,7 +213,10 @@ async function seed(): Promise<SurfaceFixtures> {
   const owner = await mkUser("own");
   const rival = await mkUser("riv");
   const visitor = await mkUser("vis");
-  const group = await db.group.create({ data: { name: "Sweep crew", inviteCode: `${tag}inv`, members: { create: [{ userId: owner.id }, { userId: rival.id }] } } });
+  const member = await mkUser("mem");
+  const group = await db.group.create({
+    data: { name: "Sweep crew", inviteCode: `${tag}inv`, members: { create: [{ userId: owner.id }, { userId: rival.id }, { userId: member.id }] } },
+  });
 
   const bet = async (stakeType: "MONEY" | "MEALS", stakeAmount: number, groupId: string | null, settle: boolean) => {
     const b = await createBet(db, { creatorId: rival.id, title: "Lefty vs Righty", input, groupId, markets: [market()], why: [], stakeType, stakeAmount });
@@ -194,6 +240,12 @@ async function seed(): Promise<SurfaceFixtures> {
   const rivalryLink = { token: await ensureRivalryLink(db, owner.id, rival.id), revokedToken: newRivalryToken() };
   await db.rivalryShare.create({ data: { token: rivalryLink.revokedToken, ownerId: rival.id, friendId: owner.id, revokedAt: new Date(), revokedById: rival.id } });
 
+  // The member's only bet: a settled bragging-rights bet in the group against the owner (points on the board).
+  const gp = await createBet(db, { creatorId: member.id, title: "Group points bet", input, groupId: group.id, markets: [market()], why: [], stakeType: "POINTS", stakeAmount: 100 });
+  await placePick(db, { userId: owner.id, outcomeId: gp.markets[0].outcomes[0].id });
+  await placePick(db, { userId: member.id, outcomeId: gp.markets[0].outcomes[1].id });
+  await settleBet(db, { userId: member.id, betId: gp.id, results: { [gp.markets[0].id]: "a" } });
+
   return {
     rivalryLink,
     groupMoney,
@@ -202,6 +254,7 @@ async function seed(): Promise<SurfaceFixtures> {
     openMoney,
     owner: { id: owner.id, username: owner.username },
     visitor: { id: visitor.id, username: visitor.username },
+    member: { id: member.id, username: member.username },
     group: { id: group.id, inviteCode: group.inviteCode },
   };
 }
@@ -284,6 +337,7 @@ beforeAll(async () => {
   needles = await buildNeedles([f.groupMoney.id, f.groupMeals.id, f.loneMoney.id, f.openMoney.id]);
   cookies.visitor = await session(f.visitor.id);
   cookies.owner = await session(f.owner.id);
+  cookies.member = await session(f.member.id);
   if (SERVER) await startServer();
 }, 300_000);
 
@@ -351,12 +405,18 @@ describe.skipIf(!SERVER)(`privacy sweep: next start on :${PORT} (HTML, RSC, JSON
       const html = await page.res.text();
       const marker = s.marker?.(f, v);
       if (marker) expect(html, `${where}: expected ${JSON.stringify(marker)} (status ${page.status}, landed on ${page.url})`).toContain(marker);
-      leaks.push(...scanHtml(where, html));
+      const region = s.region?.viewers.includes(v) ? s.region : null;
+      const part = region ? sliceElement(html, region.html) : html;
+      expect(part, `${where}: region ${region?.html} missing (landed on ${page.url})`).not.toBeNull();
+      leaks.push(...scanHtml(region ? `${where} {${region.html}}` : where, part!));
+      if (region && !region.rsc) continue;
       const flight = await get(url, v, { RSC: "1" });
       expect(flight.status, where).toBeLessThan(500);
       const rsc = await flight.res.text();
       expect(flight.type, `${where}: RSC content-type`).toContain("text/x-component");
-      leaks.push(...scanRsc(where, rsc));
+      const rscPart = region?.rsc ? sliceJsonValue(rsc, region.rsc) : rsc;
+      expect(rscPart, `${where}: RSC prop ${region?.rsc} missing`).not.toBeNull();
+      leaks.push(...scanRsc(region?.rsc ? `${where} {${region.rsc}}` : where, rscPart!));
     }
     expect(leaks).toEqual([]);
   });

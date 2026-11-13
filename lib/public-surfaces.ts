@@ -2,10 +2,11 @@ import "server-only";
 import { betCardData, loadBetPage } from "./bet-share-data";
 import { prisma } from "./db";
 import { getFeedForViewer } from "./feed";
+import { loadHomeLedgers, rivalBoard } from "./home-ledgers";
 import { loadSuggestions } from "./personalize";
 import { profileView } from "./profile-data";
 import { loadRivalryShare } from "./rivalry-load";
-import { rivalry } from "./stats";
+import { groupLeaderboard, rivalry } from "./stats";
 import { groupStory, userStory, wrappedCardData } from "./wrapped-data";
 
 /**
@@ -15,10 +16,15 @@ import { groupStory, userStory, wrappedCardData } from "./wrapped-data";
  * isn't on the bet.
  *
  * TEAM RULE: a new public or share page (or OG image, or JSON a share page fetches) goes in this list.
+ * So does every leaderboard (group standings, home rail standings): those show no amounts to ANY
+ * viewer, the group's own members and the viewer's own row included.
  */
 
-/** Who looks: nobody signed in, a signed-in user who is on none of the money bets, or the share's subject. */
-export type ViewerKind = "anon" | "visitor" | "owner";
+/**
+ * Who looks: nobody signed in, a signed-in user who is on none of the money bets, a member of the
+ * bet's group who is on none of its money / meals bets, or the share's subject (on every bet).
+ */
+export type ViewerKind = "anon" | "visitor" | "member" | "owner";
 
 /** Ids the sweep seeds (tests/privacy-sweep.test.ts) and the URL builders read. */
 export type SweepBet = { id: string; slug: string; shareToken: string };
@@ -35,6 +41,8 @@ export type SurfaceFixtures = {
   owner: { id: string; username: string };
   /** Signed in, not on any money / meals bet, not in the group; knows the owner from a points bet. */
   visitor: { id: string; username: string };
+  /** In the group, not on its money / meals bets (created and picked on none of them). */
+  member: { id: string; username: string };
   group: { id: string; inviteCode: string };
   /** Public rivalry links (/r/[token]) between the owner and the rival, who played the money and meals bets. */
   rivalryLink: { token: string; revokedToken: string };
@@ -57,9 +65,15 @@ export type PublicSurface = {
   data?: (f: SurfaceFixtures, viewer: ViewerKind) => Promise<unknown>;
   /** Text the HTML must contain for this viewer, so a 404 or a redirect can't pass the sweep vacuously. */
   marker?: (f: SurfaceFixtures, viewer: ViewerKind) => string | null;
+  /**
+   * For these viewers the server check scans only one part of the page (the rest may rightly show
+   * them their own amounts): the element carrying `html` (an attribute, e.g. data-surface="x") and,
+   * when set, the RSC flight value of the client prop `rsc`. The region must be present.
+   */
+  region?: { viewers: ViewerKind[]; html: string; rsc?: string };
 };
 
-const viewerId = (f: SurfaceFixtures, v: ViewerKind) => (v === "anon" ? null : v === "visitor" ? f.visitor.id : f.owner.id);
+const viewerId = (f: SurfaceFixtures, v: ViewerKind) => (v === "anon" ? null : f[v].id);
 const allBets = (f: SurfaceFixtures) => [f.groupMoney, f.groupMeals, f.loneMoney, f.openMoney];
 const TITLE = "Lefty vs Righty";
 /** Wrapped decks are at most ~12 slides; the OG route clamps the index, so this covers every card. */
@@ -197,6 +211,31 @@ export const PUBLIC_SURFACES: PublicSurface[] = [
     // Non-members bounce to the invite; the bounce must not carry the board.
     urls: (f) => [`/groups/${f.group.id}`],
     viewers: ["anon", "visitor"],
+  },
+  {
+    id: "group-leaderboard",
+    route: "/groups/[id]",
+    kind: "page",
+    // Standings show records and points only, to everyone. Members (owner on every bet, member on
+    // none of the money ones) get the real board; the rest of their page is other surfaces' business.
+    urls: (f) => [`/groups/${f.group.id}`],
+    viewers: ["anon", "visitor", "member", "owner"],
+    data: async (f) => groupLeaderboard(prisma, f.group.id),
+    marker: (_f, v) => (v === "member" || v === "owner" ? "Leaderboard" : null),
+    region: { viewers: ["member", "owner"], html: 'data-surface="leaderboard"', rsc: "rows" },
+  },
+  {
+    id: "home-standings",
+    route: "/",
+    kind: "page",
+    // Home rail "Rival standings" and each group ledger's place ("2nd of 3"): records, never amounts.
+    urls: () => ["/"],
+    viewers: ["visitor", "member", "owner"],
+    data: async (f, v) => {
+      const rows = await loadHomeLedgers(prisma, viewerId(f, v)!);
+      return { rivals: rivalBoard(rows), groups: rows.filter((r) => r.kind === "group").map((r) => ({ name: r.name, record: r.recordText, place: r.place, of: r.of, standing: r.standing })) };
+    },
+    region: { viewers: ["member", "owner"], html: 'data-surface="rival-standings"' },
   },
   {
     id: "rivalry",

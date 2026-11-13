@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 
 export type NetByStake = Partial<Record<string, number>>;
 
@@ -66,18 +66,76 @@ export async function userRecord(db: PrismaClient, userId: string, where: { grou
   return summarizePicks(picks);
 }
 
-export async function groupLeaderboard(db: PrismaClient, groupId: string) {
-  const members = await db.groupMember.findMany({ where: { groupId }, include: { user: true } });
-  const rows = await Promise.all(
-    members.map(async (m) => ({ user: m.user, rec: await userRecord(db, m.userId, { groupId }) })),
+/**
+ * One member's line on a group leaderboard. Deliberately amount-free: no net, no stake, no money or
+ * meals totals, for ANY viewer (the viewer's own row included; their money lives on their ledger and
+ * their own bets). `points` is bragging rights only: the summed net of settled POINTS-stake picks.
+ */
+export type StandingUser = { id: string; username: string; emoji: string };
+export type Standing = {
+  user: StandingUser;
+  wins: number;
+  losses: number;
+  pushes: number;
+  winPct: number;
+  /** Bragging-rights points won (net of POINTS-stake picks), whole numbers. */
+  points: number;
+  streak: { type: "W" | "L" | null; count: number };
+};
+export type StandingStats = Pick<Standing, "wins" | "losses" | "winPct" | "points"> & { user: { id: string; username: string } };
+
+/**
+ * Leaderboard order (groups page, home group ledger place, Group Champ badge): record (wins minus
+ * losses), then win rate, then bragging-rights points, then more wins, then username (code-point
+ * order, case-insensitive), then user id. Total and deterministic: no two members ever tie.
+ */
+export function compareStandings(a: StandingStats, b: StandingStats): number {
+  const ka = a.user.username.toLowerCase();
+  const kb = b.user.username.toLowerCase();
+  return (
+    b.wins - b.losses - (a.wins - a.losses) ||
+    b.winPct - a.winPct ||
+    b.points - a.points ||
+    b.wins - a.wins ||
+    (ka < kb ? -1 : ka > kb ? 1 : 0) ||
+    (a.user.id < b.user.id ? -1 : a.user.id > b.user.id ? 1 : 0)
   );
-  return rows.sort(
-    (a, b) =>
-      b.rec.wins - a.rec.wins ||
-      b.rec.winPct - a.rec.winPct ||
-      a.rec.losses - b.rec.losses ||
-      a.user.username.localeCompare(b.user.username),
-  );
+}
+
+/** Bragging-rights points from settled picks (only the POINTS stake; money and meals never count). */
+export function pointsOf(picks: { result: string; net: number; stakeType: string }[]): number {
+  return Math.round(picks.reduce((s, p) => s + (p.result !== "PENDING" && p.stakeType === "POINTS" ? p.net : 0), 0));
+}
+
+/**
+ * The group's standings, ranked by compareStandings. Reads pick nets only to total POINTS; the rows
+ * it returns carry no amount of any kind (privacy: leaderboards show records, never money).
+ */
+export async function groupLeaderboard(db: PrismaClient | Prisma.TransactionClient, groupId: string): Promise<Standing[]> {
+  const [members, picks] = await Promise.all([
+    db.groupMember.findMany({ where: { groupId }, select: { user: { select: { id: true, username: true, emoji: true } } } }),
+    db.pick.findMany({
+      where: { bet: { groupId } },
+      select: { userId: true, result: true, net: true, settledAt: true, createdAt: true, bet: { select: { stakeType: true } } },
+    }),
+  ]);
+  const byUser = new Map<string, typeof picks>();
+  for (const p of picks) byUser.set(p.userId, [...(byUser.get(p.userId) ?? []), p]);
+  return members
+    .map(({ user }): Standing => {
+      const mine = byUser.get(user.id) ?? [];
+      const r = summarizePicks(mine);
+      return {
+        user: { id: user.id, username: user.username, emoji: user.emoji },
+        wins: r.wins,
+        losses: r.losses,
+        pushes: r.pushes,
+        winPct: r.winPct,
+        points: pointsOf(mine.map((p) => ({ result: p.result, net: p.net, stakeType: p.bet.stakeType }))),
+        streak: r.streak,
+      };
+    })
+    .sort(compareStandings);
 }
 
 export type RivalryGame = {

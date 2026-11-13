@@ -4,7 +4,7 @@
  * so the seed script and tests can use it.
  */
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { summarizePicks } from "./stats";
+import { groupLeaderboard, summarizePicks } from "./stats";
 
 export type BadgeFacts = {
   picks: number;
@@ -187,26 +187,13 @@ export async function gatherBadgeFacts(db: Db, userId: string): Promise<BadgeFac
   };
 }
 
-/** #1 by wins in a group of 3+ members, with at least 5 settled picks there. */
+/** #1 on the group leaderboard (groupLeaderboard order) in a group of 3+ members, with at least 5 decided picks there. */
 async function isGroupChamp(db: Db, groupId: string, userId: string) {
   const members = await db.groupMember.count({ where: { groupId } });
   if (members < 3) return false;
-  const rows = await db.pick.groupBy({
-    by: ["userId", "result"],
-    where: { bet: { groupId }, result: { in: ["WIN", "LOSS"] } },
-    _count: { _all: true },
-  });
-  const per = new Map<string, { w: number; n: number }>();
-  for (const r of rows) {
-    const e = per.get(r.userId) ?? { w: 0, n: 0 };
-    e.n += r._count._all;
-    if (r.result === "WIN") e.w += r._count._all;
-    per.set(r.userId, e);
-  }
-  const me = per.get(userId);
-  if (!me || me.n < 5) return false;
-  for (const [id, e] of per) if (id !== userId && e.w >= me.w) return false;
-  return true;
+  const board = await groupLeaderboard(db, groupId);
+  const top = board[0];
+  return !!top && top.user.id === userId && top.wins + top.losses >= 5;
 }
 
 /** Re-evaluate a user's badges and record any new unlocks (with a feed item). Never throws. */

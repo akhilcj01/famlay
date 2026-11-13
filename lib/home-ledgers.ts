@@ -8,13 +8,13 @@
  * - Friend net: Transfer rows between you two, by stake type, paid or not (the season net; paying an
  *   IOU never changes it). Open IOUs: unpaid money/meals/cents transfers, which float the row.
  * - Group record and place: your picks on the group's bets (summarizePicks), ranked like
- *   groupLeaderboard (wins, win %, fewer losses, name). Group net: your own picks' net only.
+ *   groupLeaderboard (compareStandings: record, win %, points, wins, name). Group net: your own picks' net only.
  * - Privacy: only transfers the viewer is a party to and only the viewer's own pick nets ever feed
  *   an amount. Other members' picks feed records and places, never numbers with units.
  */
 import type { PrismaClient } from "@prisma/client";
 import { formatStake, isIouStake, STAKE_TYPES } from "./stakes";
-import { headToHeadGames, headToHeadStreak, summarizePicks, type H2HStreak } from "./stats";
+import { compareStandings, headToHeadGames, headToHeadStreak, pointsOf, summarizePicks, type H2HStreak } from "./stats";
 
 // ---------- Input ----------
 
@@ -189,8 +189,8 @@ function groupRows(input: HomeLedgerInput): LedgerRow[] {
     const toRec = (userId: string) =>
       summarizePicks(picks.filter((p) => p.userId === userId).map((p) => ({ result: p.result, net: p.net, settledAt: p.settledAt, createdAt: p.createdAt, bet: { stakeType: p.stakeType } })));
     const board = g.members
-      .map((m) => ({ m, r: toRec(m.id) }))
-      .sort((a, b) => b.r.wins - a.r.wins || b.r.winPct - a.r.winPct || a.r.losses - b.r.losses || a.m.username.localeCompare(b.m.username));
+      .map((m) => ({ m, r: toRec(m.id), points: pointsOf(picks.filter((p) => p.userId === m.id)) }))
+      .sort((a, b) => compareStandings({ ...a.r, points: a.points, user: a.m }, { ...b.r, points: b.points, user: b.m }));
     const idx = board.findIndex((x) => x.m.id === me);
     const mine = idx >= 0 ? board[idx].r : toRec(me);
     const record = { wins: mine.wins, losses: mine.losses, pushes: mine.pushes };
