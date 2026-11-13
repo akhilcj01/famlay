@@ -1,5 +1,22 @@
-/** Bet page skeleton in the final anatomy (§4.8): header, question, lead market + sparkline, two market tiles. */
+import { Suspense } from "react";
+import { BetLoadingSwitch } from "@/components/invite/BetLoadingSwitch";
+import { InviteSkeleton } from "@/components/invite/InviteSkeleton";
+
+/**
+ * /b/{slug} loading. The same URL serves the D2 bet page and, with a share token (?s=), the
+ * invite landing (§4.12 A), so the skeleton follows the token: inviter row plus a MarketTile for
+ * invites, the D2 anatomy otherwise.
+ */
 export default function Loading() {
+  return (
+    <Suspense fallback={<BetSkeleton />}>
+      <BetLoadingSwitch bet={<BetSkeleton />} invite={<InviteSkeleton />} />
+    </Suspense>
+  );
+}
+
+/** Bet page skeleton in the final anatomy (§4.8): header, question, lead market + sparkline, two market tiles. */
+function BetSkeleton() {
   return (
     <div className="bleed-desktop" aria-busy="true" aria-label="Loading bet">
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-10">

@@ -32,9 +32,15 @@ export function americanToDecimal(odds: number): number {
   return 1 + profitMultiplier(odds);
 }
 
+/** American odds as plain ASCII ("+150", "-120", "EVEN"). For stored text and machine-facing strings. */
 export function formatAmerican(odds: number): string {
   if (odds === 100 || odds === -100) return "EVEN";
   return odds > 0 ? `+${odds}` : `${odds}`;
+}
+
+/** American odds for anything a person reads (UI, share cards, OG images): real minus U+2212, "−120". */
+export function formatAmericanDisplay(odds: number): string {
+  return formatAmerican(odds).replace("-", "\u2212");
 }
 
 export function formatPct(p: number, digits = 0): string {

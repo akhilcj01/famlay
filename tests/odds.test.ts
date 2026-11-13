@@ -12,6 +12,7 @@ import {
   fairHalfLine,
   findTeam,
   formatAmerican,
+  formatAmericanDisplay,
   generateLines,
   h2hProbability,
   poissonVector,
@@ -50,6 +51,11 @@ describe("American odds", () => {
     expect(formatAmerican(150)).toBe("+150");
     expect(formatAmerican(-120)).toBe("-120");
     expect(formatAmerican(100)).toBe("EVEN");
+    // Display formatter (UI, OG cards): real minus U+2212; the ASCII formatter stays for stored text.
+    expect(formatAmericanDisplay(-120)).toBe("\u2212120");
+    expect(formatAmericanDisplay(-362)).not.toContain("-");
+    expect(formatAmericanDisplay(150)).toBe("+150");
+    expect(formatAmericanDisplay(-100)).toBe("EVEN");
   });
   it("profit multiplier", () => {
     expect(profitMultiplier(150)).toBe(1.5);

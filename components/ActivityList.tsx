@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { activityText } from "@/lib/market-view";
 import { timeAgo } from "@/lib/util";
 import { Avatar, Empty } from "./ui";
 
@@ -39,7 +40,7 @@ export function ActivityList({ items }: { items: ActivityItem[] }) {
             <Link href={href} className="flex items-start gap-3 px-3.5 py-3 hover:bg-white/[0.02]">
               <Avatar emoji={a.user.emoji} size="sm" />
               <p className="min-w-0 flex-1 text-[13px] leading-snug text-ink/90">
-                <span className="font-semibold text-ink">{a.user.username}</span> {a.text}
+                <span className="font-semibold text-ink">{a.user.username}</span> {activityText(a.text)}
               </p>
               <span className="shrink-0 pt-0.5 text-[11px] text-mute">
                 {ICON[a.type] ?? "•"} {timeAgo(a.createdAt)}

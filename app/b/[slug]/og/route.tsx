@@ -2,7 +2,7 @@ import { ImageResponse } from "next/og";
 import { withSafeRoute } from "@/lib/api";
 import { APP } from "@/lib/config";
 import { prisma } from "@/lib/db";
-import { formatAmerican } from "@/lib/odds/american";
+import { formatAmericanDisplay } from "@/lib/odds/american";
 import { OG_SIZE } from "@/lib/og";
 
 export const runtime = "nodejs";
@@ -74,7 +74,7 @@ export const GET = withSafeRoute("GET /b/[slug]/og", async function get(_req: Re
                   <span style={{ display: "flex" }}>{clip(o.label, 22)}</span>
                   {won && <span style={{ display: "flex", fontSize: 20, fontWeight: 900, color: "#000", background: C.yes, borderRadius: 6, padding: "2px 10px" }}>WON</span>}
                 </div>
-                <div style={{ fontSize: 60, fontWeight: 900, color: tone(i, m.outcomes.length, o.key), display: "flex" }}>{formatAmerican(o.odds)}</div>
+                <div style={{ fontSize: 60, fontWeight: 900, color: tone(i, m.outcomes.length, o.key), display: "flex" }}>{formatAmericanDisplay(o.odds)}</div>
                 <div style={{ fontSize: 24, color: C.mute, display: "flex" }}>{Math.round(o.prob * 100)}% implied</div>
               </div>
             );

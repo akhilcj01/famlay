@@ -138,7 +138,8 @@ export async function createBet(db: PrismaClient, a: CreateBetArgs) {
   await db.activity.create({
     data: {
       type: "BET_CREATED",
-      text: `opened “${bet.title}” · ${formatStake(bet.stakeAmount, bet.stakeType)} a pick`,
+      // Count stakes (meals) aren't a flat amount per pick; the odds set whole units per side (stakeTerms).
+      text: `opened “${bet.title}” · ${isCountStake(bet.stakeType) ? "meals, whole units" : `${formatStake(bet.stakeAmount, bet.stakeType)} a pick`}`,
       userId: a.creatorId,
       betId: bet.id,
       groupId: bet.groupId,

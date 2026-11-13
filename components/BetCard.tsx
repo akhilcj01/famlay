@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { CATEGORIES, isCategory } from "@/lib/categories";
-import { formatAmerican } from "@/lib/odds/american";
-import { STAKES, formatStake, type StakeType } from "@/lib/stakes";
+import { formatAmericanDisplay } from "@/lib/odds/american";
+import { STAKES, formatStake, isCountStake, type StakeType } from "@/lib/stakes";
 import { cn, timeAgo } from "@/lib/util";
 import { Avatar, Pill } from "./ui";
 
@@ -61,7 +61,7 @@ export function BetCard({ bet, myNet }: { bet: BetCardData; template?: string; m
               <div key={o.key} className={cn("min-w-0 flex-1 rounded-lg bg-panel-2 px-2.5 py-2", lost && "opacity-40", won && "ring-1 ring-yes")}>
                 <p className="truncate text-[11px] text-mute">{o.label}</p>
                 <p className={cn("num text-[15px] font-bold", tone === "yes" ? "text-yes" : tone === "no" ? "text-no" : "text-draw")}>
-                  {formatAmerican(o.odds)} <span className="text-[10px] font-normal text-mute">{Math.round(o.prob * 100)}%</span>
+                  {formatAmericanDisplay(o.odds)} <span className="text-[10px] font-normal text-mute">{Math.round(o.prob * 100)}%</span>
                 </p>
               </div>
             );
@@ -69,7 +69,7 @@ export function BetCard({ bet, myNet }: { bet: BetCardData; template?: string; m
         </div>
       )}
       <p className="mt-2 text-[11px] text-mute">
-        {stake?.emoji} {formatStake(bet.stakeAmount, bet.stakeType)} a pick
+        {isCountStake(bet.stakeType) ? `${stake?.label ?? "Meals"}, whole units` : `${formatStake(bet.stakeAmount, bet.stakeType)} a pick`}
         {bet.markets.length > 1 ? ` · +${bet.markets.length - 1} more market${bet.markets.length > 2 ? "s" : ""}` : ""}
       </p>
     </Link>

@@ -21,6 +21,8 @@ import { parseResultSchema } from "@/lib/validation";
 import { cn } from "@/lib/util";
 import { MarketTile } from "./market/MarketTile";
 import { SwitchToPointsRow } from "./market/PickSlip";
+import { MicButton } from "./MicButton";
+import { SPEECH_ERROR_COPY, useSpeech } from "@/lib/use-speech";
 import { Monogram } from "./market/Monogram";
 import { SourceTag } from "./market/SourceTag";
 import type { MarketView } from "./market/types";
@@ -116,6 +118,8 @@ export function Wizard({
     setStakeAmount(STAKES[t].defaultAmount);
   }
   const textRef = useRef<HTMLTextAreaElement>(null);
+  // Voice and typing share one field (§3.3): the transcript fills the textarea, Enter or the button submits.
+  const speech = useSpeech({ onText: setText });
 
   const examples = useMemo(() => EXAMPLES.map((e) => ({ ...e, text: e.text.replaceAll("{me}", me).replaceAll("{f}", friend) })), [me, friend]);
   const [placeholder, setPlaceholder] = useState(0);
@@ -311,10 +315,13 @@ export function Wizard({
                   maxLength={280}
                   aria-label="What's the line today?"
                   placeholder={examples[placeholder]?.text}
-                  className="w-full resize-none rounded-[10px] border border-line bg-surface-2 px-4 py-3.5 text-[17px] font-medium leading-snug outline-none placeholder:text-ink-3 focus:border-line-strong"
+                  className="w-full resize-none rounded-[10px] border border-line bg-surface-2 py-3.5 pl-4 pr-14 text-[17px] font-medium leading-snug outline-none placeholder:text-ink-3 focus:border-line-strong"
                 />
+                <MicButton supported={speech.supported} listening={speech.listening} onToggle={() => speech.toggle(text)} className="absolute right-1.5 top-1.5" />
                 <span className="num pointer-events-none absolute bottom-2.5 right-3 text-[10px] text-ink-3">{text.length}/280</span>
               </div>
+
+              <div aria-live="polite">{speech.error && !speech.listening && <p className="pt-2 text-label text-ink-2">{SPEECH_ERROR_COPY[speech.error]}</p>}</div>
 
               {!preview && (
                 <div className="no-scrollbar -mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1">

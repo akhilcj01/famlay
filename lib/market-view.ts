@@ -2,7 +2,7 @@
  * Pure view helpers for the market UI (bet page, composer preview, pick slip, settle up).
  * No React, no DB. Formatting rules follow team/design/DIRECTION.md §2.1 and §4.
  */
-import { americanToProb, formatAmerican } from "./odds/american";
+import { americanToProb, formatAmericanDisplay } from "./odds/american";
 import { CATEGORIES, isCategory } from "./categories";
 import { formatStake, isCountStake, stakeTerms } from "./stakes";
 
@@ -13,7 +13,7 @@ export const minus = (s: string) => s.replace(/-/g, MINUS);
 
 /** American odds for buttons: "+148", "−149", "EVEN". */
 export function fmtOdds(odds: number): string {
-  return minus(formatAmerican(odds));
+  return formatAmericanDisplay(odds);
 }
 
 /** Implied probability as a whole percent: 0.462 -> "46%". Clamped to 1..99 so a price never reads 0% or 100%. */
@@ -311,11 +311,30 @@ export function ladderRows(
 
 const STAKE_NAME: Record<string, string> = { MONEY: "Money", MEALS: "Meals", CENTS: "Cents" };
 
-/** Stake chip copy (§4.2 item 2): "For bragging rights", "Meals · 1 meal per pick". Amounts only for participants. */
-export function stakeSummary(stakeType: string, stakeAmount: number, showAmount = true): string {
+/**
+ * Stake chip copy (§4.2 item 2): "For bragging rights", "Money · $10 per pick", "Meals · whole units".
+ * Count stakes (meals) aren't a flat amount per pick: the odds set how many whole units each side
+ * puts up (lib/stakes.ts stakeTerms), so the chip says "whole units", or, when one price is known
+ * (`odds`), the actual split: "4 meals to win 1". Amounts only for participants.
+ */
+export function stakeSummary(stakeType: string, stakeAmount: number, showAmount = true, odds?: number): string {
   if (!STAKE_NAME[stakeType]) return "For bragging rights";
   if (!showAmount) return "Stakes private";
+  if (isCountStake(stakeType)) {
+    if (odds == null) return `${STAKE_NAME[stakeType]} · whole units`;
+    const t = stakeTerms(stakeAmount, odds, stakeType);
+    return `${formatStake(t.risk, stakeType)} to win ${t.win}`;
+  }
   return `${STAKE_NAME[stakeType]} · ${formatStake(stakeAmount, stakeType)} per pick`;
+}
+
+/**
+ * Feed copy for a stored activity row. Older BET_CREATED rows read "· 1 meal a pick", which is no
+ * longer how count stakes work; show "· meals, whole units" instead. Signed odds in the text
+ * ("locked TJ -362") get a real minus. Display only: the stored text is untouched.
+ */
+export function activityText(text: string): string {
+  return fmtSideLabel(text.replace(/ · \d+(?:\.\d+)? meals? a pick\b/g, " · meals, whole units"));
 }
 
 /** Category as a typographic chip label, no pictograms: "Sports", "Video games". */

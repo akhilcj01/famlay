@@ -1,6 +1,6 @@
 "use client";
 
-import { SignInIcon } from "@phosphor-icons/react";
+import { SignInIcon, UserIcon } from "@phosphor-icons/react";
 import { motion, useReducedMotion } from "framer-motion";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -124,13 +124,19 @@ export function InviteLanding({
       </div>
 
       <p className="flex items-center gap-2.5 text-body">
-        {inviter ? <Monogram id={inviter.id} name={inviter.username} size={32} /> : <span className="h-8 w-8 rounded-[9px] bg-surface-2" aria-hidden />}
+        {inviter ? (
+          <Monogram id={inviter.id} name={inviter.username} size={32} />
+        ) : (
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[9px] bg-surface-2 text-ink-3" aria-hidden>
+            <UserIcon size={16} />
+          </span>
+        )}
         <span>{inviter ? `${inviter.username} invited you` : "A friend invited you"}</span>
       </p>
 
       <div className="raised mt-4 rounded-[14px] border border-line bg-surface-1">
         <div className="px-4 pt-4">
-          <h1 className="title-lg line-clamp-3">{title}</h1>
+          <h1 className="title-lg line-clamp-3 text-balance">{title}</h1>
           <p className="mt-3 flex flex-wrap items-center gap-2">
             <span className="rounded-[6px] border border-line px-2 py-1 text-micro text-ink">{stakeChip}</span>
             {iouNote && <span className="text-micro text-ink-3">{iouNote}</span>}

@@ -295,14 +295,16 @@ export default async function BetPage({ params, searchParams }: { params: Promis
         </Link>
         <span className="rounded-[6px] bg-surface-2 px-2 py-1 text-micro text-ink-2">{categoryText(bet.category)}</span>
         {open ? (
-          <span className="flex items-center gap-1.5 rounded-[6px] bg-surface-2 px-2 py-1 text-micro font-semibold uppercase text-ink">
+          // Bet status reads "Open" in sentence case so it never collides with the "Live" odds-source tag
+          // (SourceTag) on the tiles below. The dot pulses (opacity only) and is static under reduced motion.
+          <span className="flex items-center gap-1.5 rounded-[6px] bg-surface-2 px-2 py-1 text-micro font-semibold text-ink">
             <span className="live-dot h-1.5 w-1.5 rounded-full bg-yes" aria-hidden />
-            Live
+            Open
           </span>
         ) : bet.status === "VOID" ? (
-          <span className="rounded-[6px] bg-surface-2 px-2 py-1 text-micro font-semibold uppercase text-ink-2">Void</span>
+          <span className="rounded-[6px] bg-surface-2 px-2 py-1 text-micro font-semibold text-ink-2">Void</span>
         ) : (
-          <span className="rounded-[6px] bg-surface-2 px-2 py-1 text-micro font-semibold uppercase text-ink-2">Settled{bet.settledAt ? ` · ${shortDate(bet.settledAt)}` : ""}</span>
+          <span className="rounded-[6px] bg-surface-2 px-2 py-1 text-micro font-semibold text-ink-2">Settled{bet.settledAt ? ` · ${shortDate(bet.settledAt)}` : ""}</span>
         )}
         {bet.settleMode === "VOTE" && <span className="hidden text-micro text-ink-3 min-[400px]:inline">Group vote</span>}
         <span className="ml-auto">

@@ -16,7 +16,7 @@ import { inviteCategoryFor } from "@/lib/invite";
 import { prisma } from "@/lib/db";
 import { aiEnabled } from "@/lib/env";
 import { loadSuggestions } from "@/lib/personalize";
-import { formatAmerican } from "@/lib/odds/american";
+import { formatAmericanDisplay } from "@/lib/odds/american";
 import { STAKES, STAKE_TYPES } from "@/lib/stakes";
 import { userRecord } from "@/lib/stats";
 
@@ -123,7 +123,7 @@ export default async function Home() {
             {[...ticker, ...ticker].map((t, i) => (
               <span key={i} className="flex items-center gap-1.5">
                 <span className="text-mute">{t.label}</span>
-                <span className={`num font-bold ${t.odds < 0 ? "text-yes" : "text-no"}`}>{formatAmerican(t.odds)}</span>
+                <span className={`num font-bold ${t.odds < 0 ? "text-yes" : "text-no"}`}>{formatAmericanDisplay(t.odds)}</span>
               </span>
             ))}
           </div>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  activityText,
   categoryText,
   fmtImplied,
   fmtOdds,
@@ -157,8 +158,21 @@ describe("typography helpers", () => {
     expect(categoryText("video_games")).toBe("Video games");
     expect(categoryText("whatever")).toBe("Custom");
     expect(stakeSummary("POINTS", 100)).toBe("For bragging rights");
-    expect(stakeSummary("MEALS", 1)).toBe("Meals · 1 meal per pick");
+    // Count stakes put up whole units scaled by the odds (stakeTerms), never a flat "1 meal per pick".
+    expect(stakeSummary("MEALS", 1)).toBe("Meals · whole units");
+    expect(stakeSummary("MEALS", 1, true, -362)).toBe("4 meals to win 1");
+    expect(stakeSummary("MEALS", 1, true, 362)).toBe("1 meal to win 4");
+    expect(stakeSummary("MEALS", 1, false, -362)).toBe("Stakes private");
+    expect(stakeSummary("MONEY", 10)).toBe("Money · $10 per pick");
+    expect(stakeSummary("CENTS", 25)).toBe("Cents · 25¢ per pick");
     expect(stakeSummary("MONEY", 10, false)).toBe("Stakes private");
+  });
+  it("rewrites feed copy for display only", () => {
+    expect(activityText("opened “Burrito race” · 1 meal a pick")).toBe("opened “Burrito race” · meals, whole units");
+    expect(activityText("opened “Burrito race” · 2 meals a pick")).toBe("opened “Burrito race” · meals, whole units");
+    expect(activityText("opened “FC 26” · $10 a pick")).toBe("opened “FC 26” · $10 a pick");
+    expect(activityText("locked TJ -362 · Most free throws")).toBe("locked TJ \u2212362 · Most free throws");
+    expect(activityText("locked Mary-Kate +120 · 3-2 final")).toBe("locked Mary-Kate +120 · 3-2 final");
   });
 });
 

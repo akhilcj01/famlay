@@ -20,7 +20,8 @@ export type SlipLeg = { market: MarketView; outcome: OutcomeView; /** price when
  * The slip never closes silently on an error.
  * Count stakes (meals) show whole units; if they can't match the odds, a quiet row suggests points.
  * `onSwitchToPoints` is only passed where the stake is still editable (the create flow); the bet page
- * shows the row without the action.
+ * shows the row without the action. Why: a bet's stakeType is fixed at create (lib/bets.ts sets it once
+ * and app/actions.ts has no action that changes it), so on a live bet the row only explains the rounding.
  */
 export function PickSlip({
   leg,
@@ -143,6 +144,8 @@ function SlipBody({
               <dd className="num font-semibold text-no">{lose}</dd>
             </div>
           </dl>
+          {/* Shown whenever stakeTerms(...).suggestPoints is true for the selected price. On the bet page
+              there's no onSwitchToPoints (the stake can't change after create), so it's explanation only. */}
           {suggestPoints && <SwitchToPointsRow stakeType={stakeType} onSwitch={onSwitchToPoints} />}
           <p className="mt-2 text-micro text-ink-3">
             Odds lock at the current price.{isIouStake(stakeType) ? ` ${IOU_DISCLAIMER}.` : ""}
@@ -186,7 +189,8 @@ function SlipBody({
 
 /**
  * Quiet row (§4.3): "Whole meals can't match these odds closely. Switch to points". The text button
- * only renders where the stake can still change; otherwise the row is information only.
+ * only renders where the stake can still change (the create flow). On a posted bet the stake type is
+ * locked (no server action changes it), so the row explains the rounding instead of offering a switch.
  */
 export function SwitchToPointsRow({ stakeType, onSwitch, className }: { stakeType: string; onSwitch?: () => void; className?: string }) {
   const copy = countStakeMismatch(stakeType);
@@ -194,6 +198,7 @@ export function SwitchToPointsRow({ stakeType, onSwitch, className }: { stakeTyp
   return (
     <p className={cn("mt-2 flex flex-wrap items-baseline gap-x-1 text-label text-ink-2", className)}>
       <span>{copy}</span>
+      {!onSwitch && <span>The stake is fixed once a bet is posted.</span>}
       {onSwitch && (
         <button type="button" onClick={onSwitch} className="min-h-11 font-semibold text-ink underline-offset-2 hover:underline">
           Switch to points

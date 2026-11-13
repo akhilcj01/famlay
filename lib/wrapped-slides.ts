@@ -3,7 +3,7 @@
  * and the per-slide OG share images.
  */
 import { CATEGORIES, isCategory } from "./categories";
-import { formatAmerican } from "./odds/american";
+import { formatAmericanDisplay } from "./odds/american";
 import { formatStake } from "./stakes";
 import type { GroupWrappedStats, WrappedStats } from "./wrapped";
 
@@ -40,7 +40,7 @@ export function userSlides(s: WrappedStats, who: string, periodLabel: string): S
       kicker: "Biggest win",
       big: formatStake(s.biggestWin.net, s.biggestWin.stakeType, true),
       headline: s.biggestWin.title,
-      sub: `Cashed at ${formatAmerican(s.biggestWin.odds)}.`,
+      sub: `Cashed at ${formatAmericanDisplay(s.biggestWin.odds)}.`,
       tone: "yes",
       emoji: "💰",
     });
@@ -48,7 +48,7 @@ export function userSlides(s: WrappedStats, who: string, periodLabel: string): S
     out.push({
       id: "longshot",
       kicker: "Longest shot that hit",
-      big: formatAmerican(s.longestShot.odds),
+      big: formatAmericanDisplay(s.longestShot.odds),
       headline: s.longestShot.title,
       sub: "Nobody believed. You did.",
       tone: "gold",
@@ -146,7 +146,7 @@ export function groupSlides(s: GroupWrappedStats, group: { name: string; emoji: 
     out.push({
       id: "upset",
       kicker: "Biggest upset",
-      big: formatAmerican(s.biggestUpset.odds),
+      big: formatAmericanDisplay(s.biggestUpset.odds),
       headline: s.biggestUpset.title,
       sub: `${s.biggestUpset.user.emoji} ${s.biggestUpset.user.username} called it.`,
       tone: "yes",
