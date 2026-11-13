@@ -162,6 +162,10 @@ export const parseRequestSchema = z.object({
   useAi: z.boolean().default(true),
   /** Answer to the clarifying question the last parse asked (a chip or typed). Appended to text. */
   answer: z.string().trim().min(1).max(120).optional(),
+  /** Catalog template id (cold-start tile, "Try instead" chip): template mode, never a clarify. */
+  template: z.string().trim().max(80).regex(/^[a-z0-9-]+$/, "Unknown template").optional(),
+  /** Who takes the other side of a template bet ("A friend" by default); renames the example people. */
+  otherSide: z.string().trim().min(1).max(40).optional(),
 });
 
 /** Original prompt + clarify answer, kept within the 280-char parse budget (the answer wins). */

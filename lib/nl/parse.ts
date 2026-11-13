@@ -66,8 +66,11 @@ function canonicalName(raw: string, ctx: ParseCtx): string | null {
   return n;
 }
 
+/** Everyday club nicknames ("Barca vs Madrid"). "madrid" alone is Real, never Atlético (see findTeamsIn). */
+const CLUB_NICKNAMES: Record<string, string[]> = { barcelona: ["barca", "barça"], "real-madrid": ["madrid"], "man-city": ["man city"], "man-united": ["man united", "man utd"] };
+
 function teamAliases(t: TeamRating): string[] {
-  const base = [t.name, t.id.replace(/-/g, " "), t.name.replace(/^(fc|ac|as|sl|sc|afc)\s+|\s+(fc|cf|afc)$/i, "")];
+  const base = [t.name, t.id.replace(/-/g, " "), t.name.replace(/^(fc|ac|as|sl|sc|afc)\s+|\s+(fc|cf|afc)$/i, ""), ...(CLUB_NICKNAMES[t.id] ?? [])];
   return [...new Set(base.map((n) => n.toLowerCase().trim()).filter((n) => n.length >= 4))];
 }
 
@@ -77,7 +80,7 @@ function findTeamsIn(text: string): TeamRating[] {
   for (const t of TEAMS) {
     let at = -1;
     for (const n of teamAliases(t)) {
-      const m = new RegExp(`[^a-z]${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[^a-z]`).exec(lower);
+      const m = new RegExp(`${n === "madrid" ? "(?<!(atletico|atlético|de))" : ""}[^a-z]${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[^a-zç]`).exec(lower);
       if (m) {
         at = m.index;
         break;

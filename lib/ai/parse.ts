@@ -13,6 +13,7 @@ import { env } from "../env";
 import { webSearchAllowed } from "./models";
 import { aiJsonOutcome, type AiOptions } from "./openai";
 import { research } from "./research";
+import { A_FRIEND, EXAMPLE_PEOPLE, examplePeopleMap, relabelBet } from "../catalog-bet";
 
 /**
  * "Bet on anything": text -> one of
@@ -266,7 +267,18 @@ export function marketsFromAi(ai: AiParsed, vig: number): Market[] {
   });
 }
 
-export type ParseBetCtx = ParseCtx & { userId: string | null; useAi: boolean; ai?: AiOptions; clarified?: boolean };
+export type ParseBetCtx = ParseCtx & {
+  userId: string | null;
+  useAi: boolean;
+  ai?: AiOptions;
+  clarified?: boolean;
+  /**
+   * Template mode: the text is a curated catalog prompt (cold-start tile, "Try instead" chip). It is
+   * never answered with a question: no clarify pre-check, the model is told not to ask, and a model
+   * clarify or refusal falls back to the rules parser's draft. The refusal pre-check still runs.
+   */
+  template?: boolean;
+};
 
 /** Wall-clock budget for one parse (model calls + retry). Web search only runs inside it. */
 export const PARSE_BUDGET_MS = 10_000;
@@ -334,8 +346,8 @@ export async function parseBet(raw: string, ctx: ParseBetCtx): Promise<ParseResu
   // 1. Obvious refusals never reach the parser, the model or the math engine.
   const refused = precheckRefusal(text, who);
   if (refused) return refused;
-  // 2. No event at all: one question, not a guessed bet.
-  const clarify = precheckClarify(text, who);
+  // 2. No event at all: one question, not a guessed bet. Never for a catalog template.
+  const clarify = ctx.template ? null : precheckClarify(text, who);
   if (clarify) return clarify;
 
   const fallback = parseBetText(text, ctx);
@@ -378,11 +390,13 @@ export async function parseBet(raw: string, ctx: ParseBetCtx): Promise<ParseResu
       maxOutputTokens: useWeb ? 3500 : 2500,
       ...ctx.ai,
     });
-  let r = await ask(Boolean(ctx.clarified), web);
+  let r = await ask(Boolean(ctx.clarified || ctx.template), web);
   // No key, daily cap, timeout, error or junk output: the rules parser drafts the bet. It is only a
   // preview tagged "Model line" (oddsSource math) and nothing posts until the user taps Send; the
   // refusal and no-event clarify pre-checks have already run, and repair keeps every stated number.
   if (!r.ok) return asBet(fix(fallback), "math");
+  // A catalog template is a complete bet by construction: never a question, never a refusal.
+  if (ctx.template && r.value.behavior !== "bet") return asBet(fix(fallback), "math");
 
   // Guard: a clarify, or a "nonconsent" refusal the rules pre-check did not share (it already ran
   // and found nothing), on a prompt that already names the bet (a clear subject plus a stated line,
@@ -419,4 +433,18 @@ export async function parseBet(raw: string, ctx: ParseBetCtx): Promise<ParseResu
     }),
     "ai",
   );
+}
+
+/**
+ * A catalog template (cold-start tile, catalog chip) straight to an editable, Send-ready bet: template
+ * mode (no clarify, ever), then the catalog's example people become the user and `otherSide`
+ * (lib/catalog-bet.ts). Only a refusal pre-check hit could make this anything but a bet, and no
+ * catalog prompt trips it (tests/catalog-templates.test.ts).
+ */
+export async function parseCatalogTemplate(prompt: string, ctx: ParseBetCtx & { me: string; otherSide?: string | null }): Promise<ParseResult> {
+  const realFriends = (ctx.friends ?? []).filter((f) => f !== ctx.me);
+  const r = await parseBet(prompt, { ...ctx, friends: [...new Set([...EXAMPLE_PEOPLE, ...realFriends])], template: true });
+  if (r.behavior !== "bet") return r;
+  const otherSide = ctx.otherSide?.trim() || A_FRIEND;
+  return relabelBet(r, examplePeopleMap(r, { me: ctx.me, otherSide, keep: realFriends }));
 }

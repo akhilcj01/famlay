@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowCounterClockwiseIcon, CaretRightIcon, KeyboardIcon, LinkIcon, MinusIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowCounterClockwiseIcon, CaretRightIcon, KeyboardIcon, LinkIcon, MinusIcon, PencilSimpleIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -12,6 +12,7 @@ import { repriceTotal } from "@/lib/odds/models";
 import { TEAMS } from "@/lib/odds/teams";
 import { defaultTitle } from "@/lib/odds";
 import { CRISIS_HELP, PARSE_ERROR_COPY, type ParseResult } from "@/lib/ai/behavior";
+import { A_FRIEND, defaultOtherSide, renameIn } from "@/lib/catalog-bet";
 import { anySuggestPoints, fmtImplied, fmtOdds, fmtSideLabel, outcomeTone, settleRuleText, slipOutcome, sourceTagLabel, stakeSummary, whySourceLabel } from "@/lib/market-view";
 import { DUR, EASE_OUT } from "@/lib/motion";
 import type { BetInput, Market, OddsResult, Template } from "@/lib/odds/types";
@@ -73,6 +74,8 @@ export function Wizard({
   aiEnabled,
   suggestions,
   initialPrompt,
+  templateId,
+  groupMates = {},
   autoParse = false,
 }: {
   me: string;
@@ -81,6 +84,10 @@ export function Wizard({
   aiEnabled: boolean;
   suggestions: Suggestion[];
   initialPrompt?: string;
+  /** catalog template behind `initialPrompt` (cold-start tile): parsed in template mode, never a clarify */
+  templateId?: string;
+  /** per group id, its members other than you: the "Other side" default for template bets */
+  groupMates?: Record<string, string[]>;
   /** cold-start idea tap (/new?q=…&go=1): parse right away so the editable tile is the first thing you see */
   autoParse?: boolean;
 }) {
@@ -106,6 +113,13 @@ export function Wizard({
   const [answerText, setAnswerText] = useState("");
   const [parsing, setParsing] = useState(false);
   const [groupId, setGroupId] = useState<string | null>(groups[0]?.id ?? null);
+  /** The catalog template the box currently holds (cleared when the user edits the text). */
+  const [tpl, setTpl] = useState<string | null>(templateId ?? null);
+  /** Template bets: who takes the other side. One other group member -> them; else "A friend" (editable). */
+  const [otherSide, setOtherSide] = useState(() => defaultOtherSide(groupMates[groups[0]?.id ?? ""]));
+  const [otherSideEdited, setOtherSideEdited] = useState(false);
+  /** The preview on screen came from a catalog template (shows the "Other side" chip). */
+  const [tplPreview, setTplPreview] = useState(false);
   const [settleMode, setSettleMode] = useState<"CREATOR" | "VOTE">("CREATOR");
   const [lineMode, setLineMode] = useState<"OPEN" | "APPROVAL">("APPROVAL");
   const [error, setError] = useState<string | null>(null);
@@ -132,7 +146,7 @@ export function Wizard({
   useEffect(() => {
     if (!autoParse || autoParsed.current || !initialPrompt || initialPrompt.trim().length < 3) return;
     autoParsed.current = true;
-    void generateFromText(undefined, initialPrompt);
+    void generateFromText(undefined, initialPrompt, templateId);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount
   }, []);
 
@@ -155,7 +169,7 @@ export function Wizard({
    * render under the box (no markets, no skeletons), and the typed text is always kept.
    * `answer` is the reply to a clarifying question; the server appends it to the original text.
    */
-  async function generateFromText(answer?: string, override?: string) {
+  async function generateFromText(answer?: string, override?: string, template: string | null = override == null ? tpl : null) {
     const prompt = override ?? text;
     if (prompt.trim().length < 3) {
       setError("Describe the bet in a few words.");
@@ -169,7 +183,14 @@ export function Wizard({
       const res = await fetch("/api/parse", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text: prompt, vig, useAi: useAi && aiEnabled, ...(answer ? { answer } : {}) }),
+        body: JSON.stringify({
+          text: prompt,
+          vig,
+          useAi: useAi && aiEnabled,
+          ...(answer ? { answer } : {}),
+          // Catalog template: the server builds it without a question and names the other side.
+          ...(template && !answer ? { template, otherSide } : {}),
+        }),
       });
       const body: unknown = await res.json().catch(() => null);
       const parsed = parseResultSchema.safeParse(body);
@@ -192,6 +213,7 @@ export function Wizard({
       setMarkets(data.markets);
       setTitle(data.title);
       setCategory(data.category);
+      setTplPreview(Boolean(template && !answer));
       setPreview(true);
     } catch {
       setReply({ result: { behavior: "error", error: PARSE_ERROR_COPY, retryable: true }, answer });
@@ -224,6 +246,27 @@ export function Wizard({
 
   const generate = () => (template ? generateFromTemplate() : generateFromText());
 
+  /** Rename the other side everywhere the preview shows it (title, sides, labels). */
+  function renameOtherSide(next: string, edited = true) {
+    const name = next.replace(/\s+/g, " ").trim().slice(0, 40) || A_FRIEND;
+    if (edited) setOtherSideEdited(true);
+    if (name === otherSide || name === me) return;
+    const map = { [otherSide]: name };
+    setMarkets((ms) => ms.map((m) => ({ ...m, label: renameIn(m.label, map), outcomes: m.outcomes.map((o) => ({ ...o, label: renameIn(o.label, map) })) })));
+    setTitle((t) => renameIn(t, map));
+    setInput((i) => (i && i.template === "ANY" ? { ...i, participants: [...new Set(i.participants.map((x) => renameIn(x, map)))] } : i));
+    setOtherSide(name);
+  }
+
+  function pickGroup(id: string | null) {
+    setGroupId(id);
+    // Until the user names the other side, it follows the audience: one other member -> them.
+    if (otherSideEdited) return;
+    const next = defaultOtherSide(id ? groupMates[id] : null);
+    if (tplPreview) renameOtherSide(next, false);
+    else setOtherSide(next);
+  }
+
   function setVigAll(v: number) {
     setVig(v);
     setMarkets((ms) => ms.map((m) => reprice(m, v)));
@@ -232,6 +275,7 @@ export function Wizard({
   function applySuggestion(s: Suggestion) {
     setTemplate(null);
     setReply(null);
+    setTpl(null);
     setText(s.prompt);
     if (s.stakeType && isStakeType(s.stakeType)) {
       setStakeType(s.stakeType);
@@ -245,7 +289,9 @@ export function Wizard({
       const r = await createBetAction({
         title: title || defaultTitle(input),
         input,
-        markets: markets.map((m) => ({ ...m, line: m.line ?? null })),
+        // `dist` only drives the composer's line stepper; the server never stores it, and a big total
+        // (O/U 224.5, 11500 steps) would blow the payload limit and block Send.
+        markets: markets.map((m) => ({ ...m, dist: undefined, line: m.line ?? null })),
         why: odds.why,
         research: odds.research ?? null,
         source: odds.source,
@@ -304,7 +350,10 @@ export function Wizard({
                   id="bet-text"
                   ref={textRef}
                   value={text}
-                  onChange={(e) => setText(e.target.value)}
+                  onChange={(e) => {
+                    setText(e.target.value);
+                    setTpl(null);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                       e.preventDefault();
@@ -331,6 +380,7 @@ export function Wizard({
                       type="button"
                       onClick={() => {
                         setText(e.text);
+                        setTpl(null);
                         setReply(null);
                         textRef.current?.focus();
                       }}
@@ -352,9 +402,10 @@ export function Wizard({
                   setAnswerText={setAnswerText}
                   onAnswer={(a) => generateFromText(a)}
                   onRetry={() => generateFromText(reply.answer)}
-                  onTryInstead={(t) => {
+                  onTryInstead={(t, id) => {
                     setText(t);
-                    generateFromText(undefined, t);
+                    setTpl(id ?? null);
+                    generateFromText(undefined, t, id ?? null);
                   }}
                 />
               )}
@@ -376,7 +427,9 @@ export function Wizard({
                   pickStake={pickStakeType}
                   groups={groups}
                   groupId={groupId}
-                  setGroupId={setGroupId}
+                  setGroupId={pickGroup}
+                  otherSide={tplPreview ? otherSide : null}
+                  setOtherSide={(n) => renameOtherSide(n)}
                   sending={sending}
                   error={error}
                   onEditText={() => {
@@ -1034,6 +1087,60 @@ function WhyBox({ odds }: { odds: OddsResult }) {
 const STAKE_NAMES: Record<StakeType, string> = { POINTS: "Bragging rights", MONEY: "Money", MEALS: "Meals", CENTS: "Cents" };
 
 /** "Visible to" (Venmo-style audience): a group, or anyone with the link. Monograms, no emoji. */
+/**
+ * "Other side" on a template bet (§4.12 B): one other member in the group -> their name; otherwise
+ * "A friend", and Send's share link is the invite. A chip you can tap to rename; never a question.
+ */
+function OtherSide({ name, onChange }: { name: string; onChange: (name: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(name);
+  const commit = () => {
+    setEditing(false);
+    onChange(draft);
+  };
+  return (
+    <div className="mt-3">
+      <div className="flex min-h-11 items-center justify-between gap-3">
+        <span className="text-label text-ink-2">Other side</span>
+        {editing ? (
+          <input
+            autoFocus
+            value={draft}
+            maxLength={40}
+            aria-label="Other side"
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={commit}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                commit();
+              } else if (e.key === "Escape") {
+                setDraft(name);
+                setEditing(false);
+              }
+            }}
+            className="h-11 w-44 rounded-[10px] border border-line bg-surface-2 px-3 text-label font-semibold outline-none focus:border-ink"
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              setDraft(name);
+              setEditing(true);
+            }}
+            aria-label={`Other side: ${name}. Rename`}
+            className="press flex h-11 max-w-[60%] items-center gap-2 rounded-[10px] bg-surface-2 px-3 text-label font-semibold hover:bg-surface-3"
+          >
+            <span className="truncate">{name}</span>
+            <PencilSimpleIcon size={16} aria-hidden className="shrink-0 text-ink-2" />
+          </button>
+        )}
+      </div>
+      {name === A_FRIEND && <p className="text-label text-ink-3">Send gives you a link. Whoever opens it can take the other side.</p>}
+    </div>
+  );
+}
+
 function Audience({ groups, groupId, setGroupId }: { groups: { id: string; name: string }[]; groupId: string | null; setGroupId: (id: string | null) => void }) {
   const chip = (on: boolean) => cn("press flex h-11 shrink-0 items-center gap-2 rounded-[10px] px-3 text-label font-semibold", on ? "bg-surface-3 shadow-[inset_0_0_0_1.5px_var(--color-ink)]" : "bg-surface-2 text-ink-2 hover:text-ink");
   return (
@@ -1093,6 +1200,8 @@ function BetPreview({
   groups,
   groupId,
   setGroupId,
+  otherSide,
+  setOtherSide,
   sending,
   error,
   onEditText,
@@ -1115,6 +1224,9 @@ function BetPreview({
   groups: { id: string; name: string }[];
   groupId: string | null;
   setGroupId: (id: string | null) => void;
+  /** template bets only: who takes the other side (an editable chip), else null */
+  otherSide: string | null;
+  setOtherSide: (name: string) => void;
   sending: boolean;
   error: string | null;
   onEditText: () => void;
@@ -1193,6 +1305,8 @@ function BetPreview({
         <CountStakeSlip markets={markets} stakeType={stakeType} stakeAmount={stakeAmount} onSwitchToPoints={() => pickStake("POINTS")} />
       </div>
 
+      {otherSide != null && <OtherSide name={otherSide} onChange={setOtherSide} />}
+
       <div className="mt-3">
         <span className="text-label text-ink-2">Visible to</span>
         <Audience groups={groups} groupId={groupId} setGroupId={setGroupId} />
@@ -1259,7 +1373,7 @@ function ComposerReply({
   setAnswerText: (s: string) => void;
   onAnswer: (answer: string) => void;
   onRetry: () => void;
-  onTryInstead: (text: string) => void;
+  onTryInstead: (text: string, templateId?: string) => void;
 }) {
   const [typing, setTyping] = useState(false);
   const answerRef = useRef<HTMLInputElement>(null);
@@ -1337,7 +1451,7 @@ function ComposerReply({
                 <div className="mt-4">
                   <span className="text-label text-ink-2">Try instead</span>
                   <div className="mt-2 flex flex-wrap gap-2">
-                    <button type="button" disabled={busy} onClick={() => onTryInstead(reply.tryInstead!)} className={cn(chip, "bg-surface-3 text-left")}>
+                    <button type="button" disabled={busy} onClick={() => onTryInstead(reply.tryInstead!, reply.tryInsteadId)} className={cn(chip, "bg-surface-3 text-left")}>
                       {reply.tryInstead}
                     </button>
                   </div>

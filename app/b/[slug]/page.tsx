@@ -18,6 +18,7 @@ import { ShareButton } from "@/components/ShareBar";
 import { getCurrentUser } from "@/lib/auth";
 import { APP } from "@/lib/config";
 import { CLOSED_LINE_STATUSES, canSwitchStakeToPoints, canUnmarkPaid, participantsOf } from "@/lib/bets";
+import { templateHref } from "@/lib/catalog-bet";
 import { coldStartIdeas } from "@/lib/cold-start";
 import { prisma } from "@/lib/db";
 import { readHoldNonceHash } from "@/lib/hold-cookie";
@@ -169,7 +170,7 @@ export default async function BetPage({ params, searchParams }: { params: Promis
           .map((p) => ({ id: p.user.id, username: p.user.username, side: fmtSideLabel(m.outcomes.find((o) => o.id === p.outcomeId)?.label ?? "a side") })),
       );
       const idea = coldStartIdeas({ inviteCategory: bet.category, count: 3 })[0];
-      const compose = idea ? `/new?q=${encodeURIComponent(idea.prompt)}&go=1` : "/new";
+      const compose = idea ? templateHref(idea.id) : "/new";
       return (
         <InviteLocked
           title={bet.title}

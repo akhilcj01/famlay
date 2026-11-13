@@ -6,18 +6,20 @@ import Form from "next/form";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { createGroupAction } from "@/app/actions";
+import { templateHref } from "@/lib/catalog-bet";
 import type { ColdStartIdea } from "@/lib/cold-start";
 import { DUR, EASE_OUT } from "@/lib/motion";
 import { SPEECH_ERROR_COPY, useSpeech } from "@/lib/use-speech";
 import { MicButton } from "./MicButton";
 import { Sheet } from "./market/Sheet";
 
-const ideaHref = (prompt: string) => `/new?q=${encodeURIComponent(prompt)}&go=1`;
 
 /**
  * Cold start (DIRECTION §4.12 B): a signed-in user with no group and no bets. Composer, 3-5
  * time-of-day catalog ideas, and the two standing paths. Typography only, no icons per category.
  * Tap budget: idea (1) -> "Send to group"/"Post the line" (2) -> "Create group and send" or Copy link (3).
+ * An idea opens /new?t={template id}&go=1: the composer parses it in template mode, so it lands on the
+ * Send-ready tile with no question ("Other side" is a chip: one group mate, else "A friend").
  */
 export function ColdStart({ username, ideas }: { username: string; ideas: ColdStartIdea[] }) {
   const reduce = useReducedMotion();
@@ -97,7 +99,7 @@ export function ColdStart({ username, ideas }: { username: string; ideas: ColdSt
                   className="lg:border-line lg:odd:border-r lg:last:odd:col-span-2 lg:last:odd:border-r-0 lg:[&:nth-child(n+3)]:border-t"
                   data-template-id={idea.id}
                 >
-                  <Link href={ideaHref(idea.prompt)} className="press flex min-h-11 flex-col justify-center p-3 hover:bg-surface-2 lg:h-full lg:px-4 lg:py-3.5" aria-label={`${idea.title}. ${idea.reason}`}>
+                  <Link href={templateHref(idea.id)} className="press flex min-h-11 flex-col justify-center p-3 hover:bg-surface-2 lg:h-full lg:px-4 lg:py-3.5" aria-label={`${idea.title}. ${idea.reason}`}>
                     <span className="title-md">{idea.title}</span>
                     <span className="mt-0.5 text-label text-ink-2">{idea.reason}</span>
                   </Link>
