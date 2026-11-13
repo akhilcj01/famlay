@@ -58,6 +58,13 @@ npm run build
 ```
 For Postgres, run `docker compose up -d`, set `DATABASE_URL=postgresql://callit:callit@localhost:5432/callit`, then `npm run db:deploy && npm run seed`. Production also needs `NEXT_PUBLIC_APP_URL`.
 
+### Deploy checklist
+1. `DATABASE_URL` (Postgres) and `NEXT_PUBLIC_APP_URL` (https origin); `OPENAI_API_KEY` / `OPENAI_MODEL` optional.
+2. `CRON_SECRET`: generate with `openssl rand -hex 32` (fresh per environment, 16+ chars), store it in the host's secrets, never in git.
+3. VAPID keys for push (optional): `npx web-push generate-vapid-keys`, then `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`.
+4. Cron: `GET /api/cron/notifications` every minute with `Authorization: Bearer $CRON_SECRET` (fails closed with 401 when unset).
+5. `npm run build`, then `npm run db:deploy` once per release (migrations 0001–0004). No seed in production.
+
 **Existing local DBs:** the schema was re-baselined. Delete `prisma/dev.db`, then run `npm run db:push && npm run seed`.
 
 ## Verification done
