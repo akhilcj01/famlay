@@ -8,6 +8,74 @@
 
 ---
 
+## Pass 5 re-test, 5755e53 (stopped mid-e2e)
+
+**When:** Friday, Nov 13, 2026, 1:22 PM America/New_York  
+**Label:** Pass 5 re-test, 5755e53  
+**Scope:** Read-only first. `:3100` `next dev` was restarted at 1:11:41 PM ET on `/workspace/callit`, after `5755e53` (1:10:02 PM ET). Did not rebuild or restart the server. Edits only in `team/qa` and this file. Usage limit forced a stop mid-e2e; no further test runs. Lock taken only to commit. `team/eval/last-run.json` left unstaged. Main later moved to `d0c221e` (research: bet-types, voice contract, evals 1.3, share preview copy) while this pass was in flight; `:3100` was not restarted.
+
+**Tree at start:** `5755e53` (settle: one winning side and one IOU per bet) on `8553a6b` / `1c59ad5` (amounts only for pickers and a creator who is a side), `c4d9b36` (`/api/live` via `getFeedForViewer`), `2d28a61` (catalog tiles keep every stated market on AI timeout).
+
+**Unit / tsc:** `npx vitest run` at 1:15:24 PM ET: **46 files, 962 tests passed**, 0 failed, 40.11s. `npx tsc --noEmit` exit 0 at 1:15:27 PM ET (3.0s). The privacy-sweep **HTTP** half (`next build` + `next start` on :3440) was **not** run, to avoid clobbering the live `:3100` `.next`. `npm run build` was **not** run (stopped before it).
+
+**e2e:** `BASE_URL=http://127.0.0.1:3100 node team/qa/e2e.mjs` (390×844 and 1280×800) started 1:18:14 PM ET and was still running when this was written (~1:21–1:22 PM ET). Steps that had already finished:
+
+- **Passed:** welcome, signups, cold-start, settings, legal, group create/join, `nl-create-bet` (named `A vs B who wins`, default bragging then Money, not-real-money copy on the stake screen), `fc26-clubs`, **`fc-corners-redcard`**, inbox, share/invites, non-participant, share-meta, meals-slip, **`privacy-stakes`**, **`privacy-organizer`**, feed-known-only, switch-to-points. Then multi-way was in flight.
+- **Failed (harness):** `live-scope` — Playwright `request.get` hung on the SSE body (the route returned **200** `text/event-stream`). Fixed in `team/qa/e2e.mjs` to abort after the `hello` event; **not re-run**.
+- **Not reached before the stop:** pick-sides-by-name, settle-dispute (1-1 vote), settle-vote (one “You called it”, one IOU per pair), leaderboard e2e, mark-paid, remaining D5 steps.
+
+### 1. Group member / organizer-only creator see no amounts — PASS (e2e, this run)
+
+- Group member C, not on the meals bet: `privacy-stakes` passed (no meal/$ in visible slip, HTML, or RSC). Shot: `team/shots/qa-privacy-member-slip-390x844.png`.
+- Creator A organized a `B vs C` money bet and did not pick: `privacy-organizer` passed; A and C got “Stakes private” and no amounts on `/b/`. This is the 8553a6b rule (`lib/market-view.ts` `canSeeAmounts` ~193–206). Shots: `qa-privacy-organizer-created-*`, `qa-privacy-organizer-a-slip-*`, `qa-privacy-organizer-c-slip-*`.
+- **Supersedes the open P1** from a1cfcc2 / D5 (group member saw amounts). Not re-checked on every other surface in this incomplete e2e; the privacy-sweep HTTP half was not run here.
+
+### 2. Leaderboards show no money — PASS in code, e2e not reached
+
+`components/Leaderboard.tsx` ~11–13, 41–45: rank, W-L, win%, bragging `pts` only; no `StakeNumber`. `groupLeaderboard` in `lib/stats.ts` ~70–81 is amount-free. The e2e step now **fails** if amounts appear for A or C, but the run was stopped before it.
+
+### 3. `/api/live` scoped to the viewer — PASS in code, e2e incomplete
+
+`app/api/live/route.ts` ~33–38: `topic=feed` goes through `getFeedForViewer`; missing user or non-member `group:` returns 404. Unit tests landed in `tests/live-route.test.ts` (part of the 962). The new `live-scope` e2e got a 200 event-stream for A, then timed out because the stream stays open ~55s — harness false fail, now patched, not re-run. Logged-out / outsider comparison was not recorded.
+
+### 4. FC draft keeps every market on AI timeout — PASS
+
+- Unit: `tests/ai-fallback.test.ts` and `tests/catalog-templates.test.ts` (tile `fc26-corners-cards`) are in the 962.
+- e2e `fc-corners-redcard` passed (1:19-ish PM ET): composer prompt “FC 26, O/U 8.5 corners and will there be a red card, {A} vs {B}” kept the corners total and the red-card yes/no, with people as sides. Shot: `team/shots/qa-fc-corners-redcard-390x844.png` (and 1280). Live AI may have succeeded in that run; the timeout path is covered by the unit tests.
+
+### 5. Settle-vote fixture / one winner / 1-1 dispute / one IOU — HARNESS LANDED, e2e not reached
+
+`nl-create-bet` now uses a single named-sides market (`A vs B who wins`) and still asserts default bragging rights, then opts into Money. `pick-sides` picks by **name** and asserts both names on Who’s in. `settle-vote` proposes the proposer’s name (not the first radio) and, after confirm, asserts exactly one of A/B sees “You called it” and Who owes who has one IOU row. New `settle-dispute` opens a 2-way, B proposes, A taps Dispute, and asserts a dispute flag with no settle. These steps had not started when the run was stopped.
+
+### 6. Full suite, privacy sweep, build — PARTIAL
+
+- Full unit suite: **962/962**, 46 files, tsc clean.
+- Privacy sweep HTTP + `npm run build`: **not run** (would clobber `:3100`; stopped on the usage cap). cbet reported 113/113 on the merge; this pass did not independently reproduce the HTTP half.
+
+### Public link gate
+
+Started this section as requested. Checked what we could without a new run; the rest is pending.
+
+| Item | Status | Evidence |
+|---|---|---|
+| Privacy fix merged | **PASS** | `1c59ad5` / `8553a6b` on this tree. `privacy-stakes` and `privacy-organizer` passed on `:3100` this run. |
+| OpenAI key server-only | **PASS (dev bundles)** | Key is read only in `lib/ai/openai.ts` (`server-only`). `POST /api/parse` and `POST /api/odds` use `guardedJson`. `.next/dev/static` chunks mention the **name** only in a comment from `lib/odds/teams.ts` (“OPENAI_API_KEY is set the research…”); no `sk-` values in those client chunks. Production `next build` output was not scanned (build not run). |
+| Voice + odds endpoints auth-gated and rate-limited per user | **PARTIAL** | Odds (and parse) require sign-in: unauthenticated POST to `/api/parse` and `/api/odds` returned **401** `{"error":"Sign in first"}` at 1:18 PM ET. Rate limit: `guardedJson` → `enforce("lines", user.id)` in `lib/api.ts` ~13–21, **20 / 60s per user** (`lib/ratelimit.ts` `LIMITS.lines`). **Voice: not shipped** — `GET /api/voice` is **404**; no voice route under `app/api`. Pending cbet’s queued voice-bet work. |
+| No seed data on the live link | **PENDING** | Public tunnel did not respond (below). Local `:3300` (`callit-live`, `next start`) `/welcome` is the generic Join / signup page; not a full seed audit. |
+| Cold-start invite works on a fresh phone browser | **PENDING** | Not run. In-lab cold-start and R13 invites passed on desktop Playwright this run. |
+| Not-real-money copy on signup and stake screens | **PASS (this lab)** | `welcome` / `legal` passed; `nl-create-bet` now asserts IOU / not-real-money copy on the stake screen and passed. Not re-checked on the public tunnel (down). |
+| Tunnel URL stays stable and current in STATUS | **FAIL / stale** | `callit-live` `.env` has `NEXT_PUBLIC_APP_URL=https://considerations-roots-ampland-cooling.trycloudflare.com`. A fetch at **1:15:31 PM ET** returned Cloudflare **530** (origin not connected). Local origin `:3300` was 200. **Needs a current, stable public URL recorded here when the tunnel is up.** Do not treat the 530 host as a working review link. |
+
+### Bugs / follow-ups
+
+- **Harness (fixed, not re-run):** `live-scope` used `page.request.get` on an SSE endpoint and timed out after 30s despite a 200 event-stream. File: `team/qa/e2e.mjs` (`live-scope`).
+- **P3 (n/a product):** client dev chunks include the comment string `OPENAI_API_KEY` from `lib/odds/teams.ts` — name only, no secret.
+- **Open:** leaderboard / settle-vote / 1-1 dispute / one-IOU / `/api/live` outsider comparison / privacy-sweep HTTP / production-bundle key scan / tunnel / phone invite — finish when the lock and a usage window allow.
+
+The previous P1 (group member not on a bet sees amounts on `/b/`) is **verified fixed** on this pass by `privacy-stakes` + `privacy-organizer`.
+
+---
+
 ## D5 re-test, 8ff2176
 
 **When:** Friday, Nov 13, 2026, 12:54 PM America/New_York  
@@ -359,4 +427,4 @@ All previously failing harness checks on this tree now pass: `error-page`, `shar
 - ~~P1: Profile "Net by stake" on /u/[username] shows amounts to visitors (app/u/[username]/page.tsx ~136-150). Owner: cbet, pass 4 item 2.~~ **FIXED** on `a1cfcc2` (cbet pass 4). Verified 12:05 PM ET: `profile-privacy` passed; logged-out `/u/QA A qaf81ivu` has no Net by stake. Shot: `team/shots/qa-profile-privacy-logged-out-390x844.png`.
 - ~~P1: /wrapped share surfaces print stake amounts via `formatStake` and `Pick.net` (found in R14 gap table). Owner: cbet, pass 4, right after the profile fix.~~ **FIXED** on `a1cfcc2`. Verified: e2e `wrapped` + privacy-sweep data loaders; share HTML/RSC and OG text inputs have no `$`.
 - ~~Ask: one invariant test that renders every public/share surface …~~ **LANDED** as `tests/privacy-sweep.test.ts` over `lib/public-surfaces.ts` (29 data-loader cases passed this pass; HTTP `next start` half not run against live `:3100`).
-- **New P1 (a1cfcc2, blocked on cbet pass 5):** a group member who is not on a given $ or meals bet still sees amounts on `/b/` (`canSeeAmounts` treats `groupMember` as an insider). File hints: `lib/market-view.ts` ~187–189, `app/b/[slug]/page.tsx` ~96. Shot: `team/shots/qa-privacy-member-slip-390x844.png`. Still failed on the 8ff2176 D5 re-test (12:37 and 12:54 PM ET).
+- **New P1 (a1cfcc2, blocked on cbet pass 5):** a group member who is not on a given $ or meals bet still sees amounts on `/b/` (`canSeeAmounts` treats `groupMember` as an insider). File hints: `lib/market-view.ts` ~187–189, `app/b/[slug]/page.tsx` ~96. Shot: `team/shots/qa-privacy-member-slip-390x844.png`. Still failed on the 8ff2176 D5 re-test (12:37 and 12:54 PM ET). **Verified fixed on 5755e53** at 1:20 PM ET (`privacy-stakes` and `privacy-organizer` passed). See Pass 5 re-test.

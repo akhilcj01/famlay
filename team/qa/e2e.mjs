@@ -1165,8 +1165,8 @@ async function playNamedH2H(runner, fx, { creatorKey, picks, winnerLabel, prompt
       await page.getByRole("heading", { name: WIZARD_HEADING }).waitFor({ state: "visible", timeout: 15_000 });
       const aName = fx.users.a.username;
       const bName = fx.users.b?.username || "Friend";
-      // Rules parser handles shooting lines without spending OpenAI tokens.
-      const prompt = `${aName} 8/20 vs ${bName} 12/20, O/U 15.5 threes out of 30`;
+      // Single named-sides market so pick-sides can lock by name and settle can have only one winner.
+      const prompt = `${aName} vs ${bName} who wins`;
       const box = page.getByRole("textbox", { name: WIZARD_BOX });
       await box.click();
       await box.fill(prompt);
@@ -1214,6 +1214,8 @@ async function playNamedH2H(runner, fx, { creatorKey, picks, winnerLabel, prompt
       const moreStakes = page.getByRole("button", { name: /more stakes/i });
       if (await moreStakes.count()) await moreStakes.first().click();
       shots.push(await runner.shot(page, "nl-stakes", runner.primarySize));
+      const stakeCopy = await visibleText(page);
+      const stakeDisclaimer = /not.{0,40}real.?money|IOU|for fun and IOU|stakes are IOUs/i.test(stakeCopy);
       const defaultStake = await page.evaluate(() => {
         const summary = (document.querySelector("section[aria-label='Your line']") || document.body).innerText || "";
         const radios = [...document.querySelectorAll('[role="radio"]')];
@@ -1267,6 +1269,7 @@ async function playNamedH2H(runner, fx, { creatorKey, picks, winnerLabel, prompt
       const fails = [];
       if (!slug) fails.push("no slug after send");
       if (!defaultOk) fails.push(`default stake was ${JSON.stringify(defaultStake.selected)} (expected Bragging rights selected)`);
+      if (!stakeDisclaimer) fails.push("stake screen missing not-real-money / IOU copy");
       return { fail: fails.length ? fails.join("; ") : undefined, detail: `slug=${slug} defaultStake=${JSON.stringify(defaultStake.selected)}`, screenshots: shots };
     } finally {
       await context.close();
@@ -1312,6 +1315,36 @@ async function playNamedH2H(runner, fx, { creatorKey, picks, winnerLabel, prompt
       runner.absorb(rec, bucket);
       if (problems.length) return { fail: problems.join("; "), screenshots: shots, detail: text.slice(0, 280) };
       return { detail: `people=${hasMe && hasDev} winner=${hasWinner} clubsAsLabels=${hasSpurs && hasGunners} sideBtns=${n}`, screenshots: shots };
+    } finally {
+      await context.close();
+    }
+  });
+
+  add("fc-corners-redcard", "FC draft keeps the corners total and the red-card yes/no (including when AI times out)", async (rec) => {
+    if (!fx.users.a) return { skip: "no user A" };
+    const { context, page, bucket } = await runner.newContext();
+    const shots = [];
+    try {
+      await context.addCookies(await cookiesFromStorage(fx.users.a.storage));
+      const me = fx.users.a.username;
+      const other = fx.users.b?.username || "a friend";
+      // Catalog tile text (fc26-corners-cards) plus a named opponent so sides stay people.
+      await composeAndParse(page, `FC 26, O/U 8.5 corners and will there be a red card, ${me} vs ${other}`);
+      shots.push(...await shotSizes(runner, page, "fc-corners-redcard"));
+      const text = await visibleText(page);
+      const html = await page.content();
+      const hasCorners = /o\/?u\s*8\.5|over 8\.5|under 8\.5|corners/i.test(text);
+      const hasRed = /red card/i.test(text);
+      const hasYesNo = /\byes\b/i.test(text) && /\bno\b/i.test(text);
+      const peopleSides = new RegExp(escapeRe(me), "i").test(text);
+      runner.absorb(rec, bucket);
+      const missing = [];
+      if (!hasCorners) missing.push("corners O/U 8.5");
+      if (!hasRed) missing.push("red-card market");
+      if (hasRed && !hasYesNo) missing.push("red-card yes/no");
+      if (!peopleSides) missing.push("people as sides");
+      if (missing.length) return { fail: `FC draft dropped ${missing.join(", ")} (got: ${text.slice(0, 280)})`, screenshots: shots };
+      return { detail: "corners O/U 8.5 and red-card yes/no present with people as sides", screenshots: shots };
     } finally {
       await context.close();
     }
@@ -1740,6 +1773,63 @@ async function playNamedH2H(runner, fx, { creatorKey, picks, winnerLabel, prompt
   });
 
 
+  add("privacy-organizer", "A creator who only organized a bet, without picking, sees no amounts on /b/ or home", async (rec) => {
+    if (!fx.users.a || !fx.users.b || !fx.users.c) return { skip: "need A, B and C" };
+    const shots = [];
+    const problems = [];
+    const aName = fx.users.a.username;
+    const bName = fx.users.b.username;
+    const cName = fx.users.c.username;
+    let slug = null;
+    {
+      const { context, page, bucket } = await runner.newContext();
+      try {
+        await context.addCookies(await cookiesFromStorage(fx.users.a.storage));
+        await composeAndParse(page, `${bName} vs ${cName} who wins, $10`);
+        const moreStakes = page.getByRole("button", { name: /more stakes/i });
+        if (await moreStakes.count()) await moreStakes.first().click();
+        const moneyRadio = page.getByRole("radio", { name: /iou\s*\$|money/i });
+        if (await moneyRadio.count()) await moneyRadio.first().click();
+        else await pickStake(page, /iou\s*\$|money/i).catch(() => {});
+        slug = await sendPreview(page);
+        await dismissShareSheet(page);
+        // A must not pick a side.
+        shots.push(...await shotSizes(runner, page, "privacy-organizer-created"));
+        fx.users.a.storage = await context.storageState();
+        runner.absorb(rec, bucket);
+      } finally {
+        await context.close();
+      }
+    }
+    if (!slug) return { fail: "organizer bet did not send", screenshots: shots };
+    fx.organizerBet = { slug };
+    for (const key of ["a", "c"]) {
+      // C is a group member; A is the organizer. Neither should have picked.
+      const { context, page, bucket } = await runner.newContext();
+      try {
+        await context.addCookies(await cookiesFromStorage(fx.users[key].storage));
+        await page.goto(`/b/${slug}`, { waitUntil: "domcontentloaded" });
+        await openPickSlip(page).catch(() => {});
+        shots.push(...await shotSizes(runner, page, `privacy-organizer-${key}-slip`));
+        const text = await visibleText(page);
+        const html = await (await page.request.get(`/b/${slug}`)).text();
+        const rsc = await (await page.request.get(`/b/${slug}`, { headers: { RSC: "1", "Next-Router-Prefetch": "1" } })).text();
+        const leaks = payloadHasStake(html).concat(payloadHasStake(rsc));
+        const visibleAmt = /\d+\s*meals? to win|puts up \d+|\$\s*\d/i.test(text) && !/stakes private/i.test(text);
+        if (!/stakes private/i.test(text)) problems.push(`${key} slip missing "Stakes private"`);
+        if (leaks.length) problems.push(`${key} /b/ leaked: ${leaks.slice(0, 4).join(", ")}`);
+        if (visibleAmt) problems.push(`${key} saw amounts on the organizer bet (got: ${text.slice(0, 160)})`);
+        await page.goto("/", { waitUntil: "domcontentloaded" });
+        runner.absorb(rec, bucket);
+        fx.users[key].storage = await context.storageState();
+      } finally {
+        await context.close();
+      }
+    }
+    if (problems.length) return { fail: problems.join("; "), screenshots: shots };
+    return { detail: `slug=${slug} organizer A and member C saw no amounts`, screenshots: shots };
+  });
+
   add("feed-known-only", "A fresh user with no groups does not see strangers' joins on the feed", async (rec) => {
     const outsider = fx.users.f;
     if (!outsider?.storage) return { skip: "no outsider F (privacy-stakes signs them up)" };
@@ -1770,6 +1860,74 @@ async function playNamedH2H(runner, fx, { creatorKey, picks, winnerLabel, prompt
     } finally {
       await context.close();
     }
+  });
+
+  add("live-scope", "/api/live feed topic is scoped to the viewer", async (rec) => {
+    if (!fx.users.a) return { skip: "no user A" };
+    const shots = [];
+    const problems = [];
+    const readHello = async (storage, topic) => {
+      const { context, page, bucket } = await runner.newContext();
+      try {
+        if (storage) await context.addCookies(await cookiesFromStorage(storage));
+        // SSE stays open ~55s; abort after the hello event so the client is not left hanging.
+        const res = await page.evaluate(async (topic) => {
+          const ctrl = new AbortController();
+          const t = setTimeout(() => ctrl.abort(), 2500);
+          try {
+            const r = await fetch(`/api/live?topic=${encodeURIComponent(topic)}`, { signal: ctrl.signal });
+            const ctype = r.headers.get("content-type") || "";
+            if (!r.body) return { status: r.status, ctype, body: "" };
+            const reader = r.body.getReader();
+            const dec = new TextDecoder();
+            let body = "";
+            try {
+              while (body.length < 800) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                body += dec.decode(value, { stream: true });
+                if (/event: hello/.test(body)) break;
+              }
+            } finally {
+              try { await reader.cancel(); } catch {}
+            }
+            return { status: r.status, ctype, body };
+          } catch (e) {
+            if (e && e.name === "AbortError") return { status: 0, ctype: "", body: "", aborted: true };
+            throw e;
+          } finally {
+            clearTimeout(t);
+          }
+        }, topic);
+        const hello = (String(res.body || "").match(/event: hello\ndata: (\S+)/) || [])[1] || "";
+        runner.absorb(rec, bucket);
+        return { status: res.status, ctype: res.ctype, hello, body: String(res.body || "").slice(0, 180), aborted: res.aborted };
+      } finally {
+        await context.close();
+      }
+    };
+    const loggedOut = await readHello(null, "feed");
+    if (loggedOut.status !== 404) problems.push(`logged-out /api/live?topic=feed returned ${loggedOut.status} (expected 404)`);
+    const a = await readHello(fx.users.a.storage, "feed");
+    if (a.status !== 200 || !/text\/event-stream/i.test(a.ctype)) problems.push(`A's feed live stream was ${a.status} ${a.ctype}`);
+    if (!a.hello) problems.push("A's feed live stream had no hello version");
+    const outsider = fx.users.f || fx.users.d;
+    if (outsider?.storage) {
+      const o = await readHello(outsider.storage, "feed");
+      if (o.status !== 200) problems.push(`outsider feed live stream was ${o.status}`);
+      else if (a.hello && o.hello && a.hello === o.hello && a.hello !== "0") {
+        // Same version can be a coincidence if both have a newest activity id of similar shape; still flag identical non-trivial versions as a scope miss only when A has group activity and F does not — they should almost never share an activity id.
+        problems.push(`A and outsider got the same feed live version (${a.hello}); /api/live may not be scoped`);
+      }
+    }
+    if (fx.group?.id) {
+      const asOutsider = await readHello((fx.users.f || fx.users.d || {}).storage, `group:${fx.group.id}`);
+      if (asOutsider.status !== 404 && fx.users.f?.storage) problems.push(`outsider /api/live?topic=group:… returned ${asOutsider.status} (expected 404)`);
+      const asA = await readHello(fx.users.a.storage, `group:${fx.group.id}`);
+      if (asA.status !== 200) problems.push(`member /api/live?topic=group:… returned ${asA.status}`);
+    }
+    if (problems.length) return { fail: problems.join("; "), screenshots: shots, detail: JSON.stringify({ a, loggedOut }) };
+    return { detail: `A hello=${a.hello} logged-out=${loggedOut.status}`, screenshots: shots };
   });
 
   add("switch-to-points", "Creator sees Switch to points on a lopsided meals bet before anyone picks; non-creator and post-pick do not", async (rec) => {
@@ -1903,25 +2061,25 @@ async function playNamedH2H(runner, fx, { creatorKey, picks, winnerLabel, prompt
     }
   });
 
-  add("pick-sides", "Two users pick opposite sides and lock in", async (rec) => {
+  add("pick-sides", "Two users pick opposite sides by name and lock in", async (rec) => {
     if (!fx.bet?.slug || !fx.users.b) return { skip: "no bet or user B" };
     const shots = [];
+    const problems = [];
+    const aName = fx.users.a.username;
+    const bName = fx.users.b.username;
     {
       const { context, page, bucket } = await runner.newContext();
       try {
         await context.addCookies(await cookiesFromStorage(fx.users.b.storage));
-        await page.goto(`/b/${fx.bet.slug}`, { waitUntil: "domcontentloaded" });
-        const tile = page.getByRole("button", { name: /(\d+ percent| at [+\-−]?\d+| at even)/i }).first();
-        await tile.waitFor({ timeout: 15_000 });
-        fx.bet.oddsBefore = await tile.innerText();
-        await tile.click();
-        await page.getByRole("button", { name: /lock it in/i }).click();
-        await page.getByText(/locked/i).first().waitFor({ timeout: 15_000 }).catch(() => {});
+        const ok = await pickNamedSide(page, fx.bet.slug, bName);
+        const tile = page.getByRole("button", { name: new RegExp(`${escapeRe(bName)}.{0,80}(\\d+ percent| at [+\\-−]?\\d+| at even)`, "i") }).first();
+        fx.bet.oddsBefore = await tile.innerText().catch(() => "");
         shots.push(await runner.shot(page, "pick-b", runner.primarySize));
         const text = await visibleText(page);
         fx.users.b.storage = await context.storageState();
         runner.absorb(rec, bucket);
-        if (!/you.re in|locked/i.test(text)) return { fail: "User B pick did not lock", screenshots: shots };
+        if (!ok) problems.push(`B could not pick the side named ${bName}`);
+        if (!/you.re in|locked/i.test(text)) problems.push("User B pick did not lock");
       } finally {
         await context.close();
       }
@@ -1932,23 +2090,42 @@ async function playNamedH2H(runner, fx, { creatorKey, picks, winnerLabel, prompt
         await context.addCookies(await cookiesFromStorage(fx.users.a.storage));
         await page.goto(`/b/${fx.bet.slug}`, { waitUntil: "domcontentloaded" });
         const tiles = page.getByRole("button", { name: /(\d+ percent| at [+\-−]?\d+| at even)/i });
-        const n = await tiles.count();
         fx.bet.oddsAfterB = await tiles.first().innerText().catch(() => "");
-        const tile = n > 1 ? tiles.nth(1) : tiles.first();
-        await tile.click();
-        const lock = page.getByRole("button", { name: /lock it in/i });
-        if (await lock.count()) {
-          await lock.click();
-          await page.getByText(/locked/i).first().waitFor({ timeout: 15_000 }).catch(() => {});
-        }
+        const ok = await pickNamedSide(page, fx.bet.slug, aName);
         shots.push(await runner.shot(page, "pick-a", runner.primarySize));
+        const text = await visibleText(page);
         fx.users.a.storage = await context.storageState();
+        runner.absorb(rec, bucket);
+        if (!ok) problems.push(`A could not pick the side named ${aName}`);
+        if (!/you.re in|locked/i.test(text)) problems.push("User A pick did not lock");
+      } finally {
+        await context.close();
+      }
+    }
+    {
+      const { context, page, bucket } = await runner.newContext();
+      try {
+        await context.addCookies(await cookiesFromStorage(fx.users.a.storage));
+        await page.goto(`/b/${fx.bet.slug}`, { waitUntil: "domcontentloaded" });
+        await dismissShareSheet(page);
+        shots.push(...await shotSizes(runner, page, "pick-sides-board"));
+        const who = await page.evaluate(() => {
+          const h = [...document.querySelectorAll("h1,h2,h3,h4,p,section")].find((el) => /who.?s in/i.test(el.textContent || ""));
+          const root = h ? (h.closest("section") || h.parentElement || h) : document.body;
+          return (root.innerText || "").replace(/\s+/g, " ").trim();
+        });
+        const aOnA = new RegExp(`(you|${escapeRe(aName)}).{0,80}${escapeRe(aName)}|${escapeRe(aName)}.{0,40}(you.re in|locked)`, "i").test(who) || new RegExp(escapeRe(aName), "i").test(who);
+        const bOnB = new RegExp(escapeRe(bName), "i").test(who);
+        // Opposite sides: both names appear, and A did not also land on B's tile (same-side lock).
+        if (!aOnA || !bOnB) problems.push(`Who's in did not show both named sides (got: ${who.slice(0, 240)})`);
+        fx.bet.sides = { a: aName, b: bName, who };
         runner.absorb(rec, bucket);
       } finally {
         await context.close();
       }
     }
-    return { detail: "A and B locked opposite sides", screenshots: shots };
+    if (problems.length) return { fail: problems.join("; "), screenshots: shots };
+    return { detail: `A and B locked opposite named sides (${aName} vs ${bName})`, screenshots: shots };
   });
 
   add("live-odds", "Live odds move after picks", async (rec) => {
@@ -2134,6 +2311,90 @@ async function playNamedH2H(runner, fx, { creatorKey, picks, winnerLabel, prompt
   });
 
 
+  add("settle-dispute", "A 1-1 group vote is flagged as a dispute and does not settle", async (rec) => {
+    if (!fx.users.a || !fx.users.b) return { skip: "need A and B" };
+    const shots = [];
+    const problems = [];
+    const aName = fx.users.a.username;
+    const bName = fx.users.b.username;
+    let slug = null;
+    {
+      const { context, page, bucket } = await runner.newContext();
+      try {
+        await context.addCookies(await cookiesFromStorage(fx.users.a.storage));
+        await composeAndParse(page, `${aName} vs ${bName} who wins the 1-1 vote`);
+        const vote = page.getByRole("button", { name: /group vote/i });
+        if (await vote.count()) await vote.click();
+        slug = await sendPreview(page);
+        await dismissShareSheet(page);
+        await pickNamedSide(page, slug, aName);
+        fx.users.a.storage = await context.storageState();
+        runner.absorb(rec, bucket);
+      } finally {
+        await context.close();
+      }
+    }
+    {
+      const { context, page, bucket } = await runner.newContext();
+      try {
+        await context.addCookies(await cookiesFromStorage(fx.users.b.storage));
+        const ok = await pickNamedSide(page, slug, bName);
+        if (!ok) problems.push("B could not pick a named side on the dispute fixture");
+        fx.users.b.storage = await context.storageState();
+        runner.absorb(rec, bucket);
+      } finally {
+        await context.close();
+      }
+    }
+    {
+      const { context, page, bucket } = await runner.newContext();
+      try {
+        await context.addCookies(await cookiesFromStorage(fx.users.b.storage));
+        await page.goto(`/b/${slug}`, { waitUntil: "domcontentloaded" });
+        await dismissShareSheet(page);
+        const open = page.getByRole("button", { name: /propose( the)? result|settle( this)? bet/i });
+        await open.first().waitFor({ state: "visible", timeout: 12_000 });
+        await open.first().click();
+        const markets = page.locator("[data-settle-market]");
+        await markets.first().waitFor({ state: "visible", timeout: 8_000 });
+        const radio = markets.first().getByRole("radio", { name: new RegExp(escapeRe(bName), "i") });
+        await (await radio.count() ? radio.first() : markets.first().getByRole("radio").first()).click();
+        const put = page.getByRole("button", { name: /put it to a vote|^propose$/i });
+        await put.click({ force: true, timeout: 8_000 });
+        await page.waitForTimeout(900);
+        shots.push(await runner.shot(page, "dispute-proposed", runner.primarySize));
+        fx.users.b.storage = await context.storageState();
+        runner.absorb(rec, bucket);
+      } finally {
+        await context.close();
+      }
+    }
+    {
+      const { context, page, bucket } = await runner.newContext();
+      try {
+        await context.addCookies(await cookiesFromStorage(fx.users.a.storage));
+        await page.goto(`/b/${slug}`, { waitUntil: "domcontentloaded" });
+        const dispute = page.getByRole("button", { name: /^dispute$/i });
+        await dispute.waitFor({ state: "visible", timeout: 10_000 });
+        await dispute.click();
+        await page.waitForTimeout(1000);
+        shots.push(...await shotSizes(runner, page, "settle-dispute"));
+        const text = await visibleText(page);
+        const flagged = /disputed|didn't pass|did not pass|last vote/i.test(text);
+        const settled = /\bsettled\b/i.test(text) && /you called it|tough one/i.test(text);
+        if (!flagged) problems.push(`1-1 vote was not flagged as a dispute (got: ${text.slice(0, 240)})`);
+        if (settled) problems.push("1-1 vote settled the bet");
+        fx.users.a.storage = await context.storageState();
+        runner.absorb(rec, bucket);
+      } finally {
+        await context.close();
+      }
+    }
+    fx.disputeBet = { slug };
+    if (problems.length) return { fail: problems.join("; "), screenshots: shots };
+    return { detail: `slug=${slug} 1-1 vote disputed, not settled`, screenshots: shots };
+  });
+
   add("settle-vote", "Settle via group vote (propose + confirm)", async (rec) => {
     if (!fx.bet?.slug || !fx.users.b) return { skip: "no bet or user B" };
     const shots = [];
@@ -2156,10 +2417,19 @@ async function playNamedH2H(runner, fx, { creatorKey, picks, winnerLabel, prompt
           const markets = page.locator("[data-settle-market]");
           await markets.first().waitFor({ state: "visible", timeout: 8_000 });
           const n = await markets.count();
+          const winnerName = fx.users[key].username;
+          const exact = new RegExp(`^${escapeRe(winnerName)}$`, "i");
+          const loose = new RegExp(escapeRe(winnerName), "i");
           for (let i = 0; i < n; i++) {
-            const radio = markets.nth(i).getByRole("radio").first();
+            const box = markets.nth(i);
+            const radio = (await box.getByRole("radio", { name: exact }).count())
+              ? box.getByRole("radio", { name: exact }).first()
+              : (await box.getByRole("radio", { name: loose }).count())
+                ? box.getByRole("radio", { name: loose }).first()
+                : box.getByRole("radio").first();
             await radio.click();
           }
+          fx.bet.proposedWinner = key;
           const put = page.getByRole("button", { name: /put it to a vote|settle & pay out|confirm result|^propose$/i });
           await put.waitFor({ state: "visible", timeout: 8_000 });
           try {
@@ -2207,7 +2477,41 @@ async function playNamedH2H(runner, fx, { creatorKey, picks, winnerLabel, prompt
         await context.close();
       }
     }
-    return { detail: "group vote settled the bet", screenshots: shots };
+    // Exactly one of A or B should see "You called it" on this single-market bet.
+    const called = [];
+    const tough = [];
+    const iouCounts = [];
+    for (const key of ["a", "b"]) {
+      const { context, page, bucket } = await runner.newContext();
+      try {
+        await context.addCookies(await cookiesFromStorage(fx.users[key].storage));
+        await page.goto(`/b/${fx.bet.slug}`, { waitUntil: "domcontentloaded" });
+        const cele = page.getByText(/you called it|tough one|^push$/i).first();
+        await cele.waitFor({ state: "visible", timeout: 8_000 }).catch(() => {});
+        const celeText = ((await cele.textContent().catch(() => "")) || "").replace(/\s+/g, " ").trim();
+        if (/you called it/i.test(celeText)) called.push(key);
+        if (/tough one/i.test(celeText)) tough.push(key);
+        shots.push(await runner.shot(page, `settle-result-${key}`, runner.primarySize));
+        const iou = await page.evaluate(() => {
+          const h = [...document.querySelectorAll("h1,h2,h3,h4,p")].find((el) => /who owes who/i.test(el.textContent || ""));
+          const root = h ? (h.closest("section") || h.parentElement) : null;
+          const rows = root ? root.querySelectorAll("li, [data-iou], [data-transfer]") : [];
+          return { n: rows.length, text: (root?.innerText || "").replace(/\s+/g, " ").trim().slice(0, 240) };
+        });
+        iouCounts.push(iou);
+        await dismissLeadMoment(page);
+        await page.goto("/", { waitUntil: "domcontentloaded" }).catch(() => {});
+        runner.absorb(rec, bucket);
+      } finally {
+        await context.close();
+      }
+    }
+    const problems = [];
+    if (called.length !== 1) problems.push(`expected exactly one "You called it" on this market, got ${called.join(",") || "none"} (tough=${tough.join(",") || "none"})`);
+    const iouN = iouCounts[0]?.n ?? 0;
+    if (iouN !== 1) problems.push(`expected one IOU per pair, Who owes who had ${iouN} row(s): ${iouCounts[0]?.text || ""}`);
+    if (problems.length) return { fail: problems.join("; "), screenshots: shots, detail: `winner=${fx.bet.proposedWinner} called=${called}` };
+    return { detail: `group vote settled; only ${called[0]} saw You called it; one IOU`, screenshots: shots };
   });
 
 
@@ -3134,32 +3438,37 @@ async function playNamedH2H(runner, fx, { creatorKey, picks, winnerLabel, prompt
     }
   });
 
-  add("leaderboard", "Group leaderboard lists members after the settled bet", async (rec) => {
+  add("leaderboard", "Group leaderboard lists members and shows no money for any viewer", async (rec) => {
     if (!fx.group?.id || !fx.users.a) return { skip: "no group" };
-    const { context, page, bucket } = await runner.newContext();
-    try {
-      await context.addCookies(await cookiesFromStorage(fx.users.a.storage));
-      await page.goto(`/groups/${fx.group.id}`, { waitUntil: "domcontentloaded" });
-      const shots = [await runner.shot(page, "group-leaderboard", runner.primarySize)];
-      const text = await visibleText(page);
-      runner.absorb(rec, bucket);
-      const hasBoard = /leaderboard|w-l|win%/i.test(text);
-      const hasUsers = new RegExp(fx.users.a.username, "i").test(text);
-      if (!hasBoard || !hasUsers) return { fail: "Group leaderboard missing or did not include user A", screenshots: shots };
-      const boardText = await page.evaluate(() => {
-        const h = [...document.querySelectorAll("h1,h2,h3")].find((el) => /leaderboard/i.test(el.textContent || ""));
-        const root = h ? (h.closest("section") || h.parentElement) : null;
-        return (root?.innerText || "").replace(/\s+/g, " ").trim();
-      });
-      const amounts = dollarHits(boardText).length > 0 || /net by stake|\d+\s*meals? to win/i.test(boardText);
-      shots.push(...await shotSizes(runner, page, "group-leaderboard"));
-      if (amounts) {
-        return { detail: `group leaderboard lists members, but amounts still show in the board itself (pass 5 not on this tree): ${boardText.slice(0, 120)}`, screenshots: shots };
+    const shots = [];
+    const inspect = async (key, label) => {
+      const u = fx.users[key];
+      if (!u?.storage) return null;
+      const { context, page, bucket } = await runner.newContext();
+      try {
+        await context.addCookies(await cookiesFromStorage(u.storage));
+        await page.goto(`/groups/${fx.group.id}`, { waitUntil: "domcontentloaded" });
+        shots.push(...await shotSizes(runner, page, `group-leaderboard-${label}`));
+        const text = await visibleText(page);
+        const boardText = await page.evaluate(() => {
+          const h = [...document.querySelectorAll("h1,h2,h3,[data-surface='leaderboard']")].find((el) => /leaderboard/i.test(el.textContent || "") || el.getAttribute("data-surface") === "leaderboard");
+          const root = h ? (h.closest("section") || h.parentElement || h) : document.querySelector("[data-surface='leaderboard']");
+          return (root?.innerText || "").replace(/\s+/g, " ").trim();
+        });
+        const htmlHits = payloadHasStake(await (await page.request.get(`/groups/${fx.group.id}`)).text());
+        const amounts = dollarHits(boardText || text).concat(htmlHits);
+        runner.absorb(rec, bucket);
+        return { text, boardText, amounts, hasBoard: /leaderboard|w-l|win%/i.test(text) };
+      } finally {
+        await context.close();
       }
-      return { detail: "group leaderboard ok, no money/stake amounts in the board (W-L / win% only in this run)", screenshots: shots };
-    } finally {
-      await context.close();
-    }
+    };
+    const a = await inspect("a", "a");
+    if (!a?.hasBoard) return { fail: "Group leaderboard missing or did not include user A", screenshots: shots };
+    if (a.amounts.length) return { fail: `leaderboard shows money/stake amounts to A: ${a.amounts.slice(0, 6).join(", ")} / ${ (a.boardText || "").slice(0, 160)}`, screenshots: shots };
+    const c = await inspect("c", "c");
+    if (c?.amounts?.length) return { fail: `leaderboard shows money/stake amounts to C: ${c.amounts.slice(0, 6).join(", ")}`, screenshots: shots };
+    return { detail: "group leaderboard ok, no money/stake amounts for A or C (W-L / win% / pts only)", screenshots: shots };
   });
 
   add("badges", "Badges page lists the catalog and any unlocks", async (rec) => {
