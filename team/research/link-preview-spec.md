@@ -22,10 +22,10 @@ These are facts about the tree as of this date, not work to do in this pass.
 
 - Root `generateMetadata` in `app/layout.tsx` sets `metadataBase: new URL(await appUrl())`, default title/description, `openGraph.type = "website"`, `openGraph.siteName`, and `twitter.card = "summary_large_image"`. Viewport `themeColor` is `#07080a` (this becomes `theme-color`, which Discord uses as the embed accent). ([Next.js `generateMetadata`](https://nextjs.org/docs/app/api-reference/functions/generate-metadata); [Discord Link Previews](https://docs.discord.com/developers/link-previews/overview))
 - `lib/url.ts` `resolveAppUrl`: `NEXT_PUBLIC_APP_URL` wins; else `x-forwarded-host` / `Host`; else `http://localhost:3000`. With no env var, a request to the review app yields `http://127.0.0.1:3100`. Unit tests in `tests/url.test.ts` lock that in. `lib/env.ts` only warns in production if the env var is missing. Crawlers cannot fetch 127.0.0.1 or localhost, so every OG image and share URL is wrong until the public origin is set. Already flagged in `team/STATUS.md` ("Share / OG metadataBase defaults to localhost"). This is the 127.0.0.1 bug. Ties to E13.
-- Bet pages: `app/b/[slug]/page.tsx` `generateMetadata` sets title and a short description, and `openGraph.type = "website"`, but does not set `og:url`, `robots`, or an explicit image. Next.js will attach `app/b/[slug]/opengraph-image.tsx` automatically ([file convention](https://nextjs.org/docs/app/api-reference/file-conventions/metadata/opengraph-image)). That image is `runtime = "nodejs"`, 1200x630 PNG, and **renders `formatStake(bet.stakeAmount, bet.stakeType)` plus the creator emoji** in the header. That contradicts DIRECTION.md ("Never show a dollar sign on a public or shared surface unless the creator opts in"; "Amounts are hidden from non-participants and never shown on OG or story images") and the privacy rules in Section 1.5 below.
+- Bet pages: `app/b/[slug]/page.tsx` `generateMetadata` sets title and a short description, and `openGraph.type = "website"`, but does not set `og:url`, `robots`, or an explicit image. Next.js will attach `app/b/[slug]/opengraph-image.tsx` automatically ([file convention](https://nextjs.org/docs/app/api-reference/file-conventions/metadata/opengraph-image)). That image is `runtime = "nodejs"`, 1200x630 PNG, and **renders `formatStake(bet.stakeAmount, bet.stakeType)` plus the creator emoji** in the header. That contradicts this spec and DIRECTION.md: no emoji, no currency signs, and no amounts on a public or shared surface; amounts are hidden from non-participants and never shown on OG or story images. See Section 1.5.
 - Root `app/opengraph-image.tsx` is a generic 1200x630 marketing card (no `runtime` export; default ImageResponse path). Fonts are generic `sans-serif`, not Geist / Archivo as DIRECTION.md §3.10 specifies.
 - Profile `app/u/[username]/page.tsx` only sets `title`. Rivalry `app/rivals/[id]/page.tsx` has no `generateMetadata` and redirects signed-out users to `/welcome?next=...`. Join `app/join/[code]/page.tsx` has no `generateMetadata`; the HTML itself lists member usernames and avatars to anyone who has the code.
-- Wrapped pages do set `openGraph.images` to `/api/og/wrapped?...` at 1200x630 (`runtime = "nodejs"`). Image URLs are relative and depend on `metadataBase`. The card includes the owner's emoji.
+- Wrapped pages do set `openGraph.images` to `/api/og/wrapped?...` at 1200x630 (`runtime = "nodejs"`). Image URLs are relative and depend on `metadataBase`. The card includes the owner's emoji (must be replaced with a monogram; no emoji on the preview).
 - `app/robots.ts` allows `/`, `/welcome`, `/terms`, `/privacy` and **Disallows `/api/`, `/b/`, `/groups/`, `/join/`, `/rivals/`, `/u/`, `/wrapped/`** for `User-agent: *`. `app/sitemap.ts` only lists welcome/terms/privacy, which is correct, but a blanket Disallow can hide share pages from crawlers that honor `robots.txt` (notably Twitterbot, per archived X docs). Slack officially does **not** honor `robots.txt` ([Slack Robots](https://api.slack.com/robots)).
 - `ShareBar` copies the absolute URL and calls `navigator.share({ title, text, url })` with no `files`. DIRECTION.md wants a story preview plus `navigator.share` with files where supported.
 - Bet slugs are `randomCode(7)` from a 29-character alphabet (`lib/util.ts`, no `i l o 0 1`): 29^7 ≈ 1.72×10^10 values. Group invite codes are `randomCode(8)` (seed data uses a guessable `sundayrun`). There is no `publicLink` flag and no rotatable share token distinct from the slug.
@@ -62,7 +62,14 @@ Server-render these in the first HTML response (no client-only injection; Discor
 
 Copy limits to use when filling tags (already in `share-card-copy.md`): OG title ≤ 60 characters, OG description ≤ 110. Those are internal limits; they sit inside WhatsApp's "80 will suffice" guidance for description and Discord's 70-byte title / 350-byte description caps.
 
-Default stake language on a public card: "For bragging rights". No dollar signs, no amounts, no "winnings".
+Default stake language on a public card: "For bragging rights". No currency signs, no amounts, no "winnings" language, no emoji.
+
+**Canonical bet / home / invite preview copy** (v1, required):
+
+- `og:title` / `twitter:title`: `Callit: pick your side` (22 characters, under the 60-character cap).
+- `og:description` / `twitter:description`: `Lines on tonight's pickup game. Free to play, no real money.` (61 characters, under the 110-character cap).
+
+The question and sides still appear on the OG image, not in the HTML title. TN3156 prefers the site name in `og:site_name` rather than stuffed into `og:title`; v1 still uses this approved title verbatim, with `og:site_name` = `Callit`.
 
 ### 1.2 Per platform
 
@@ -194,18 +201,18 @@ Share previews are public to anyone who has the URL, and to every crawler that f
 1. **Public-link enabled.** A bet, rivalry, profile slice, or group invite is previewable only when the creator (or group admin) has turned on a public share link. Private groups default off. Auth-walled HTML is not a preview strategy — crawlers will follow a redirect to `/welcome` and cache "Sign in" ([TN3156](https://developer.apple.com/documentation/technotes/tn3156-create-rich-previews-for-messages)).
 2. **Unguessable share token.** Do not treat a sequential id or a short memorable invite (`sundayrun` in seed) as enough. Prefer a high-entropy, rotatable token in the share URL (`/b/{slug}?s={token}` or `/s/{token}`). Today's 7-character slugs (29^7 ≈ 17.2 billion) are a start, not a permission system, and `Math.random()` is not a CSPRNG. Use `crypto` for tokens. Revoke = rotate the token; old previews may linger until caches expire.
 3. **`noindex` on share pages.** Set `<meta name="robots" content="noindex, nofollow">` and `X-Robots-Tag: noindex, nofollow`. Keep share URLs out of `sitemap.xml` (already true). Do **not** Disallow the path in `robots.txt` (Section 1.3).
-4. **Cards never leak private group data.** No member lists, no "you owe Maya $12", no meal IOUs, no cents, no points totals, no group names that aren't already in the share, no phone numbers, no emails, no unlisted bet text the creator did not put in the title. DIRECTION.md: amounts never appear on OG or story images; feed and share cards show stake *type* only; default footer is "For bragging rights". **IOU or points amounts may appear on a preview only if** (a) public-link is enabled, (b) the URL has an unguessable share token, (c) the page is `noindex`, **and** (d) the creator opted in to showing that amount. v1 recommendation: **never show amounts on OG**, even then. The current `opengraph-image.tsx` that prints `formatStake(...)` fails this rule.
+4. **Cards never leak private group data.** No member lists, no "you owe Maya an IOU", no meal IOUs, no points totals, no group names that aren't already in the share, no phone numbers, no emails, no unlisted bet text the creator did not put in the title. DIRECTION.md: amounts never appear on OG or story images; feed and share cards show stake *type* only; default footer is "For bragging rights". **IOU or points amounts may appear on a preview only if** (a) public-link is enabled, (b) the URL has an unguessable share token, (c) the page is `noindex`, **and** (d) the creator opted in to showing that amount. v1 recommendation: **never show amounts on OG**, even then. The current `opengraph-image.tsx` that prints `formatStake(...)` fails this rule.
 5. **Invite previews** may show the group name and a member count ("6 friends on Callit"), not the roster or avatars of people who did not agree to be on a public card.
 6. **Rivalry previews** may show two monograms, a W-L record, and "Run it back on Callit". No net IOU. Rivalry pages that require login need a separate public share URL, or crawlers will preview the welcome page.
-7. **Wrapped** is already a share surface: keep it `noindex`, no `$`, monograms instead of emoji once D8 ships.
+7. **Wrapped** is already a share surface: keep it `noindex`, no currency signs, no amounts, monograms instead of emoji once D8 ships.
 
 ### 1.6 Per link type
 
 Use one implementation pattern: `generateMetadata` + colocated `opengraph-image.tsx` (and later a 1080x1920 story image for Web Share files). Image URLs must be absolute via `metadataBase` from `NEXT_PUBLIC_APP_URL`.
 
-**Bet, open (`/b/[slug]`).** Title = bet question (≤ 60 chars, two lines on the card). Description = "Pick a side on Callit". Image = DIRECTION.md §3.10 OG layout: question, up to three outcome tiles with implied % and American odds, "Pick a side on Callit" + short URL, no amounts, monograms not emoji. `og:url` = `https://{host}/b/{slug}` (token may be required as a query; if so, `og:url` should still be the canonical form you are willing to have cached). Version the image when lines or participants change if we decide the card should show who is in; v1 can omit picker faces until the state is stable.
+**Bet, open (`/b/[slug]`).** Title = `Callit: pick your side`. Description = `Lines on tonight's pickup game. Free to play, no real money.` Image = DIRECTION.md §3.10 OG layout: question, up to three outcome tiles with implied % and American odds, "Pick a side on Callit" + short URL, no amounts, monograms not emoji. `og:url` = `https://{host}/b/{slug}` (token may be required as a query; if so, `og:url` should still be the canonical form you are willing to have cached). Version the image when lines or participants change if we decide the card should show who is in; v1 can omit picker faces until the state is stable.
 
-**Bet, settled / result.** Same path, new `?v=` on the image when `status` becomes SETTLED (or VOID). Title can switch to the result line from `share-card-copy.md` ("You called it" / good-sport loss), still without amounts. Description = "See how it landed on Callit" (or the copy already approved). Do not advertise a payout.
+**Bet, settled / result.** Same path, new `?v=` on the image when `status` becomes SETTLED (or VOID). The HTML title and description stay on the canonical preview copy above. The result line from `share-card-copy.md` ("You called it" / good-sport loss) belongs on the image, still without amounts. Do not advertise a payout.
 
 **Profile (`/u/[username]`).** v1 card: monogram, username, public record (W-L, not bankroll), "On Callit". No recent private bets, no IOU ledger. Only if the user has enabled a public profile link.
 
@@ -325,7 +332,7 @@ done
 - [ ] `og:title`, `og:description`, `og:image`, `og:image:width=1200`, `og:image:height=630`, `og:image:type`, `og:image:alt`, `og:image:secure_url`, `og:url`, `og:type=website`, `og:site_name=Callit`, `twitter:card=summary_large_image`, `theme-color` (`#07080a`).
 - [ ] `og:image` and `og:url` are absolute `https` URLs on `$HOST`. Fail on relative paths, `http://`, `127.0.0.1`, `localhost`.
 - [ ] `robots` / `X-Robots-Tag` includes `noindex`.
-- [ ] Title and description contain no dollar amounts, no "owe", no member roster. Default stake wording is bragging-rights, not a number.
+- [ ] `og:title` is exactly `Callit: pick your side`. `og:description` is exactly `Lines on tonight's pickup game. Free to play, no real money.` Title and description contain no currency amounts, no "owe", no member roster, no emoji.
 - [ ] Tags sit in the first 300 KB of the file (`wc -c` the prefix before `</head>`).
 - [ ] Completes in under 8 seconds from a cold curl (margin under Discord's 10 s and Meta's "few seconds").
 
@@ -354,7 +361,7 @@ PY
 - [ ] 200, `Content-Type: image/png` (or jpeg if we switch for WhatsApp), no login redirect.
 - [ ] Exactly 1200x630 (or, if a JPEG variant is used, still ≥ 600x315 and 1.91:1, and ≥ 900 px wide for Apple).
 - [ ] File size **< 600 KB** (WhatsApp official large-preview rule). Also < 5 MB (Twitter/Next.js) and < 8 MB (Facebook/Next.js).
-- [ ] The pixels show no stake amount, no `$`, no IOU, no private roster. "For bragging rights" or no stake line.
+- [ ] The pixels show no stake amount, no currency sign, no IOU figure, no private roster, no emoji. "For bragging rights" or no stake line.
 - [ ] After settlement, `$IMG` has a **new** version query or hash; curling the new URL shows the result card; the old URL still returns 200 for a while.
 
 ### 3.4 Validator tools
@@ -378,7 +385,7 @@ PY
 - Any tag or image URL contains `127.0.0.1`, `localhost`, or `http://` on a production host.
 - WhatsApp shows only a small preview and the PNG is ≥ 600 KB.
 - Twitterbot receives `403`/`robots.txt` Disallow and no card.
-- OG image shows `$12` / "owes" / a private roster.
+- OG image shows an IOU figure, an "owes" line, emoji, or a private roster.
 - Crawler gets the welcome/sign-in page as the preview for a rivalry or bet.
 - First Facebook share has a blank image because width/height were omitted and the Debugger was never run.
 

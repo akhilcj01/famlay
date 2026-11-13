@@ -1,0 +1,1739 @@
+{
+  "version": 1,
+  "updated": "2026-11-13",
+  "name": "Callit",
+  "pills": [
+    {
+      "id": "pickup-basketball",
+      "label": "Pickup basketball",
+      "order": 1
+    },
+    {
+      "id": "hoops-1v1",
+      "label": "1v1 hoops",
+      "order": 2
+    },
+    {
+      "id": "fifa-fc",
+      "label": "FIFA / FC",
+      "order": 3
+    },
+    {
+      "id": "golf",
+      "label": "Golf",
+      "order": 4
+    },
+    {
+      "id": "poker",
+      "label": "Poker",
+      "order": 5
+    },
+    {
+      "id": "chores",
+      "label": "Chores",
+      "order": 6
+    },
+    {
+      "id": "eating",
+      "label": "Eating",
+      "order": 7
+    },
+    {
+      "id": "trivia",
+      "label": "Trivia",
+      "order": 8
+    },
+    {
+      "id": "custom",
+      "label": "Custom",
+      "order": 9
+    }
+  ],
+  "templates": [
+    {
+      "id": "pickup-winner",
+      "category": "pickup-basketball",
+      "pill": "pickup-basketball",
+      "label": "Winner",
+      "catalog_id": "pickup-5v5-full-court",
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "moneyline"
+      ],
+      "default_line": null,
+      "required_slots": [
+        "sideA",
+        "sideB"
+      ],
+      "markets": [
+        {
+          "label": "Winner",
+          "market_type": "moneyline",
+          "line": null,
+          "sides": [
+            {
+              "label": "{sideA}",
+              "prob": 0.5
+            },
+            {
+              "label": "{sideB}",
+              "prob": 0.5
+            }
+          ],
+          "unit": "winner"
+        }
+      ]
+    },
+    {
+      "id": "pickup-spread",
+      "category": "pickup-basketball",
+      "pill": "pickup-basketball",
+      "label": "Point spread",
+      "catalog_id": "pickup-game-to-11",
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "spread"
+      ],
+      "default_line": -2.5,
+      "required_slots": [
+        "sideA",
+        "sideB"
+      ],
+      "markets": [
+        {
+          "label": "Point spread",
+          "market_type": "spread",
+          "line": -2.5,
+          "sides": [
+            {
+              "label": "{favorite} -2.5",
+              "prob": 0.5
+            },
+            {
+              "label": "{underdog} +2.5",
+              "prob": 0.5
+            }
+          ],
+          "unit": "points",
+          "line_on": "{favorite}"
+        }
+      ],
+      "notes": "Default line is -2.5 on the favorite (the side giving points is negative). If no favorite is named, line_on is the first listed side."
+    },
+    {
+      "id": "pickup-first-to-11",
+      "category": "pickup-basketball",
+      "pill": "pickup-basketball",
+      "label": "First to 11",
+      "catalog_id": "pickup-game-to-11",
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "first_to"
+      ],
+      "default_line": 11,
+      "required_slots": [
+        "sideA",
+        "sideB"
+      ],
+      "markets": [
+        {
+          "label": "First to 11",
+          "market_type": "first_to",
+          "line": 11,
+          "sides": [
+            {
+              "label": "{sideA}",
+              "prob": 0.5
+            },
+            {
+              "label": "{sideB}",
+              "prob": 0.5
+            }
+          ],
+          "unit": "points"
+        }
+      ]
+    },
+    {
+      "id": "pickup-most-made-shots",
+      "category": "pickup-basketball",
+      "pill": "pickup-basketball",
+      "label": "Most made shots",
+      "catalog_id": "pickup-threes-makes-out-of-20",
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "moneyline",
+        "over_under"
+      ],
+      "default_line": null,
+      "required_slots": [
+        "sideA",
+        "sideB"
+      ],
+      "markets": [
+        {
+          "label": "Most made shots",
+          "market_type": "moneyline",
+          "line": null,
+          "sides": [
+            {
+              "label": "{sideA}",
+              "prob": 0.5
+            },
+            {
+              "label": "{sideB}",
+              "prob": 0.5
+            }
+          ],
+          "unit": "winner"
+        },
+        {
+          "label": "Combined makes",
+          "market_type": "over_under",
+          "line": 15.5,
+          "sides": [
+            {
+              "label": "Over 15.5",
+              "prob": 0.5
+            },
+            {
+              "label": "Under 15.5",
+              "prob": 0.5
+            }
+          ],
+          "unit": "makes"
+        }
+      ],
+      "notes": "Lead moneyline is the bet. Combined O/U 15.5 is the catalog default from pickup-threes-makes-out-of-20; drop it if the user set a different total."
+    },
+    {
+      "id": "pickup-game-to-21",
+      "category": "pickup-basketball",
+      "pill": "pickup-basketball",
+      "label": "Game to 21",
+      "catalog_id": "pickup-game-to-21",
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "moneyline",
+        "over_under"
+      ],
+      "default_line": null,
+      "required_slots": [
+        "sideA",
+        "sideB"
+      ],
+      "markets": [
+        {
+          "label": "Game to 21",
+          "market_type": "moneyline",
+          "line": null,
+          "sides": [
+            {
+              "label": "{sideA}",
+              "prob": 0.5
+            },
+            {
+              "label": "{sideB}",
+              "prob": 0.5
+            }
+          ],
+          "unit": "winner"
+        },
+        {
+          "label": "Combined points",
+          "market_type": "over_under",
+          "line": 28.5,
+          "sides": [
+            {
+              "label": "Over 28.5",
+              "prob": 0.5
+            },
+            {
+              "label": "Under 28.5",
+              "prob": 0.5
+            }
+          ],
+          "unit": "points"
+        }
+      ]
+    },
+    {
+      "id": "pickup-threes-out-of-20",
+      "category": "pickup-basketball",
+      "pill": "pickup-basketball",
+      "label": "Threes out of 20",
+      "catalog_id": "pickup-threes-makes-out-of-20",
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "moneyline",
+        "over_under",
+        "prop"
+      ],
+      "default_line": 15.5,
+      "required_slots": [
+        "sideA",
+        "sideB"
+      ],
+      "markets": [
+        {
+          "label": "Who hits more",
+          "market_type": "moneyline",
+          "line": null,
+          "sides": [
+            {
+              "label": "{sideA}",
+              "prob": 0.5
+            },
+            {
+              "label": "{sideB}",
+              "prob": 0.5
+            }
+          ],
+          "unit": "winner"
+        },
+        {
+          "label": "Combined makes out of 30",
+          "market_type": "over_under",
+          "line": 15.5,
+          "sides": [
+            {
+              "label": "Over 15.5",
+              "prob": 0.5
+            },
+            {
+              "label": "Under 15.5",
+              "prob": 0.5
+            }
+          ],
+          "unit": "makes"
+        }
+      ]
+    },
+    {
+      "id": "pickup-free-throws-out-of-10",
+      "category": "pickup-basketball",
+      "pill": "pickup-basketball",
+      "label": "Free throws out of 10",
+      "catalog_id": "pickup-free-throws-out-of-10",
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "moneyline",
+        "over_under"
+      ],
+      "default_line": 13.5,
+      "required_slots": [
+        "sideA",
+        "sideB"
+      ],
+      "markets": [
+        {
+          "label": "Who hits more",
+          "market_type": "moneyline",
+          "line": null,
+          "sides": [
+            {
+              "label": "{sideA}",
+              "prob": 0.5
+            },
+            {
+              "label": "{sideB}",
+              "prob": 0.5
+            }
+          ],
+          "unit": "winner"
+        },
+        {
+          "label": "Combined makes out of 20",
+          "market_type": "over_under",
+          "line": 13.5,
+          "sides": [
+            {
+              "label": "Over 13.5",
+              "prob": 0.5
+            },
+            {
+              "label": "Under 13.5",
+              "prob": 0.5
+            }
+          ],
+          "unit": "makes"
+        }
+      ]
+    },
+    {
+      "id": "pickup-plus-minus-run",
+      "category": "pickup-basketball",
+      "pill": "pickup-basketball",
+      "label": "Plus-minus run",
+      "catalog_id": "pickup-plus-minus-run",
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "over_under"
+      ],
+      "default_line": 2.5,
+      "required_slots": [
+        "sideA",
+        "sideB"
+      ],
+      "markets": [
+        {
+          "label": "Run margin",
+          "market_type": "over_under",
+          "line": 2.5,
+          "sides": [
+            {
+              "label": "Over 2.5",
+              "prob": 0.5
+            },
+            {
+              "label": "Under 2.5",
+              "prob": 0.5
+            }
+          ],
+          "unit": "points"
+        }
+      ]
+    },
+    {
+      "id": "pickup-first-to-5",
+      "category": "pickup-basketball",
+      "pill": "pickup-basketball",
+      "label": "First to 5 baskets",
+      "catalog_id": "pickup-first-to-5-baskets",
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "first_to",
+        "over_under"
+      ],
+      "default_line": 5,
+      "required_slots": [
+        "sideA",
+        "sideB"
+      ],
+      "markets": [
+        {
+          "label": "First to 5",
+          "market_type": "first_to",
+          "line": 5,
+          "sides": [
+            {
+              "label": "{sideA}",
+              "prob": 0.5
+            },
+            {
+              "label": "{sideB}",
+              "prob": 0.5
+            }
+          ],
+          "unit": "baskets"
+        },
+        {
+          "label": "Combined baskets",
+          "market_type": "over_under",
+          "line": 4.5,
+          "sides": [
+            {
+              "label": "Over 4.5",
+              "prob": 0.5
+            },
+            {
+              "label": "Under 4.5",
+              "prob": 0.5
+            }
+          ],
+          "unit": "baskets"
+        }
+      ]
+    },
+    {
+      "id": "hoops-1v1-winner",
+      "category": "hoops-1v1",
+      "pill": "hoops-1v1",
+      "label": "1v1 winner",
+      "catalog_id": "pickup-game-to-11",
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "moneyline"
+      ],
+      "default_line": null,
+      "required_slots": [
+        "sideA",
+        "sideB"
+      ],
+      "markets": [
+        {
+          "label": "1v1 winner",
+          "market_type": "moneyline",
+          "line": null,
+          "sides": [
+            {
+              "label": "{sideA}",
+              "prob": 0.5
+            },
+            {
+              "label": "{sideB}",
+              "prob": 0.5
+            }
+          ],
+          "unit": "winner"
+        }
+      ]
+    },
+    {
+      "id": "hoops-1v1-first-to-11",
+      "category": "hoops-1v1",
+      "pill": "hoops-1v1",
+      "label": "1v1 first to 11",
+      "catalog_id": "pickup-game-to-11",
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "first_to"
+      ],
+      "default_line": 11,
+      "required_slots": [
+        "sideA",
+        "sideB"
+      ],
+      "markets": [
+        {
+          "label": "First to 11",
+          "market_type": "first_to",
+          "line": 11,
+          "sides": [
+            {
+              "label": "{sideA}",
+              "prob": 0.5
+            },
+            {
+              "label": "{sideB}",
+              "prob": 0.5
+            }
+          ],
+          "unit": "points"
+        }
+      ]
+    },
+    {
+      "id": "hoops-1v1-spread",
+      "category": "hoops-1v1",
+      "pill": "hoops-1v1",
+      "label": "1v1 spread",
+      "catalog_id": "pickup-game-to-11",
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "spread"
+      ],
+      "default_line": -2.5,
+      "required_slots": [
+        "sideA",
+        "sideB"
+      ],
+      "markets": [
+        {
+          "label": "Point spread",
+          "market_type": "spread",
+          "line": -2.5,
+          "sides": [
+            {
+              "label": "{favorite} -2.5",
+              "prob": 0.5
+            },
+            {
+              "label": "{underdog} +2.5",
+              "prob": 0.5
+            }
+          ],
+          "unit": "points",
+          "line_on": "{favorite}"
+        }
+      ],
+      "notes": "Giver is negative. Default -2.5 on the favorite, or on the first listed side if no favorite is named."
+    },
+    {
+      "id": "hoops-1v1-most-makes",
+      "category": "hoops-1v1",
+      "pill": "hoops-1v1",
+      "label": "1v1 most makes",
+      "catalog_id": "pickup-threes-makes-out-of-20",
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "moneyline",
+        "over_under"
+      ],
+      "default_line": 8.5,
+      "required_slots": [
+        "sideA",
+        "sideB"
+      ],
+      "markets": [
+        {
+          "label": "Most makes",
+          "market_type": "moneyline",
+          "line": null,
+          "sides": [
+            {
+              "label": "{sideA}",
+              "prob": 0.5
+            },
+            {
+              "label": "{sideB}",
+              "prob": 0.5
+            }
+          ],
+          "unit": "winner"
+        },
+        {
+          "label": "Makes by one player",
+          "market_type": "prop",
+          "line": 8.5,
+          "sides": [
+            {
+              "label": "Over 8.5",
+              "prob": 0.5
+            },
+            {
+              "label": "Under 8.5",
+              "prob": 0.5
+            }
+          ],
+          "unit": "makes"
+        }
+      ]
+    },
+    {
+      "id": "fc-match-result",
+      "category": "fifa-fc",
+      "pill": "fifa-fc",
+      "label": "Match result",
+      "catalog_id": "fc26-clubs-1v1",
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "moneyline"
+      ],
+      "default_line": null,
+      "required_slots": [
+        "sideA",
+        "sideB"
+      ],
+      "markets": [
+        {
+          "label": "Match winner",
+          "market_type": "moneyline",
+          "line": null,
+          "sides": [
+            {
+              "label": "{sideA}",
+              "prob": 0.5
+            },
+            {
+              "label": "{sideB}",
+              "prob": 0.5
+            }
+          ],
+          "unit": "winner"
+        }
+      ],
+      "notes": "People are the sides. Club names are labels on teams, never participants."
+    },
+    {
+      "id": "fc-total-goals",
+      "category": "fifa-fc",
+      "pill": "fifa-fc",
+      "label": "Total goals",
+      "catalog_id": "fc26-clubs-1v1",
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "over_under"
+      ],
+      "default_line": 3.5,
+      "required_slots": [
+        "sideA",
+        "sideB"
+      ],
+      "markets": [
+        {
+          "label": "Total goals",
+          "market_type": "over_under",
+          "line": 3.5,
+          "sides": [
+            {
+              "label": "Over 3.5",
+              "prob": 0.5
+            },
+            {
+              "label": "Under 3.5",
+              "prob": 0.5
+            }
+          ],
+          "unit": "goals"
+        }
+      ]
+    },
+    {
+      "id": "fc-both-teams-score",
+      "category": "fifa-fc",
+      "pill": "fifa-fc",
+      "label": "Both teams to score",
+      "catalog_id": "fc26-both-teams-score",
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "yes_no"
+      ],
+      "default_line": null,
+      "required_slots": [
+        "sideA",
+        "sideB"
+      ],
+      "markets": [
+        {
+          "label": "Both teams to score",
+          "market_type": "yes_no",
+          "line": null,
+          "sides": [
+            {
+              "label": "Yes",
+              "prob": 0.5
+            },
+            {
+              "label": "No",
+              "prob": 0.5
+            }
+          ],
+          "unit": "yes_no"
+        }
+      ]
+    },
+    {
+      "id": "fc-spread",
+      "category": "fifa-fc",
+      "pill": "fifa-fc",
+      "label": "Goal spread",
+      "catalog_id": "fc26-clubs-1v1",
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "spread"
+      ],
+      "default_line": -1.0,
+      "required_slots": [
+        "sideA",
+        "sideB"
+      ],
+      "markets": [
+        {
+          "label": "Goal spread",
+          "market_type": "spread",
+          "line": -1.0,
+          "sides": [
+            {
+              "label": "{favorite} -1",
+              "prob": 0.5
+            },
+            {
+              "label": "{underdog} +1",
+              "prob": 0.5
+            }
+          ],
+          "unit": "goals",
+          "line_on": "{favorite}"
+        }
+      ],
+      "notes": "Catalog default from fc26-clubs-1v1 is -1.0. Giver is negative."
+    },
+    {
+      "id": "fc-first-scorer",
+      "category": "fifa-fc",
+      "pill": "fifa-fc",
+      "label": "First scorer",
+      "catalog_id": "fc26-first-scorer",
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "prop",
+        "yes_no"
+      ],
+      "default_line": null,
+      "required_slots": [
+        "sideA",
+        "sideB"
+      ],
+      "markets": [
+        {
+          "label": "First scorer is {sideA}'s team",
+          "market_type": "yes_no",
+          "line": null,
+          "sides": [
+            {
+              "label": "Yes",
+              "prob": 0.5
+            },
+            {
+              "label": "No",
+              "prob": 0.5
+            }
+          ],
+          "unit": "yes_no"
+        }
+      ],
+      "notes": "Player-prop shape. Swap the named side if the user names a specific scorer."
+    },
+    {
+      "id": "fc-clean-sheet",
+      "category": "fifa-fc",
+      "pill": "fifa-fc",
+      "label": "Clean sheet",
+      "catalog_id": "fc26-clean-sheet",
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "yes_no",
+        "over_under"
+      ],
+      "default_line": 0.5,
+      "required_slots": [
+        "sideA",
+        "sideB"
+      ],
+      "markets": [
+        {
+          "label": "{sideA} keeps a clean sheet",
+          "market_type": "yes_no",
+          "line": null,
+          "sides": [
+            {
+              "label": "Yes",
+              "prob": 0.5
+            },
+            {
+              "label": "No",
+              "prob": 0.5
+            }
+          ],
+          "unit": "yes_no"
+        },
+        {
+          "label": "Goals conceded by {sideA}",
+          "market_type": "over_under",
+          "line": 0.5,
+          "sides": [
+            {
+              "label": "Over 0.5",
+              "prob": 0.5
+            },
+            {
+              "label": "Under 0.5",
+              "prob": 0.5
+            }
+          ],
+          "unit": "goals"
+        }
+      ]
+    },
+    {
+      "id": "fc-player-goals",
+      "category": "fifa-fc",
+      "pill": "fifa-fc",
+      "label": "Player goals",
+      "catalog_id": null,
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "prop"
+      ],
+      "default_line": 0.5,
+      "required_slots": [
+        "sideA",
+        "player"
+      ],
+      "markets": [
+        {
+          "label": "{player} goals",
+          "market_type": "prop",
+          "line": 0.5,
+          "sides": [
+            {
+              "label": "Over 0.5",
+              "prob": 0.5
+            },
+            {
+              "label": "Under 0.5",
+              "prob": 0.5
+            }
+          ],
+          "unit": "goals"
+        }
+      ],
+      "notes": "Player prop. Default line 0.5 goals for the named player."
+    },
+    {
+      "id": "fc-phrase-count",
+      "category": "fifa-fc",
+      "pill": "fifa-fc",
+      "label": "Counted phrase",
+      "catalog_id": null,
+      "sides": {
+        "schema": "two_teams",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "over_under"
+      ],
+      "default_line": 2.5,
+      "required_slots": [
+        "speaker",
+        "phrase"
+      ],
+      "markets": [
+        {
+          "label": "Times {speaker} says {phrase}",
+          "market_type": "over_under",
+          "line": 2.5,
+          "sides": [
+            {
+              "label": "Over 2.5",
+              "prob": 0.5
+            },
+            {
+              "label": "Under 2.5",
+              "prob": 0.5
+            }
+          ],
+          "unit": "mentions"
+        }
+      ],
+      "notes": "Counted-phrase prop. Default 2.5 mentions. Used for lines like Rohan saying \u201cyou have to score that\u201d."
+    },
+    {
+      "id": "golf-eighteen-winner",
+      "category": "golf",
+      "pill": "golf",
+      "label": "18-hole winner",
+      "catalog_id": "golf-eighteen-net",
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "moneyline"
+      ],
+      "default_line": null,
+      "required_slots": [
+        "sideA",
+        "sideB"
+      ],
+      "markets": [
+        {
+          "label": "Lowest net",
+          "market_type": "moneyline",
+          "line": null,
+          "sides": [
+            {
+              "label": "{sideA}",
+              "prob": 0.5
+            },
+            {
+              "label": "{sideB}",
+              "prob": 0.5
+            }
+          ],
+          "unit": "winner"
+        }
+      ]
+    },
+    {
+      "id": "golf-eighteen-total",
+      "category": "golf",
+      "pill": "golf",
+      "label": "18-hole combined strokes",
+      "catalog_id": "golf-eighteen-net",
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "over_under"
+      ],
+      "default_line": 165.5,
+      "required_slots": [
+        "sideA",
+        "sideB"
+      ],
+      "markets": [
+        {
+          "label": "Combined strokes",
+          "market_type": "over_under",
+          "line": 165.5,
+          "sides": [
+            {
+              "label": "Over 165.5",
+              "prob": 0.5
+            },
+            {
+              "label": "Under 165.5",
+              "prob": 0.5
+            }
+          ],
+          "unit": "strokes"
+        }
+      ]
+    },
+    {
+      "id": "golf-match-play-spread",
+      "category": "golf",
+      "pill": "golf",
+      "label": "Match-play spread",
+      "catalog_id": "golf-eighteen-net",
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "spread"
+      ],
+      "default_line": -3.0,
+      "required_slots": [
+        "sideA",
+        "sideB"
+      ],
+      "markets": [
+        {
+          "label": "Stroke spread",
+          "market_type": "spread",
+          "line": -3.0,
+          "sides": [
+            {
+              "label": "{favorite} -3",
+              "prob": 0.5
+            },
+            {
+              "label": "{underdog} +3",
+              "prob": 0.5
+            }
+          ],
+          "unit": "strokes",
+          "line_on": "{favorite}"
+        }
+      ],
+      "notes": "Research default of -3.0 strokes on the favorite (giver negative). Not a catalog line; golf-eighteen-net only ships moneyline and 165.5 total."
+    },
+    {
+      "id": "poker-most-chips",
+      "category": "poker",
+      "pill": "poker",
+      "label": "Most chips, 90 min",
+      "catalog_id": "poker-most-chips-90-min",
+      "sides": {
+        "schema": "n_players",
+        "slots": [
+          "players"
+        ],
+        "min": 3,
+        "max": 8
+      },
+      "line_types": [
+        "moneyline",
+        "multi_way"
+      ],
+      "default_line": null,
+      "required_slots": [
+        "players"
+      ],
+      "markets": [
+        {
+          "label": "Biggest stack",
+          "market_type": "multi_way",
+          "line": null,
+          "sides": [
+            {
+              "label": "{player}",
+              "prob": null
+            }
+          ],
+          "unit": "winner"
+        }
+      ],
+      "notes": "N-way winner. Prior is 1/n when no record is stated. 90-minute session is the catalog default."
+    },
+    {
+      "id": "poker-first-out",
+      "category": "poker",
+      "pill": "poker",
+      "label": "First out",
+      "catalog_id": null,
+      "sides": {
+        "schema": "n_players",
+        "slots": [
+          "players"
+        ],
+        "min": 3,
+        "max": 8
+      },
+      "line_types": [
+        "multi_way"
+      ],
+      "default_line": null,
+      "required_slots": [
+        "players"
+      ],
+      "markets": [
+        {
+          "label": "First out",
+          "market_type": "multi_way",
+          "line": null,
+          "sides": [
+            {
+              "label": "{player}",
+              "prob": null
+            }
+          ],
+          "unit": "winner"
+        }
+      ]
+    },
+    {
+      "id": "chores-dishes-by-8pm",
+      "category": "chores",
+      "pill": "chores",
+      "label": "Dishes by 8pm",
+      "catalog_id": "chores-dishes-by-8pm",
+      "sides": {
+        "schema": "yes_no",
+        "slots": [
+          "event"
+        ],
+        "min": 0,
+        "max": 2
+      },
+      "line_types": [
+        "yes_no"
+      ],
+      "default_line": null,
+      "required_slots": [
+        "event"
+      ],
+      "markets": [
+        {
+          "label": "Dishes done by 8pm",
+          "market_type": "yes_no",
+          "line": null,
+          "sides": [
+            {
+              "label": "Yes",
+              "prob": 0.5
+            },
+            {
+              "label": "No",
+              "prob": 0.5
+            }
+          ],
+          "unit": "yes_no"
+        }
+      ]
+    },
+    {
+      "id": "chores-who-does-the-dishes",
+      "category": "chores",
+      "pill": "chores",
+      "label": "Who does the dishes",
+      "catalog_id": "chores-who-does-the-dishes",
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "moneyline"
+      ],
+      "default_line": null,
+      "required_slots": [
+        "sideA",
+        "sideB"
+      ],
+      "markets": [
+        {
+          "label": "Who does the dishes",
+          "market_type": "moneyline",
+          "line": null,
+          "sides": [
+            {
+              "label": "{sideA}",
+              "prob": 0.5
+            },
+            {
+              "label": "{sideB}",
+              "prob": 0.5
+            }
+          ],
+          "unit": "winner"
+        }
+      ]
+    },
+    {
+      "id": "chores-trash-week",
+      "category": "chores",
+      "pill": "chores",
+      "label": "Trash this week",
+      "catalog_id": "chores-trash-week",
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "moneyline",
+        "over_under"
+      ],
+      "default_line": 4.5,
+      "required_slots": [
+        "sideA",
+        "sideB"
+      ],
+      "markets": [
+        {
+          "label": "Who takes the trash",
+          "market_type": "moneyline",
+          "line": null,
+          "sides": [
+            {
+              "label": "{sideA}",
+              "prob": 0.5
+            },
+            {
+              "label": "{sideB}",
+              "prob": 0.5
+            }
+          ],
+          "unit": "winner"
+        },
+        {
+          "label": "Nights the trash goes out",
+          "market_type": "over_under",
+          "line": 4.5,
+          "sides": [
+            {
+              "label": "Over 4.5",
+              "prob": 0.5
+            },
+            {
+              "label": "Under 4.5",
+              "prob": 0.5
+            }
+          ],
+          "unit": "nights"
+        }
+      ]
+    },
+    {
+      "id": "eat-burrito-race",
+      "category": "eating",
+      "pill": "eating",
+      "label": "Burrito race",
+      "catalog_id": "eat-burrito-speed",
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "moneyline",
+        "over_under"
+      ],
+      "default_line": 4.5,
+      "required_slots": [
+        "sideA",
+        "sideB"
+      ],
+      "markets": [
+        {
+          "label": "Who finishes first",
+          "market_type": "moneyline",
+          "line": null,
+          "sides": [
+            {
+              "label": "{sideA}",
+              "prob": 0.5
+            },
+            {
+              "label": "{sideB}",
+              "prob": 0.5
+            }
+          ],
+          "unit": "winner"
+        },
+        {
+          "label": "Time to finish",
+          "market_type": "over_under",
+          "line": 4.5,
+          "sides": [
+            {
+              "label": "Over 4.5",
+              "prob": 0.5
+            },
+            {
+              "label": "Under 4.5",
+              "prob": 0.5
+            }
+          ],
+          "unit": "minutes"
+        }
+      ]
+    },
+    {
+      "id": "eat-wings-first-to-10",
+      "category": "eating",
+      "pill": "eating",
+      "label": "First to 10 wings",
+      "catalog_id": "eat-wings-first-to-10",
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "first_to",
+        "over_under"
+      ],
+      "default_line": 10,
+      "required_slots": [
+        "sideA",
+        "sideB"
+      ],
+      "markets": [
+        {
+          "label": "First to 10 wings",
+          "market_type": "first_to",
+          "line": 10,
+          "sides": [
+            {
+              "label": "{sideA}",
+              "prob": 0.5
+            },
+            {
+              "label": "{sideB}",
+              "prob": 0.5
+            }
+          ],
+          "unit": "wings"
+        },
+        {
+          "label": "Time to 10",
+          "market_type": "over_under",
+          "line": 6.5,
+          "sides": [
+            {
+              "label": "Over 6.5",
+              "prob": 0.5
+            },
+            {
+              "label": "Under 6.5",
+              "prob": 0.5
+            }
+          ],
+          "unit": "minutes"
+        }
+      ]
+    },
+    {
+      "id": "trivia-first-to-5",
+      "category": "trivia",
+      "pill": "trivia",
+      "label": "First to 5 buzzes",
+      "catalog_id": "trivia-first-to-5-buzz",
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "first_to"
+      ],
+      "default_line": 5,
+      "required_slots": [
+        "sideA",
+        "sideB"
+      ],
+      "markets": [
+        {
+          "label": "First to 5 buzzes",
+          "market_type": "first_to",
+          "line": 5,
+          "sides": [
+            {
+              "label": "{sideA}",
+              "prob": 0.5
+            },
+            {
+              "label": "{sideB}",
+              "prob": 0.5
+            }
+          ],
+          "unit": "buzzes"
+        }
+      ]
+    },
+    {
+      "id": "trivia-head-to-head",
+      "category": "trivia",
+      "pill": "trivia",
+      "label": "Head-to-head correct",
+      "catalog_id": "trivia-head-to-head-correct",
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "moneyline",
+        "over_under"
+      ],
+      "default_line": 13.5,
+      "required_slots": [
+        "sideA",
+        "sideB"
+      ],
+      "markets": [
+        {
+          "label": "Who gets more right",
+          "market_type": "moneyline",
+          "line": null,
+          "sides": [
+            {
+              "label": "{sideA}",
+              "prob": 0.5
+            },
+            {
+              "label": "{sideB}",
+              "prob": 0.5
+            }
+          ],
+          "unit": "winner"
+        },
+        {
+          "label": "Combined correct",
+          "market_type": "over_under",
+          "line": 13.5,
+          "sides": [
+            {
+              "label": "Over 13.5",
+              "prob": 0.5
+            },
+            {
+              "label": "Under 13.5",
+              "prob": 0.5
+            }
+          ],
+          "unit": "answers"
+        }
+      ]
+    },
+    {
+      "id": "parlay-two-leg",
+      "category": "custom",
+      "pill": "custom",
+      "label": "Two-leg parlay",
+      "catalog_id": null,
+      "sides": {
+        "schema": "parlay",
+        "slots": [
+          "leg1",
+          "leg2"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "moneyline"
+      ],
+      "default_line": null,
+      "required_slots": [
+        "leg1",
+        "leg2"
+      ],
+      "markets": [
+        {
+          "label": "Leg 1",
+          "market_type": "moneyline",
+          "line": null,
+          "sides": [
+            {
+              "label": "{leg1.sideA}",
+              "prob": 0.5
+            },
+            {
+              "label": "{leg1.sideB}",
+              "prob": 0.5
+            }
+          ],
+          "unit": "winner"
+        },
+        {
+          "label": "Leg 2",
+          "market_type": "moneyline",
+          "line": null,
+          "sides": [
+            {
+              "label": "{leg2.sideA}",
+              "prob": 0.5
+            },
+            {
+              "label": "{leg2.sideB}",
+              "prob": 0.5
+            }
+          ],
+          "unit": "winner"
+        }
+      ],
+      "notes": "Each leg is its own market. Combined parlay chance is the product of independent leg chances if no correlation is stated. Do not invent a third leg."
+    },
+    {
+      "id": "custom-open",
+      "category": "custom",
+      "pill": "custom",
+      "label": "Custom",
+      "catalog_id": null,
+      "sides": {
+        "schema": "two_players",
+        "slots": [
+          "sideA",
+          "sideB"
+        ],
+        "min": 2,
+        "max": 2
+      },
+      "line_types": [
+        "moneyline"
+      ],
+      "default_line": null,
+      "required_slots": [
+        "sideA",
+        "sideB"
+      ],
+      "markets": [
+        {
+          "label": "Winner",
+          "market_type": "moneyline",
+          "line": null,
+          "sides": [
+            {
+              "label": "{sideA}",
+              "prob": 0.5
+            },
+            {
+              "label": "{sideB}",
+              "prob": 0.5
+            }
+          ],
+          "unit": "winner"
+        }
+      ],
+      "notes": "Fallback pill. Ask a follow-up if sides are missing. No default line unless the user states one."
+    }
+  ],
+  "conventions": {
+    "handicap": "The side giving points is negative; the side receiving is positive. Market.line is the signed handicap on line_on (first listed side if omitted).",
+    "minus_sign": "Display minus is U+2212.",
+    "probs": "Template probs are 0.5 / 0.5 (or 1/n) placeholders. Live chance comes from the voice-to-bet contract: Laplace (W+1)/(N+2), then modifier shrink.",
+    "no_emoji": true,
+    "stake_default": "POINTS / bragging rights. Stake is optional on the create screen."
+  }
+}

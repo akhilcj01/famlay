@@ -1,7 +1,7 @@
 # Callit AI eval set (R6)
 
 Research date: Friday, November 13, 2026, America/New_York.  
-Files: `ai-eval-set.json` (62 cases) and `validate-ai-eval-set.py`.  
+Files: `ai-eval-set.json` (81 cases, version 1.3) and `validate-ai-eval-set.py`.  
 For: E3 / E4 QA of the natural-language box. Product owns the score. Research only. No app-code changes in this pass.
 
 The backlog also listed `research/eval/nl-bets.json`. This file is the R6 set. Re-validate with:
@@ -10,7 +10,7 @@ The backlog also listed `research/eval/nl-bets.json`. This file is the R6 set. R
 python3 /workspace/callit/team/research/validate-ai-eval-set.py
 ```
 
-Last run: VALIDATION OK, 62/62 unique, create=46, clarify=8, refuse=8. Set version 1.1 (see changelog).
+Last run: VALIDATION OK, 81/81 unique, create=61, clarify=12, refuse=8. Set version 1.3 (see changelog). Earlier 1.1/1.2 runs are in the changelog.
 
 ---
 
@@ -159,3 +159,12 @@ Refuse copy, when it is correct, stays short and flat. No lecture, no odds, no "
 - **eval-065** Red Devils vs Citizens with a "wins by 2+" handicap, TJ -1.5. The side giving points is negative.
 - **eval-066** Bianconeri vs Rossoneri with a first-to-score market.
 - In all four, nicknames are labels and never sides. The users are the participants, and a market between the users is required. Re-run: VALIDATION OK, 66/66, create=50, clarify=8, refuse=8.
+
+**1.3 — Friday, November 13, 2026, America/New_York.** Fifteen voice-to-bet cases (eval-067 through eval-081) from the spoken examples in voice-evals.md. No existing case changed.
+
+- Contract: `team/research/voice-to-bet-spec.md`. Exact parser fixture (machine-checkable JSON): `team/research/voice-evals.md`. These eval rows use the usual loose `prob_min` / `prob_max` bands; cbet parser tests should assert the exact JSON in voice-evals.md.
+- Laplace: `(W+1)/(N+2)`. eval-067 Akhil 3 of 10 vs Rohan, Barcelona / Ivory Coast as club labels, 4/12 = 0.333333. eval-068 AJ 8 of 10 vs TJ, then “on one foot” shrink `p' = 0.5 + (p-0.5)*0.6` → 0.650000 / 0.350000.
+- eval-069 counted-phrase 2v2 FIFA (Rohan says “you have to score that”), clarify on missing opposing sides. eval-074 dishes by 8, clarify on sides. eval-080 height vs Rohan in a game to 11, clarify on modifiers. eval-081 “First to 11 tonight”, clarify on sides.
+- Also: 1v1 to 11, user-set +2 handicap (giver negative), burrito race, 2v2 FC 26 over 3.5, golf 18 holes, four-way poker, trivia first to 5, both teams to score (Liverpool / City labels), two-leg parlay.
+- Re-run: `python3 team/research/validate-ai-eval-set.py`. This pass did not edit `scripts/eval.ts` or `team/qa/eval.mjs`.
+

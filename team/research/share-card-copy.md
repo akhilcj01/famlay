@@ -1,11 +1,18 @@
 # Callit share-card copy (D6)
 
 Research date: Friday, November 13, 2026, America/New_York.  
-Drop-in copy for D6 (and the E11 recap cards). Fits DIRECTION.md §3.10 and §4.9. The product name in every CTA and OG line is Callit; a later rename should be a find-replace on that word (and on `{short_url}`'s host, once it exists). No emoji. No gambling-ad language. Default `{stake_label}` is `For bragging rights`. Money, cents, and meal stakes never appear as amounts on the image or in the OG description; if you must mention them, use `IOU, not real money` and omit the figure (DIRECTION §0.8, legal-notes.md).
+Drop-in copy for D6 (and the E11 recap cards). Fits DIRECTION.md §3.10 and §4.9. The product name in every CTA and OG line is Callit; a later rename should be a find-replace on that word (and on `{short_url}`'s host, once it exists). No emoji. No gambling-ad language. No currency signs and no amounts on the image, in the OG title, or in the OG description. Default `{stake_label}` is `For bragging rights`. If a meal or IOU must be mentioned to a participant, use `IOU, not real money` and omit the figure (DIRECTION §0.8, legal-notes.md).
+
+**Canonical link preview** (HTML `og:title` / `og:description` / `twitter:title` / `twitter:description` for a bet share, home, or invite):
+
+- Title: `Callit: pick your side` (22 characters)
+- Description: `Lines on tonight's pickup game. Free to play, no real money.` (61 characters)
+
+Story-card headlines below are in-app / image typography. The question still appears on the OG image, not in the HTML title.
 
 ## Layout (already designed)
 
-- **Story card, 1080x1920 (9:16):** wordmark top left, category chip top right, question in Geist Sans 700 (max 3 lines), percentages and odds in Archivo wdth 75, monograms not emoji avatars, footer `Pick a side → {short_url}`. Default stake line: `For bragging rights`.
+- **Story card, 1080x1920 (9:16):** wordmark top left, category chip top right, question in Geist Sans 700 (max 3 lines), percentages and odds in Archivo wdth 75, monograms, never emoji, footer `Pick a side → {short_url}`. Default stake line: `For bragging rights`.
 - **OG card, 1200x630:** question left (max 2 lines) with picker monograms under it; up to three outcome blocks on the right (% large, American odds small); bottom rule is the CTA plus `{short_url}`. No localhost. `{short_url}` is `{host}/b/{slug}` from `NEXT_PUBLIC_APP_URL`.
 - Variants in DIRECTION: result, rivalry, badge, Wrapped. This file fills those plus lock-in, other side taken, and weekly recap.
 
@@ -21,12 +28,12 @@ Measure after substitution, then clip with a typographic ellipsis. Never wrap a 
 | OG description | 110 characters (safe for iMessage, Slack, and X previews) | Clip `{question}` to 40, then drop `{stake_label}` |
 | `{question}` on the story card | 3 lines at the 80px title size | End on a word |
 | `{question}` on OG | 2 lines | End on a word |
-| Display names | 12 characters in headlines, 18 in sublines | Use the username; no emoji field |
+| Display names | 12 characters in headlines, 18 in sublines | Use the username; no emoji |
 | `{short_url}` | keep whole | Do not wrap the slug |
 | American odds | unclipped | `+150`, `-110` |
 | Records | unclipped | `6-5`, `6-5-1` if ties exist |
 
-`{stake_label}` is `For bragging rights` unless the viewer is a participant *and* the creator opted to show a meal or IOU label, still with no amount: `Meal, IOU, not real money`. `{host}` is the public host, never `localhost`. `{record}` is the post-settle rivalry record for the sharer vs the named friend.
+`{stake_label}` is `For bragging rights` unless the viewer is a participant *and* the creator opted to show a meal or IOU label, still with no amount: `Meal, IOU, not real money`. Public OG title and description stay on the canonical lines above and never include `{stake_label}` or an amount. `{host}` is the public host, never `localhost`. `{record}` is the post-settle rivalry record for the sharer vs the named friend.
 
 If a placeholder is empty, use the next option that still makes sense, or drop the clause. Do not print the tokens.
 
@@ -41,9 +48,9 @@ OG layout (DIRECTION §3.10): question left, up to three outcome blocks with % a
 
 | Option | Headline | Subline | CTA (link preview) | OG title | OG description |
 | --- | --- | --- | --- | --- | --- |
-| 1 | The line is up | {creator} posted {question}. | Pick a side on Callit | The line is up on Callit | {creator} posted {question}. {side_a} vs {side_b}. {stake_label}. |
-| 2 | New line, open board | {question}. {stake_label}. | Pick a side on Callit | {question} | {creator} set the line. {side_a} {odds}. Pick a side on Callit. |
-| 3 | {creator} set the line | {side_a} {odds}. {stake_label}. | Pick a side on Callit | {creator} set a line on Callit | {question}. {side_a} {odds} ({implied_pct}). {stake_label}. |
+| 1 | The line is up | {creator} posted {question}. | Pick a side on Callit | Callit: pick your side | Lines on tonight's pickup game. Free to play, no real money. |
+| 2 | New line, open board | {question}. {stake_label}. | Pick a side on Callit | Callit: pick your side | Lines on tonight's pickup game. Free to play, no real money. |
+| 3 | {creator} set the line | {side_a} {odds}. {stake_label}. | Pick a side on Callit | Callit: pick your side | Lines on tonight's pickup game. Free to play, no real money. |
 
 Word counts (templates, each placeholder = one word): option 1 headline 4, subline 4, option 2 headline 4, subline 4, option 3 headline 4, subline 5.
 
@@ -89,7 +96,7 @@ Word counts (templates, each placeholder = one word): option 1 headline 3, subli
 
 Fields: `{user}`, `{friend}`, `{question}`, `{side}`, `{odds}`, `{record}`, `{record_before}`, `{stake_label}`, `{short_url}`.
 
-DIRECTION result card: 'You called it' plus the rivalry change. Do not put a money net or a dollar sign on the image.
+DIRECTION result card: 'You called it' plus the rivalry change. Do not put a net, an IOU figure, or a currency sign on the image.
 
 | Option | Headline | Subline | CTA (link preview) | OG title | OG description |
 | --- | --- | --- | --- | --- | --- |
@@ -145,4 +152,4 @@ Word counts (templates, each placeholder = one word): option 1 headline 4, subli
 
 Use option 1 of each type in v1. Option 2 is the alternate if a name is too long or a field is missing. Option 3 is the named or group-specific hook.
 
-The share sheet itself (DIRECTION §4.9) is: story preview, Copy link, and `navigator.share` with the image attached where the OS allows it. The in-app confirmation can reuse the headline (`Locked in`, `You called it`, `The record flipped`) in Geist, not a toast full of emoji.
+The share sheet itself (DIRECTION §4.9) is: story preview, Copy link, and `navigator.share` with the image attached where the OS allows it. The in-app confirmation can reuse the headline (`Locked in`, `You called it`, `The record flipped`) in Geist. No emoji on the toast or the card.
