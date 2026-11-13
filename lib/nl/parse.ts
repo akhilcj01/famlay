@@ -20,7 +20,7 @@ import { extractStatedLines, type StatedTotal } from "./lines";
 export type ParseCtx = { me?: string; friends?: string[]; vig?: number };
 
 const STOP = new Set(
-  "midnight noon morning afternoon evening later now who which what whoever the a an and or but game games night tonight today tomorrow can will would does do did is are was first most more less fewer faster slower rematch dare o/u ou over under total combined each per with in on at to for of by from it this that these those my our your their his her me i we us they them friend friends players people player team teams match round set best bo vs versus v catan chess fifa fc mario kart burrito pizza".split(
+  "midnight noon morning afternoon evening later now who which what whoever the a an and or but game games night tonight today tomorrow can will would does do did is are was first most more less fewer faster slower rematch dare o/u ou over under total combined each per with in on at to for of by from it this that these those my our your their his her me i we us they them friend friends players people player team teams match round set best bo vs versus v time back again him catan chess fifa fc mario kart burrito pizza".split(
     " ",
   ),
 );
@@ -162,7 +162,9 @@ export function extract(raw: string, ctx: ParseCtx = {}): Extracted {
   };
   const vsRe = /([\p{L}][\p{L}\p{N}'.-]*)\s+(?:vs\.?|v\.?|versus|against)\s+([\p{L}][\p{L}\p{N}'.-]*)/giu;
   for (const m of text.matchAll(vsRe)) {
-    add(m[1], m.index ?? 0);
+    // "I got him this time vs rishi": no name on the left of "vs", so the speaker is that side.
+    const left = canonicalName(m[1], ctx) ?? (ctx.me && SPEAKER_RE.test(text.slice(0, m.index)) && canonicalName(m[2], ctx) ? ctx.me : undefined);
+    add(left, m.index ?? 0);
     add(m[2], (m.index ?? 0) + m[0].length - m[2].length);
   }
   // "..., vs TJ" / "laundry folded before midnight vs TJ" with no named left side: the speaker.
@@ -237,6 +239,31 @@ export function extract(raw: string, ctx: ParseCtx = {}): Extracted {
   }
 
   return { text, category, participants, nPlayers, ou, stats, record, bestOf, timeLimit, teams, favorite };
+}
+
+const HIST_NEG = "late|missed|forgot|failed|skipped|bailed|flaked|cancell?ed|no[- ]showed|overslept|lost";
+const HIST_RE = new RegExp(String.raw`\b(${HIST_NEG}|on time|early|made it|showed(?: up)?|did it|done|finished|won|remembered)\s+(\d{1,2})\s+(?:of|out of|\/)\s+(?:the\s+)?(?:last\s+)?(\d{1,2})\b`, "i");
+
+/**
+ * A stated track record behind a yes/no claim ("he was late 3 of last 5", "missed 4 of 6"):
+ * k = past results that went the claim's way. A record word of the opposite polarity to the claim
+ * counts against it ("shows up on time ... late 3 of last 5" -> 2 of 5 for Yes), the same polarity
+ * for it ("TJ is late again, yes or no, late 3 of last 5" -> 3 of 5). Smoothed
+ * (k+2)/(n+4) toward 50/50 so a 5-game sample never reads as certain.
+ */
+export function yesNoHistory(text: string): { k: number; n: number; p: number } | null {
+  const m = HIST_RE.exec(text);
+  if (!m) return null;
+  const hits = Number(m[2]);
+  const n = Number(m[3]);
+  if (n <= 0 || hits > n) return null;
+  const word = m[1].toLowerCase();
+  const claim = text.slice(0, m.index).toLowerCase();
+  // Same polarity (late / late, on time / on time) counts for Yes; opposite polarity against.
+  const wordNegative = new RegExp(`^(${HIST_NEG})$`).test(word);
+  const claimNegative = new RegExp(`\\b(${HIST_NEG})\\b`).test(claim);
+  const k = wordNegative === claimNegative ? hits : n - hits;
+  return { k, n, p: (k + 2) / (n + 4) };
 }
 
 /** Prior that a yes/no "will it happen" claim comes true, by category. */
@@ -440,7 +467,8 @@ export function parseBetText(raw: string, ctx: ParseCtx = {}): ParsedBet {
       );
       if (x.bestOf && x.bestOf > 1) why.push(`Best of ${x.bestOf}: add a record like "won 6 of 10" for series math.`);
     } else if (!x.ou) {
-      const p = YES_PRIOR[x.category];
+      const hist = yesNoHistory(x.text);
+      const p = hist ? hist.p : YES_PRIOR[x.category];
       markets.push(
         buildMarket(
           "yn",
@@ -454,7 +482,9 @@ export function parseBetText(raw: string, ctx: ParseCtx = {}): ParsedBet {
         ),
       );
       why.push(
-        p === 0.5
+        hist
+          ? `${hist.k} of the last ${hist.n} went the "Yes" way, so "Yes" opens at ${formatPct(p)} (smoothed toward 50/50).`
+          : p === 0.5
           ? "A yes/no call with no data opens at 50/50."
           : `${CATEGORIES[x.category].label} claims like this come true a bit less often than not, so "Yes" opens at ${formatPct(p)}.`,
       );
