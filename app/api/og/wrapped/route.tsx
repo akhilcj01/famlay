@@ -10,14 +10,14 @@ const color: Record<Slide["tone"], string> = { yes: "#00f08a", no: "#ff3d63", go
 
 /**
  * GET /api/og/wrapped?u=<username>|g=<groupId>&period=&slide= -> 1200x630 share card for one slide.
- * Public (crawlers, no session): user cards never carry settled amounts (userStory viewerId=null).
+ * Public (crawlers, no session): cards never carry stake or settled amounts (stripped in lib/wrapped-data.ts).
  */
 export const GET = withSafeRoute("GET /api/og/wrapped", async function get(req: Request) {
   const q = new URL(req.url).searchParams;
   const period = parsePeriod(q.get("period"));
   const u = q.get("u");
   const g = q.get("g");
-  const story = u ? await userStory(u.slice(0, 40), period, null) : g && /^[a-zA-Z0-9_-]{1,40}$/.test(g) ? await groupStory(g, period) : null;
+  const story = u ? await userStory(u.slice(0, 40), period) : g && /^[a-zA-Z0-9_-]{1,40}$/.test(g) ? await groupStory(g, period) : null;
   const slides = story?.slides ?? [];
   const s: Slide = slides[Math.min(parseSlide(q.get("slide")), Math.max(0, slides.length - 1))] ?? {
     id: "x",

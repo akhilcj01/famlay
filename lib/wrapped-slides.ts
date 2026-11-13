@@ -4,20 +4,64 @@
  */
 import { CATEGORIES, isCategory } from "./categories";
 import { formatAmericanDisplay } from "./odds/american";
-import { formatStake } from "./stakes";
-import type { GroupWrappedStats, WrappedStats } from "./wrapped";
+import type { GroupWrappedStats, Highlight, Person, WrappedStats } from "./wrapped";
 
 export type Tone = "yes" | "no" | "gold" | "ink";
 export type Slide = { id: string; kicker: string; big: string; headline: string; sub: string; tone: Tone; emoji: string };
 
 const pct = (p: number) => `${Math.round(p * 100)}%`;
 
+/** A highlight with the settled amount and stake removed: what a share surface may know about it. */
+export type PublicHighlight = Pick<Highlight, "title" | "slug" | "odds">;
+/** Wrapped stats as share surfaces see them: records, counts, prices and streaks; never `net`. */
+export type PublicWrappedStats = Omit<WrappedStats, "net" | "biggestWin" | "longestShot"> & { biggestWin: PublicHighlight | null; longestShot: PublicHighlight | null };
+export type PublicGroupWrappedStats = Omit<GroupWrappedStats, "biggestUpset"> & { biggestUpset: (PublicHighlight & { user: Person }) | null };
+
+const publicHighlight = (h: Highlight | PublicHighlight | null): PublicHighlight | null => (h ? { title: h.title, slug: h.slug, odds: h.odds } : null);
+
 /**
- * `showAmounts` is true only when the person viewing is the Wrapped owner. Everyone else (shared
- * page visitors, OG crawlers) gets the same story without settled amounts: the biggest-win slide
- * shows the price instead of the payout and the ledger outro shows the record.
+ * Strip settled amounts before stats leave the data layer. Wrapped is a share surface for everyone,
+ * the owner included (the story is built to be screenshotted and shared), so the slides, the RSC
+ * payload and the OG images only ever see these.
  */
-export function userSlides(s: WrappedStats, who: string, periodLabel: string, opts: { showAmounts: boolean } = { showAmounts: false }): Slide[] {
+export function toPublicStats(s: WrappedStats | PublicWrappedStats): PublicWrappedStats {
+  return {
+    picks: s.picks,
+    bets: s.bets,
+    wins: s.wins,
+    losses: s.losses,
+    pushes: s.pushes,
+    winPct: s.winPct,
+    biggestWin: publicHighlight(s.biggestWin),
+    longestShot: publicHighlight(s.longestShot),
+    nemesis: s.nemesis,
+    favoriteVictim: s.favoriteVictim,
+    favoriteCategory: s.favoriteCategory,
+    bestStreak: s.bestStreak,
+    badges: s.badges,
+  };
+}
+
+export function toPublicGroupStats(s: GroupWrappedStats | PublicGroupWrappedStats): PublicGroupWrappedStats {
+  const u = s.biggestUpset;
+  return {
+    bets: s.bets,
+    picks: s.picks,
+    activeMembers: s.activeMembers,
+    topWinner: s.topWinner,
+    mostActive: s.mostActive,
+    biggestUpset: u ? { title: u.title, slug: u.slug, odds: u.odds, user: u.user } : null,
+    favoriteCategory: s.favoriteCategory,
+    hottestRivalry: s.hottestRivalry,
+  };
+}
+
+/**
+ * Story slides for a user's Wrapped. No amounts for anyone (owner included): the biggest-win slide
+ * shows the price it hit at and the outro shows the record.
+ */
+export function userSlides(stats: WrappedStats | PublicWrappedStats, who: string, periodLabel: string): Slide[] {
+  const s = toPublicStats(stats);
   const out: Slide[] = [
     {
       id: "intro",
@@ -43,9 +87,9 @@ export function userSlides(s: WrappedStats, who: string, periodLabel: string, op
     out.push({
       id: "biggest",
       kicker: "Biggest win",
-      big: opts.showAmounts ? formatStake(s.biggestWin.net, s.biggestWin.stakeType, true) : formatAmericanDisplay(s.biggestWin.odds),
+      big: formatAmericanDisplay(s.biggestWin.odds),
       headline: s.biggestWin.title,
-      sub: opts.showAmounts ? `Cashed at ${formatAmericanDisplay(s.biggestWin.odds)}.` : "Called it and cashed.",
+      sub: "Called it and cashed.",
       tone: "yes",
       emoji: "💰",
     });
@@ -110,31 +154,20 @@ export function userSlides(s: WrappedStats, who: string, periodLabel: string, op
       tone: "gold",
       emoji: "",
     });
-  if (opts.showAmounts) {
-    const nets = Object.entries(s.net).filter(([, v]) => Math.abs(v ?? 0) > 0.004);
-    out.push({
-      id: "outro",
-      kicker: "The ledger",
-      big: nets.length ? nets.map(([t, v]) => formatStake(v ?? 0, t, true)).join("  ") : "Even",
-      headline: "Call it. Lock it. Collect.",
-      sub: "Make your own bets on Callit.",
-      tone: nets.length && (nets[0][1] ?? 0) < 0 ? "no" : "yes",
-      emoji: "📒",
-    });
-  } else
-    out.push({
-      id: "outro",
-      kicker: "The record",
-      big: s.wins + s.losses ? `${s.wins}-${s.losses}` : "0-0",
-      headline: "Call it. Lock it. Collect.",
-      sub: "Make your own bets on Callit.",
-      tone: s.wins >= s.losses ? "yes" : "no",
-      emoji: "📒",
-    });
+  out.push({
+    id: "outro",
+    kicker: "The record",
+    big: s.wins + s.losses ? `${s.wins}-${s.losses}` : "0-0",
+    headline: "Call it. Lock it. Collect.",
+    sub: "Make your own bets on Callit.",
+    tone: s.wins >= s.losses ? "yes" : "no",
+    emoji: "📒",
+  });
   return out;
 }
 
-export function groupSlides(s: GroupWrappedStats, group: { name: string; emoji: string }, periodLabel: string): Slide[] {
+export function groupSlides(stats: GroupWrappedStats | PublicGroupWrappedStats, group: { name: string; emoji: string }, periodLabel: string): Slide[] {
+  const s = toPublicGroupStats(stats);
   const out: Slide[] = [
     {
       id: "intro",

@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
 import { withSafeRoute } from "@/lib/api";
 import { APP } from "@/lib/config";
+import { betCardData } from "@/lib/bet-share-data";
 import { prisma } from "@/lib/db";
 import { formatAmericanDisplay } from "@/lib/odds/american";
 import { OG_SIZE } from "@/lib/og";
@@ -21,21 +22,7 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trim
 
 export const GET = withSafeRoute("GET /b/[slug]/og", async function get(_req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const bet = /^[a-zA-Z0-9_-]{1,40}$/.test(slug)
-    ? await prisma.bet.findUnique({
-        where: { slug },
-        select: {
-          title: true,
-          status: true,
-          markets: {
-            where: { status: "ACTIVE" },
-            orderBy: { sort: "asc" },
-            take: 1,
-            select: { label: true, result: true, outcomes: { orderBy: { sort: "asc" }, take: 3, select: { key: true, label: true, odds: true, prob: true } } },
-          },
-        },
-      })
-    : null;
+  const bet = await betCardData(prisma, slug);
 
   const m = bet?.markets[0];
   const settled = bet?.status === "SETTLED";

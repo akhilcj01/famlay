@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { WrappedStory } from "@/components/WrappedStory";
 import { ButtonLink } from "@/components/ui";
-import { getCurrentUser } from "@/lib/auth";
 import { PERIODS } from "@/lib/wrapped";
 import { PERIOD_OPTIONS, parsePeriod, parseSlide, userStory } from "@/lib/wrapped-data";
 import { shareMetadata } from "@/lib/og";
@@ -32,9 +31,8 @@ export default async function SharedWrapped({ params, searchParams }: P) {
   const name = decodeURIComponent((await params).username);
   const sp = await searchParams;
   const period = parsePeriod(sp.period);
-  const me = await getCurrentUser();
-  // Amounts only for the owner; visitors get the amount-free story.
-  const story = await userStory(name, period, me?.id ?? null);
+  // Share view = public surface: the same amount-free story for everyone, the owner included.
+  const story = await userStory(name, period);
   if (!story) notFound();
   return (
     <div>

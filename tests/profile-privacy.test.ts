@@ -94,14 +94,11 @@ describe("Wrapped slides privacy", () => {
     ...o,
   });
   const stats = computeWrapped([pick({}), pick({ betId: "b2", slug: "s2", result: "LOSS", net: -10 })]);
-  const text = (show: boolean) => JSON.stringify(userSlides(stats, "Akhil", "All time", { showAmounts: show }));
+  const text = JSON.stringify(userSlides(stats, "Akhil", "All time"));
 
-  it("public slides (shared page, OG image) carry no amounts", () => {
-    expect(text(false)).not.toMatch(/\$/);
+  it("slides carry no amounts for anyone, the owner included (share surface)", () => {
+    expect(text).not.toMatch(/\$|\+25\b|−10\b|"net"/);
     expect(userSlides(stats, "Akhil", "All time").find((s) => s.id === "outro")?.big).toBe("1-1");
-  });
-
-  it("owner slides keep the ledger", () => {
-    expect(text(true)).toMatch(/\$25/);
+    expect(userSlides(stats, "Akhil", "All time").find((s) => s.id === "biggest")?.big).toBe("+250");
   });
 });

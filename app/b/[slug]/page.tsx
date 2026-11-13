@@ -17,7 +17,8 @@ import { SettlePanel, type ProposalView } from "@/components/SettlePanel";
 import { ShareButton } from "@/components/ShareBar";
 import { getCurrentUser } from "@/lib/auth";
 import { APP } from "@/lib/config";
-import { CLOSED_LINE_STATUSES, canSwitchStakeToPoints, canUnmarkPaid, participantsOf } from "@/lib/bets";
+import { betAmounts, loadBetPage } from "@/lib/bet-share-data";
+import { canSwitchStakeToPoints, canUnmarkPaid, participantsOf } from "@/lib/bets";
 import { templateHref } from "@/lib/catalog-bet";
 import { coldStartIdeas } from "@/lib/cold-start";
 import { prisma } from "@/lib/db";
@@ -35,34 +36,6 @@ import { cn, safeJson, timeAgo } from "@/lib/util";
 import { tallyVotes, type VoteChoice } from "@/lib/votes";
 
 export const dynamic = "force-dynamic";
-
-const person = { select: { id: true, username: true } } as const;
-
-async function load(slug: string) {
-  return prisma.bet.findUnique({
-    where: { slug },
-    include: {
-      creator: person,
-      group: { select: { id: true, name: true } },
-      markets: {
-        where: { status: { notIn: CLOSED_LINE_STATUSES } },
-        orderBy: { sort: "asc" },
-        include: {
-          proposer: { select: { username: true } },
-          setBy: { select: { username: true } },
-          outcomes: { orderBy: { sort: "asc" }, include: { ticks: { orderBy: { createdAt: "asc" }, select: { prob: true }, take: 200 } } },
-          picks: { include: { user: person }, orderBy: { createdAt: "asc" } },
-        },
-      },
-      transfers: { include: { from: person, to: person } },
-      proposals: {
-        where: { status: "OPEN" },
-        include: { proposer: { select: { username: true } }, votes: { include: { user: person } } },
-        take: 1,
-      },
-    },
-  });
-}
 
 type SP = { new?: string; pick?: string; s?: string | string[]; i?: string | string[]; in?: string };
 /** The invite token, if the URL carries one (`?s=`). "" for a malformed repeat, undefined for none. */
@@ -103,7 +76,7 @@ export default async function BetPage({ params, searchParams }: { params: Promis
   const sp = await searchParams;
   const { new: isNew, pick } = sp;
   const token = inviteToken(sp);
-  const [bet, me] = await Promise.all([load(slug), getCurrentUser()]);
+  const [bet, me] = await Promise.all([loadBetPage(prisma, slug), getCurrentUser()]);
   // Invite link (R13): a bad, rotated or missing token -- or an unknown slug -- is one closed state.
   if (token !== undefined && (!bet || !tokenMatches(bet.shareToken, token))) return <InviteClosed signedIn={!!me} />;
   if (!bet) notFound();
@@ -120,6 +93,8 @@ export default async function BetPage({ params, searchParams }: { params: Promis
   /** §4.6: creator, pickers and the bet's group see amounts; public-link visitors don't. */
   const insider = canSeeAmounts({ viewerId: me?.id, creatorId: bet.creatorId, pickerIds: participantIds, groupMember: !!groupMember });
   const isParticipant = !!me && participantIds.includes(me.id);
+  // Stake, nets and transfer amounts are read only for insiders; everyone else's page never has them.
+  const amounts = insider ? await betAmounts(prisma, bet.id) : null;
 
   // Share links carry the invite token (+ who shared it) for people on the bet; a visitor who came
   // in on a valid token can forward it, but without an inviter.
@@ -259,15 +234,15 @@ export default async function BetPage({ params, searchParams }: { params: Promis
     : null;
 
   const myPicks = bet.markets.flatMap((m) => m.picks.filter((p) => p.userId === me?.id));
-  const myNet = myPicks.reduce((s, p) => s + p.net, 0);
+  const myNet = myPicks.reduce((s, p) => s + (amounts?.pickNet.get(p.id) ?? 0), 0);
   const iWon = bet.status === "SETTLED" && myPicks.some((p) => p.result === "WIN") && myNet >= 0;
 
-  // Who's in: each person's picks with the price they locked.
-  const people = new Map<string, { username: string; net: number; picks: string[] }>();
+  // Who's in: each person's picks with the price they locked (net only for insiders).
+  const people = new Map<string, { username: string; net: number | null; picks: string[] }>();
   for (const m of bet.markets.filter((x) => x.status === "ACTIVE"))
     for (const p of m.picks) {
-      const e = people.get(p.userId) ?? { username: p.user.username, net: 0, picks: [] };
-      e.net += p.net;
+      const e = people.get(p.userId) ?? { username: p.user.username, net: amounts ? 0 : null, picks: [] };
+      if (amounts) e.net = (e.net ?? 0) + (amounts.pickNet.get(p.id) ?? 0);
       const o = m.outcomes.find((x) => x.id === p.outcomeId);
       if (o) e.picks.push(`${fmtSideLabel(o.label)} at ${fmtOdds(p.odds)}`);
       people.set(p.userId, e);
@@ -281,11 +256,12 @@ export default async function BetPage({ params, searchParams }: { params: Promis
 
   const paidBy = bet.transfers.find((t) => t.paidAt);
   const paidByName = paidBy ? (paidBy.paidById === paidBy.from.id ? paidBy.from.username : paidBy.paidById === paidBy.to.id ? paidBy.to.username : "Someone") : null;
-  const reopenBlockedReason = paidBy
-    ? `Can't reopen: ${paidByName} already marked ${minus(formatStake(paidBy.amount, paidBy.stakeType))} paid. They'd need to undo it first (within 24h).`
-    : null;
+  const reopenBlockedReason =
+    paidBy && amounts
+      ? `Can't reopen: ${paidByName} already marked ${minus(formatStake(amounts.transferAmount.get(paidBy.id) ?? 0, paidBy.stakeType))} paid. They'd need to undo it first (within 24h).`
+      : null;
 
-  const stakeLabel = stakeSummary(bet.stakeType, bet.stakeAmount, insider);
+  const stakeLabel = stakeSummary(bet.stakeType, amounts?.stakeAmount ?? 0, !!amounts);
   const imageUrl = betCardPath(slug, bet);
 
   const header = (
@@ -358,9 +334,9 @@ export default async function BetPage({ params, searchParams }: { params: Promis
     </>
   );
 
-  const debts = bet.transfers.map((t) => ({
+  const debts = (amounts ? bet.transfers : []).map((t) => ({
     id: t.id,
-    amount: t.amount,
+    amount: amounts?.transferAmount.get(t.id) ?? 0,
     stakeType: t.stakeType,
     paidAt: t.paidAt?.toISOString() ?? null,
     canUnmark: canUnmarkPaid(t, me?.id),
@@ -410,7 +386,8 @@ export default async function BetPage({ params, searchParams }: { params: Promis
         ) : (
           <ul className="mt-2 divide-y divide-line rounded-[14px] border border-line bg-surface-1">
             {[...people.entries()]
-              .sort((a, b) => b[1].net - a[1].net)
+              // Outsiders get pick order: sorting by net would leak who came out ahead.
+              .sort((a, b) => (a[1].net == null || b[1].net == null ? 0 : b[1].net - a[1].net))
               .map(([id, p]) => {
                 const s = streaks.get(id);
                 return (
@@ -429,7 +406,7 @@ export default async function BetPage({ params, searchParams }: { params: Promis
                         </span>
                         <span className="block truncate text-label text-ink-2">{p.picks.join(", ")}</span>
                       </span>
-                      {bet.status === "SETTLED" && insider && (
+                      {bet.status === "SETTLED" && p.net != null && (
                         <span className={cn("num-md shrink-0", p.net > 0.004 ? "text-yes" : p.net < -0.004 ? "text-no" : "text-ink-2")}>{minus(formatStake(p.net, bet.stakeType, true))}</span>
                       )}
                     </Link>
@@ -458,7 +435,7 @@ export default async function BetPage({ params, searchParams }: { params: Promis
         </section>
       )}
 
-      {insider && debts.length > 0 && (
+      {amounts && debts.length > 0 && (
         <section className="mt-8">
           <h2 className="mb-3 title-md">Who owes who</h2>
           <DebtList meId={me?.id ?? null} debts={debts} />
@@ -487,7 +464,7 @@ export default async function BetPage({ params, searchParams }: { params: Promis
         audience={audience}
         stakeType={bet.stakeType}
         // Amounts reach the client only for viewers who may see them (§4.6); the slip shows "Stakes private" otherwise.
-        stakeAmount={insider ? bet.stakeAmount : null}
+        stakeAmount={amounts?.stakeAmount ?? null}
         stakeLabel={stakeLabel}
         shareUrl={shareUrl}
         title={bet.title}
