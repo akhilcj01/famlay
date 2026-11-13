@@ -1,0 +1,9 @@
+{
+  "name": "callit-qa",
+  "private": true,
+  "type": "module",
+  "description": "Product QA harness for Callit. Installs Playwright locally; does not touch the app package.json.",
+  "dependencies": {
+    "playwright": "1.65.0"
+  }
+}
