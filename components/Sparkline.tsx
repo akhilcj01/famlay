@@ -1,11 +1,13 @@
 "use client";
 
+import { useHydrated } from "@/lib/use-hydrated";
 import { motion } from "framer-motion";
 import { useId } from "react";
 
 /** Tiny animated odds-history line. `values` are probabilities (0..1), oldest first. */
 export function Sparkline({ values, color, className, height = 18 }: { values: number[]; color: string; className?: string; height?: number }) {
   const id = useId();
+  const hydrated = useHydrated();
   if (values.length < 2) return <div className={className} style={{ height }} aria-hidden />;
   const w = 100;
   const lo = Math.min(...values);
@@ -25,7 +27,7 @@ export function Sparkline({ values, color, className, height = 18 }: { values: n
           <stop offset="100%" stopColor={color} stopOpacity="0" />
         </linearGradient>
       </defs>
-      <motion.path d={area} fill={`url(#${id})`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.6 }} />
+      <motion.path d={area} fill={`url(#${id})`} initial={hydrated ? { opacity: 0 } : false} animate={{ opacity: 1 }} transition={{ duration: 0.6 }} />
       <motion.path
         key={d}
         d={d}
@@ -34,7 +36,7 @@ export function Sparkline({ values, color, className, height = 18 }: { values: n
         strokeWidth={1.5}
         vectorEffect="non-scaling-stroke"
         strokeLinejoin="round"
-        initial={{ pathLength: 0 }}
+        initial={hydrated ? { pathLength: 0 } : false}
         animate={{ pathLength: 1 }}
         transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
       />

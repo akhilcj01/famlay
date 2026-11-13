@@ -1,5 +1,6 @@
 "use client";
 
+import { useHydrated } from "@/lib/use-hydrated";
 import { motion } from "framer-motion";
 import { cn } from "@/lib/util";
 
@@ -8,6 +9,7 @@ export type BadgeView = { id: string; name: string; icon: string; desc: string; 
 const tierRing: Record<string, string> = { bronze: "ring-[#c98a5a]/50", silver: "ring-[#c9d1dc]/50", gold: "ring-gold/60" };
 
 export function BadgeGrid({ badges }: { badges: BadgeView[] }) {
+  const hydrated = useHydrated();
   return (
     <div className="grid grid-cols-3 gap-2">
       {badges.map((b, i) => {
@@ -16,7 +18,7 @@ export function BadgeGrid({ badges }: { badges: BadgeView[] }) {
         return (
           <motion.div
             key={b.id}
-            initial={{ opacity: 0, y: 10 }}
+            initial={hydrated ? { opacity: 0, y: 10 } : false}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: i * 0.03 }}
             className={cn("flex flex-col items-center rounded-2xl border border-line bg-panel p-3 text-center", !on && "opacity-55")}

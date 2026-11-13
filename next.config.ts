@@ -1,4 +1,6 @@
 import type { NextConfig } from "next";
+import { PHASE_PRODUCTION_BUILD, PHASE_PRODUCTION_SERVER } from "next/constants";
+import { checkPublicAppUrl, deployIntended } from "./lib/app-url";
 
 const appHost = (() => {
   try {
@@ -16,8 +18,43 @@ const securityHeaders = [
   ...(process.env.NODE_ENV === "production" ? [{ key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" }] : []),
 ];
 
+/** Share pages: crawlable for link previews (robots.txt allows them) but never indexed. */
+const noindex = [{ key: "X-Robots-Tag", value: "noindex, nofollow" }];
+const SHARE_PATHS = ["/b/:path*", "/join/:path*", "/u/:path*", "/wrapped/:path*", "/rivals/:path*", "/groups/:path*", "/api/og/:path*"];
+
+/**
+ * Crawlers that get blocking (non-streamed) metadata, so og:* tags are in the first HTML chunk.
+ * Next's default list plus the link-preview bots from team/research/link-preview-spec.md 1.3.
+ */
+const PREVIEW_BOTS =
+  /[\w-]+-Google|Google-[\w-]+|Chrome-Lighthouse|Slurp|DuckDuckBot|baiduspider|yandex|sogou|bitlybot|tumblr|vkShare|quora link preview|redditbot|ia_archiver|Bingbot|BingPreview|applebot|facebookexternalhit|facebookcatalog|meta-externalagent|Twitterbot|LinkedInBot|Slackbot|Discordbot|WhatsApp|TelegramBot|Snap URL Preview|Pinterest|SkypeUriPreview|Iframely|Embedly|Yeti|googleweblight/i;
+
+/**
+ * Fail loudly when a production server or a deploy build has no public https origin.
+ * - `next start` (NODE_ENV=production): always, unless CALLIT_LOCAL_PROD=1 for a local smoke run.
+ * - `next build`: only when a deploy is intended (CALLIT_DEPLOY=1, VERCEL, or CI), so the team's
+ *   local `npm run build` with NEXT_PUBLIC_APP_URL=http://localhost:3100 keeps working.
+ * CALLIT_LOCAL_PROD is ignored whenever a deploy is intended.
+ */
+function assertPublicAppUrl(phase: string) {
+  const deploy = deployIntended();
+  const enforce =
+    (phase === PHASE_PRODUCTION_BUILD && deploy) || (phase === PHASE_PRODUCTION_SERVER && (deploy || process.env.CALLIT_LOCAL_PROD !== "1"));
+  if (!enforce) return;
+  const r = checkPublicAppUrl(process.env.NEXT_PUBLIC_APP_URL);
+  if (!r.ok)
+    throw new Error(
+      `\n[callit] ${r.error}\n` +
+        `Production ${phase === PHASE_PRODUCTION_BUILD ? "deploy build" : "server"} refused to start: share links and OG images need a public https origin.\n` +
+        `Set NEXT_PUBLIC_APP_URL=https://your.domain (see .env.example).` +
+        (phase === PHASE_PRODUCTION_SERVER && !deploy ? ` For a local production smoke run only, set CALLIT_LOCAL_PROD=1.` : "") +
+        "\n",
+    );
+}
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  htmlLimitedBots: PREVIEW_BOTS,
   experimental: {
     serverActions: {
       // The public host when running behind a proxy that doesn't forward x-forwarded-host.
@@ -27,9 +64,13 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
+      ...SHARE_PATHS.map((source) => ({ source, headers: noindex })),
       { source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache" }, { key: "Service-Worker-Allowed", value: "/" }] },
     ];
   },
 };
 
-export default nextConfig;
+export default function config(phase: string): NextConfig {
+  assertPublicAppUrl(phase);
+  return nextConfig;
+}

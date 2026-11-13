@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { appUrlStrict, checkPublicAppUrl } from "./app-url";
 
 /**
  * Environment validation. Parsed lazily (first call) so `next build` and tests don't need every
@@ -30,8 +31,10 @@ export function env(): Env {
     const msg = parsed.error.issues.map((i) => `  ${i.path.join(".")}: ${i.message}`).join("\n");
     throw new Error(`Invalid environment:\n${msg}`);
   }
-  if (parsed.data.NODE_ENV === "production" && !parsed.data.NEXT_PUBLIC_APP_URL)
-    console.warn("[env] NEXT_PUBLIC_APP_URL is not set; share links and OG images will use the request host.");
+  if (appUrlStrict()) {
+    const r = checkPublicAppUrl(parsed.data.NEXT_PUBLIC_APP_URL);
+    if (!r.ok) throw new Error(`Invalid environment:\n  NEXT_PUBLIC_APP_URL: ${r.error}`);
+  }
   cached = parsed.data;
   return cached;
 }

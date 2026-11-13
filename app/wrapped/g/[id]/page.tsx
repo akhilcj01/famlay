@@ -4,7 +4,8 @@ import { WrappedStory } from "@/components/WrappedStory";
 import { ButtonLink } from "@/components/ui";
 import { PERIODS } from "@/lib/wrapped";
 import { PERIOD_OPTIONS, groupStory, parsePeriod, parseSlide } from "@/lib/wrapped-data";
-import { absoluteUrl } from "@/lib/url";
+import { shareMetadata, SHARE_ROBOTS } from "@/lib/og";
+import { absoluteUrl, appUrl } from "@/lib/url";
 
 export const dynamic = "force-dynamic";
 
@@ -16,10 +17,16 @@ export async function generateMetadata({ params, searchParams }: P): Promise<Met
   const sp = await searchParams;
   const period = parsePeriod(sp.period);
   const story = await groupStory(id, period);
-  if (!story) return { title: "Wrapped" };
+  if (!story) return { title: "Wrapped", robots: SHARE_ROBOTS };
   const title = `${story.group.emoji} ${story.group.name} · Callit Wrapped · ${PERIODS[period].label}`;
   const image = `/api/og/wrapped?g=${id}&period=${period}&slide=${parseSlide(sp.slide)}`;
-  return { title, openGraph: { title, images: [{ url: image, width: 1200, height: 630 }] }, twitter: { card: "summary_large_image", title, images: [image] } };
+  return shareMetadata({
+    base: await appUrl(),
+    path: `/wrapped/g/${encodeURIComponent(id)}`,
+    title,
+    description: "The group's season on Callit. Make your own.",
+    image: { path: image, alt: title },
+  });
 }
 
 export default async function SharedGroupWrapped({ params, searchParams }: P) {

@@ -1,6 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
+import { useHydrated } from "@/lib/use-hydrated";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { pickAction } from "@/app/actions";
@@ -50,6 +51,7 @@ export function BetBoard({
   slug: string;
 }) {
   const router = useRouter();
+  const hydrated = useHydrated();
   const [pending, setPending] = useState<{ marketId: string; outcomeId: string } | null>(null);
   const [lockedFlash, setLockedFlash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -95,7 +97,7 @@ export function BetBoard({
       {markets.map((m, mi) => (
         <motion.div
           key={m.id}
-          initial={{ opacity: 0, y: 12 }}
+          initial={hydrated ? { opacity: 0, y: 12 } : false}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: mi * 0.06 }}
           className="rounded-2xl border border-line bg-panel p-3"
@@ -134,7 +136,7 @@ export function BetBoard({
                   <span className="mt-2 flex -space-x-1.5">
                     <AnimatePresence>
                       {o.pickers.slice(0, 6).map((p) => (
-                        <motion.span key={p.id} initial={{ scale: 0 }} animate={{ scale: 1 }} title={p.username}>
+                        <motion.span key={p.id} initial={hydrated ? { scale: 0 } : false} animate={{ scale: 1 }} title={p.username}>
                           <Avatar emoji={p.emoji} size="sm" className="!h-6 !w-6 !text-xs ring-2 ring-panel-2" />
                         </motion.span>
                       ))}

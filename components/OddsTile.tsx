@@ -1,6 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
+import { useHydrated } from "@/lib/use-hydrated";
 import { useEffect, useRef, useState } from "react";
 import { formatAmerican } from "@/lib/odds/american";
 import { cn } from "@/lib/util";
@@ -66,6 +67,7 @@ export function OddsTile({
 }) {
   const lit = selected || locked;
   const move = useMove(odds);
+  const hydrated = useHydrated();
   return (
     <motion.button
       type="button"
@@ -113,7 +115,7 @@ export function OddsTile({
         <span className="h-1 flex-1 overflow-hidden rounded-full bg-white/5">
           <motion.span
             className={cn("block h-full rounded-full", toneBar[tone])}
-            initial={{ width: 0 }}
+            initial={false}
             animate={{ width: `${Math.round(prob * 100)}%` }}
             transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
           />
@@ -123,7 +125,7 @@ export function OddsTile({
       {children}
       {locked && (
         <motion.span
-          initial={{ scale: 0, rotate: -30 }}
+          initial={hydrated ? { scale: 0, rotate: -30 } : false}
           animate={{ scale: 1, rotate: 0 }}
           transition={{ type: "spring", stiffness: 500, damping: 18 }}
           className="absolute right-2 top-2 text-sm"

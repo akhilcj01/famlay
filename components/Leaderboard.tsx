@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useHydrated } from "@/lib/use-hydrated";
 import { motion } from "framer-motion";
 import type { Record_ } from "@/lib/stats";
 import { STAKES, type StakeType } from "@/lib/stakes";
@@ -10,6 +11,7 @@ import { StreakFlame } from "./StreakFlame";
 import { Avatar } from "./ui";
 
 export function Leaderboard({ rows, meId }: { rows: { user: { id: string; username: string; emoji: string }; rec: Record_ }[]; meId?: string }) {
+  const hydrated = useHydrated();
   return (
     <div className="overflow-hidden rounded-2xl border border-line bg-panel">
       <div className="grid grid-cols-[28px_1fr_56px_48px] items-center gap-2 border-b border-line px-3.5 py-2 text-[10px] font-semibold uppercase tracking-widest text-mute">
@@ -21,7 +23,7 @@ export function Leaderboard({ rows, meId }: { rows: { user: { id: string; userna
       {rows.map((r, i) => (
         <motion.div
           key={r.user.id}
-          initial={{ opacity: 0, x: -10 }}
+          initial={hydrated ? { opacity: 0, x: -10 } : false}
           animate={{ opacity: 1, x: 0 }}
           transition={{ delay: i * 0.06 }}
           className={cn("border-b border-line/60 px-3.5 py-3 last:border-0", r.user.id === meId && "bg-yes/[0.04]")}

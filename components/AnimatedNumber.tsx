@@ -10,7 +10,7 @@ const PRESETS = {
 };
 
 /**
- * Counter that ticks up from 0 to `value`. Server components must use `preset`
+ * Counter that ticks up from 0 to `value` when it scrolls into view. Server components must use `preset`
  * (functions can't cross the server/client boundary); client callers may pass `format`.
  */
 export function AnimatedNumber({
@@ -29,8 +29,15 @@ export function AnimatedNumber({
   const fmt = format ?? PRESETS[preset];
   const ref = useRef<HTMLSpanElement>(null);
   const inView = useInView(ref, { once: true });
-  const mv = useMotionValue(0);
+  // Start at the real value so server HTML (pre-hydration) shows the number, not "0". After
+  // mount, counters that are still off-screen reset to 0 and tick up when scrolled into view;
+  // counters already on screen keep their value (no flash back to 0).
+  const mv = useMotionValue(value);
   const text = useTransform(mv, (v) => fmt(v));
+  useEffect(() => {
+    const r = ref.current?.getBoundingClientRect();
+    if (r && (r.top >= window.innerHeight || r.bottom <= 0)) mv.set(0);
+  }, []);
   useEffect(() => {
     if (!inView) return;
     const c = animate(mv, value, { duration, ease: [0.16, 1, 0.3, 1] });

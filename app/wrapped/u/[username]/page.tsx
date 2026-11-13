@@ -4,7 +4,8 @@ import { WrappedStory } from "@/components/WrappedStory";
 import { ButtonLink } from "@/components/ui";
 import { PERIODS } from "@/lib/wrapped";
 import { PERIOD_OPTIONS, parsePeriod, parseSlide, userStory } from "@/lib/wrapped-data";
-import { absoluteUrl } from "@/lib/url";
+import { shareMetadata } from "@/lib/og";
+import { absoluteUrl, appUrl } from "@/lib/url";
 
 export const dynamic = "force-dynamic";
 
@@ -17,12 +18,13 @@ export async function generateMetadata({ params, searchParams }: P): Promise<Met
   const slide = parseSlide(sp.slide);
   const title = `${name}'s Callit Wrapped · ${PERIODS[period].label}`;
   const image = `/api/og/wrapped?u=${encodeURIComponent(name)}&period=${period}&slide=${slide}`;
-  return {
+  return shareMetadata({
+    base: await appUrl(),
+    path: `/wrapped/u/${encodeURIComponent(name)}`,
     title,
     description: "Win rate, biggest hit, nemesis and more. Make your own on Callit.",
-    openGraph: { title, images: [{ url: image, width: 1200, height: 630 }] },
-    twitter: { card: "summary_large_image", title, images: [image] },
-  };
+    image: { path: image, alt: title },
+  });
 }
 
 export default async function SharedWrapped({ params, searchParams }: P) {

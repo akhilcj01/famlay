@@ -190,8 +190,8 @@ export function SettlePanel({
             </span>
           </div>
           <div className="mt-1 flex h-1.5 overflow-hidden rounded-full bg-white/5">
-            <motion.div className="bg-yes" initial={{ width: 0 }} animate={{ width: `${(t.confirms / t.eligible) * 100}%` }} />
-            <motion.div className="ml-auto bg-no" initial={{ width: 0 }} animate={{ width: `${(t.disputes / t.eligible) * 100}%` }} />
+            <motion.div className="bg-yes" initial={false} animate={{ width: `${(t.confirms / t.eligible) * 100}%` }} />
+            <motion.div className="ml-auto bg-no" initial={false} animate={{ width: `${(t.disputes / t.eligible) * 100}%` }} />
           </div>
         </div>
         {proposal.votes.some((v) => v.reason) && (

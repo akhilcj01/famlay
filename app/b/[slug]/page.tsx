@@ -20,7 +20,8 @@ import type { Research } from "@/lib/odds/types";
 import { tallyVotes, type VoteChoice } from "@/lib/votes";
 import { STAKES, formatStake, type StakeType } from "@/lib/stakes";
 import { oddsSourceLabel, storedOddsSource } from "@/lib/odds/source";
-import { absoluteUrl } from "@/lib/url";
+import { betCardPath, shareMetadata, SHARE_ROBOTS } from "@/lib/og";
+import { absoluteUrl, appUrl } from "@/lib/url";
 import { safeJson, timeAgo } from "@/lib/util";
 
 export const dynamic = "force-dynamic";
@@ -53,16 +54,17 @@ async function load(slug: string) {
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
-  const bet = await prisma.bet.findUnique({ where: { slug }, include: { creator: { select: { username: true } } } });
-  if (!bet) return { title: "Bet not found" };
-  return {
-    title: bet.title,
-    description: `${bet.creator.username} wants you to pick a side on ${APP.name}.`,
-    openGraph: { title: bet.title, description: `Pick a side on ${APP.name}`, type: "website" },
-    twitter: { card: "summary_large_image", title: bet.title, description: `Pick a side on ${APP.name}` },
-  };
+  const bet = await prisma.bet.findUnique({ where: { slug }, select: { title: true, status: true, updatedAt: true } });
+  if (!bet) return { title: "Bet not found", robots: SHARE_ROBOTS };
+  const done = bet.status === "SETTLED" || bet.status === "VOID";
+  return shareMetadata({
+    base: await appUrl(),
+    path: `/b/${slug}`,
+    title: bet.title.length > 60 ? `${bet.title.slice(0, 59).trimEnd()}…` : bet.title,
+    description: done ? `See how it landed on ${APP.name}` : `Pick a side on ${APP.name}`,
+    image: { path: betCardPath(slug, bet), alt: `${done ? "Result card" : "Bet card"}: ${bet.title.slice(0, 100)}` },
+  });
 }
-
 
 const SOURCE_LABEL: Record<string, string> = {
   math: "🧮 Math model",
@@ -195,7 +197,7 @@ export default async function BetPage({ params, searchParams }: { params: Promis
       )}
 
       <div className="mt-4">
-        <ShareBar url={shareUrl} title={bet.title} highlight={isNew === "1"} />
+        <ShareBar url={shareUrl} title={bet.title} imageUrl={betCardPath(slug, bet)} highlight={isNew === "1"} />
       </div>
 
       <SectionTitle>{open ? "Tap a side, then lock it in" : "Markets"}</SectionTitle>

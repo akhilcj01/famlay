@@ -1,6 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
+import { useHydrated } from "@/lib/use-hydrated";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Slide } from "@/lib/wrapped-slides";
@@ -36,6 +37,7 @@ export function WrappedStory({
 }) {
   const [i, setI] = useState(Math.min(Math.max(0, startAt), slides.length - 1));
   const [paused, setPaused] = useState(false);
+  const hydrated = useHydrated();
   const [copied, setCopied] = useState(false);
   const holdStart = useRef(0);
   const s = slides[i];
@@ -136,10 +138,10 @@ export function WrappedStory({
 
         <div className="pointer-events-none absolute inset-0 opacity-[0.07] [background-image:radial-gradient(circle_at_1px_1px,#fff_1px,transparent_0)] [background-size:18px_18px]" />
 
-        <AnimatePresence mode="wait">
+        <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={s.id}
-            initial={{ opacity: 0, y: 24 }}
+            initial={hydrated ? { opacity: 0, y: 24 } : false}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -24 }}
             transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
@@ -147,22 +149,22 @@ export function WrappedStory({
           >
             <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-mute">{s.kicker}</p>
             {s.emoji && (
-              <motion.p initial={{ scale: 0, rotate: -20 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: "spring", stiffness: 300, damping: 14, delay: 0.1 }} className="mt-4 text-4xl">
+              <motion.p initial={hydrated ? { scale: 0, rotate: -20 } : false} animate={{ scale: 1, rotate: 0 }} transition={{ type: "spring", stiffness: 300, damping: 14, delay: 0.1 }} className="mt-4 text-4xl">
                 {s.emoji}
               </motion.p>
             )}
             <motion.p
-              initial={{ scale: 0.6, opacity: 0 }}
+              initial={hydrated ? { scale: 0.6, opacity: 0 } : false}
               animate={{ scale: 1, opacity: 1 }}
               transition={{ type: "spring", stiffness: 260, damping: 18, delay: 0.15 }}
               className={cn("num mt-3 break-words text-[clamp(44px,15vw,80px)] font-black leading-[0.95] tracking-tight", toneText[s.tone])}
             >
               {s.big}
             </motion.p>
-            <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="mt-3 text-2xl font-black leading-tight">
+            <motion.p initial={hydrated ? { opacity: 0, y: 8 } : false} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="mt-3 text-2xl font-black leading-tight">
               {s.headline}
             </motion.p>
-            <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.45 }} className="mt-2 text-sm text-ink/70">
+            <motion.p initial={hydrated ? { opacity: 0 } : false} animate={{ opacity: 1 }} transition={{ delay: 0.45 }} className="mt-2 text-sm text-ink/70">
               {s.sub}
             </motion.p>
           </motion.div>

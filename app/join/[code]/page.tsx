@@ -1,11 +1,28 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { joinGroupAction } from "@/app/actions";
 import { Avatar, ButtonLink } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { APP } from "@/lib/config";
 import { prisma } from "@/lib/db";
+import { shareMetadata, SHARE_ROBOTS } from "@/lib/og";
+import { appUrl } from "@/lib/url";
 
 export const dynamic = "force-dynamic";
+
+/** Invite preview: group name and member count only, never the roster (link-preview-spec 1.5). */
+export async function generateMetadata({ params }: { params: Promise<{ code: string }> }): Promise<Metadata> {
+  const { code } = await params;
+  const group = await prisma.group.findUnique({ where: { inviteCode: code }, select: { name: true, _count: { select: { members: true } } } });
+  if (!group) return { title: "Invite not found", robots: SHARE_ROBOTS };
+  const n = group._count.members;
+  return shareMetadata({
+    base: await appUrl(),
+    path: `/join/${encodeURIComponent(code)}`,
+    title: `Join ${group.name} on ${APP.name}`,
+    description: n > 1 ? `${n} friends already in. You're invited.` : "You're invited.",
+  });
+}
 
 export default async function Join({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;

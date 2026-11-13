@@ -9,16 +9,20 @@ import { StreakFlame } from "@/components/StreakFlame";
 import { Avatar, ButtonLink, Card, Empty, ResultDots, SectionTitle } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { badgeViews } from "@/lib/badges-view";
+import { APP } from "@/lib/config";
 import { prisma } from "@/lib/db";
+import { shareMetadata } from "@/lib/og";
 import { STAKES, type StakeType } from "@/lib/stakes";
 import { rivalStreaksFor, streakLabel, userRecord } from "@/lib/stats";
+import { appUrl } from "@/lib/url";
 import { cn } from "@/lib/util";
 
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ username: string }> }) {
   const { username } = await params;
-  return { title: decodeURIComponent(username) };
+  const name = decodeURIComponent(username);
+  return shareMetadata({ base: await appUrl(), path: `/u/${encodeURIComponent(name)}`, title: name, description: `${name} on ${APP.name}` });
 }
 
 export default async function Profile({ params }: { params: Promise<{ username: string }> }) {

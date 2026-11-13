@@ -259,7 +259,7 @@ export function Wizard({
         ))}
       </div>
 
-      <AnimatePresence mode="wait" custom={dir}>
+      <AnimatePresence mode="wait" custom={dir} initial={false}>
         <motion.div
           key={`${step}-${template ?? "text"}`}
           custom={dir}
