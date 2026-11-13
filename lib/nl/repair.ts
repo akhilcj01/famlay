@@ -22,6 +22,7 @@ import type { Market, ParsedBet } from "../odds/types";
 import { extractStatedLines, OTHER, type StatedSpread, type StatedTotal } from "./lines";
 import { extract, statedTotal, WINNER_LABEL } from "./parse";
 import { proTeamsIn, resolveTeam, teamsMatching, type ProTeam } from "./proteams";
+import { assignTeams, clubMentions, fcEvent, FC_TEXT, isTeamName, proMentions, teamKeyOf, VIDEO_GAME_TEXT, YES_NO_ASK, type Mention } from "./videogame";
 
 export type RepairCtx = { me?: string; friends?: string[]; vig?: number };
 
@@ -56,7 +57,7 @@ export const isYesNo = (m: Pick<Market, "outcomes">) =>
 const JUNK = /^(friends?|the friends|group|the group|everyone|everybody|all|the field|field|others?|crew|squad|the boys|opponents?|n\/a|na|none|unknown|tbd|someone|somebody|user|the user|bettor|you|him|her|them)$/i;
 /** The speaker is in the text: I/me/we, or a clause that opens with "vs X" ("..., vs TJ"). */
 const SPEAKER = /\b(i|me|my|myself|mine|i'm|im|i'll|ill|i've|ive|i'd|we|us|our|ours)\b|(?:^|[,;.!?]\s*)(?:vs\.?|versus|against)\s/i;
-const VIDEO_GAME = /\b(2k\d*|nba ?2k|madden|fifa|fc ?\d\d|fc\d\d|nhl ?\d\d|mlb the show|the show \d\d|mario|smash|video ?game|xbox|ps5|playstation|switch)\b/i;
+const VIDEO_GAME = VIDEO_GAME_TEXT;
 const H2H_SIGNAL =
   /\b(vs\.?|v\.?|versus|against|race|who|whoever|first to|first one|beat|beats|better than|faster than|winner|wins?|loser|loses|me or|or me|1v1|1 ?on ?1|head to head|h2h|showdown|duel)\b|\b\d+\s*(players|of us|people|ppl|way)\b/i;
 /** "me n tj", "tj and me": two people named together in a game or sport. */
@@ -200,23 +201,105 @@ function resolveSubject(s: StatedSpread, participants: string[], text: string, c
   return { subject, other };
 }
 
+const DRAW = /^(draw|a draw|the draw|tie|a tie|no winner|nobody|no goals?|no goal scored|neither|nobody scores|none)$/i;
+
 /**
- * A two-way moneyline whose sides are the clubs ("Celtics" / "Lakers") on a video-game bet between
- * two players: relabel to "Player (Club)" using "I have/got X" in the text (the other player has
- * the other club). Unchanged when the text does not say who has which club.
+ * Video games: a head-to-head whose sides are the clubs or teams ("Barcelona" / "Real Madrid",
+ * "Celtics" / "Lakers", "Man United -1.5") is really the two people. Each team goes to the person
+ * the text gives it ("I got barca he got madrid", "me (Spurs) vs AJ (Gunners)", "I have Boston"),
+ * else to the people in the order both are listed; the team stays as a label ("Akhil (BAR)") and a
+ * signed handicap tail is kept. A "Draw" outcome on a two-person match is dropped (a draw pushes)
+ * and the rest renormalised, so the people's market is a two-way moneyline (eval-012/013/063-066).
  */
-function clubsToPlayers(m: Market, players: string[], text: string, ctx: RepairCtx): Market {
-  if (!isHeadToHead(m) || m.outcomes.length !== 2 || m.outcomes.some((o) => players.some((p) => sameName(o.label, p)))) return m;
-  const mine = /\b(?:i|me|i'm|im)\s+(?:have|got|get|take|took|am|play|playing|with|on|picked|pick)\s+(?:the\s+)?([\p{L}][\p{L}\p{N}'.-]*)/iu.exec(text)?.[1];
-  if (!mine || !ctx.me || !players.includes(ctx.me)) return m;
-  const club = resolveTeam(mine, proTeamsIn(text));
-  const i = m.outcomes.findIndex((o) => sameName(o.label, mine) || (club != null && sameName(o.label, club.nickname)));
-  if (i < 0) return m;
-  const other = players.find((p) => p !== ctx.me)!;
-  return {
-    ...m,
-    outcomes: m.outcomes.map((o, j) => ({ ...o, label: `${j === i ? ctx.me : other} (${o.label})` })),
+export function teamsToPeople(m: Market, people: string[], text: string, ctx: RepairCtx, vig: number): Market {
+  if (people.length !== 2 || isYesNo(m) || isOverUnder(m) || !(m.kind === "moneyline" || m.kind === "winner")) return m;
+  const rest = m.outcomes.filter((o) => !DRAW.test(o.label.trim()));
+  const isPerson = (l: string) => people.some((p) => sameName(l, p));
+  // A field that mixes clubs and people ("Barca / Madrid / TJ", eval-012's math output): the two people.
+  if (rest.length >= 3 && rest.some((o) => !isPerson(o.label) && teamKeyOf(o.label, text) != null)) {
+    const [a, b] = people.map((p) => rest.find((o) => sameName(o.label, p)));
+    const pA = a && b ? a.prob / (a.prob + b.prob || 1) : hintedProb(people[0], people[1], text, ctx);
+    return {
+      ...buildMarket(m.key, "moneyline", m.label, [
+        { key: "a", label: people[0], prob: clampProb(pA) },
+        { key: "b", label: people[1], prob: 1 - clampProb(pA) },
+      ], vig),
+      oddsSource: m.oddsSource,
+    };
+  }
+  if (rest.length !== 2) return m;
+  const tailOf = (l: string) => {
+    const t = signedTail(l);
+    return t == null ? "" : ` ${fmtSigned(t)}`;
   };
+  let labels: string[];
+  if (rest.every((o) => isPerson(o.label))) {
+    if (rest.length === m.outcomes.length) return m;
+    labels = rest.map((o) => o.label);
+  } else {
+    const keys = rest.map((o) => teamKeyOf(o.label, text));
+    if (keys.some((k) => !k) || keys[0] === keys[1]) return m;
+    const mentions: Mention[] = [...clubMentions(text), ...proMentions(text)].filter((x) => keys.includes(x.key));
+    const owner = assignTeams(text, mentions, people, { me: ctx.me, resolve: (w) => people.find((p) => sameName(p, w)) ?? null });
+    const who = keys.map((k, i) => owner.get(k!) ?? people[i]);
+    if (who[0] === who[1]) return m;
+    const short = (k: string, label: string) => mentions.find((x) => x.key === k)?.label ?? label.replace(SIGNED_TAIL, "").trim();
+    labels = rest.map((o, i) => `${who[i]} (${short(keys[i]!, o.label)})${tailOf(o.label)}`);
+  }
+  const sum = rest.reduce((a, o) => a + o.prob, 0) || 1;
+  return {
+    ...buildMarket(
+      m.key,
+      "moneyline",
+      m.label,
+      rest.map((o, i) => ({ key: m.outcomes.length === 2 ? o.key : i === 0 ? "a" : "b", label: labels[i], prob: clampProb(o.prob / sum) })),
+      vig,
+      { ...(m.line != null ? { line: m.line } : {}), ...(m.unit ? { unit: m.unit } : {}) },
+    ),
+    oddsSource: m.oddsSource,
+  };
+}
+
+/** Stock soccer extras a model adds unasked: [what the market says, what the text must say to want it]. */
+const FC_EXTRAS: [RegExp, RegExp][] = [
+  [/\b(both teams|btts)\b/i, /\b(both teams|btts)\b/i],
+  [/\bclean sheet/i, /\bclean sheet/i],
+  [/\bwins? by \d|\bby \d+\+|\bmargin\b/i, /\bby \d|\bmargin\b/i],
+  [/\bdraw\b/i, /\bdraws?\b|\btie\b/i],
+  [/\bcorners?\b/i, /\bcorners?\b/i],
+  [/\b(yellow|red) cards?\b|\bcards?\b|\bbooking/i, /\bcards?\b|\bbooked\b|\bsent off\b/i],
+  [/\bpossession\b/i, /\bpossession\b/i],
+  [/\bshots?\b/i, /\bshots?\b/i],
+];
+const TOTAL_ASK = /\b(o\s*\/\s*u|ou|over|under|total|how many)\b/i;
+
+/**
+ * Video games: only the markets the text asks for. A model's stock soccer extras (both teams to
+ * score, alt totals, "wins by 2+", clean sheet) go unless the text asks for them; a stated yes/no
+ * leads; a coin-flip on a rare FC event (red card, penalty) takes the event's base rate.
+ */
+function videoGameAsks(markets: Market[], text: string, stated: number[], vig: number): Market[] {
+  const askedTotal = stated.length > 0 || TOTAL_ASK.test(text);
+  const unasked = (m: Market) => {
+    if (m.kind === "total") return !askedTotal || (stated.length > 0 && !stated.includes(m.line ?? NaN));
+    if (m.kind === "prop" || isYesNo(m)) return FC_EXTRAS.some(([says, wants]) => says.test(m.label) && !wants.test(text));
+    return false;
+  };
+  let out = markets.filter((m) => !unasked(m));
+  if (!out.length) out = markets;
+  if (FC_TEXT.test(text)) {
+    out = out.map((m) => {
+      const ev = isYesNo(m) ? fcEvent(m.label) ?? (fcEvent(text) && !/\b(score|goal|win)/i.test(m.label) ? fcEvent(text) : null) : null;
+      const yes = ev ? m.outcomes.find((o) => /^yes/i.test(o.label))! : null;
+      if (!ev || !yes || Math.abs(yes.prob - 0.5) > 0.1) return m;
+      return { ...buildMarket(m.key, m.kind, m.label, m.outcomes.map((o) => ({ key: o.key, label: o.label, prob: /^yes/i.test(o.label) ? ev.p : 1 - ev.p })), vig), oddsSource: m.oddsSource };
+    });
+  }
+  if (YES_NO_ASK.test(text)) {
+    const i = out.findIndex((m) => isYesNo(m));
+    if (i > 0) out = [out[i], ...out.slice(0, i), ...out.slice(i + 1)];
+  }
+  return out;
 }
 
 export function repairBet(bet: ParsedBet, raw: string, ctx: RepairCtx = {}): ParsedBet {
@@ -238,9 +321,24 @@ export function repairBet(bet: ParsedBet, raw: string, ctx: RepairCtx = {}): Par
     if (!names.every((n) => participants.some((p) => sameName(p, n)))) participants = names;
   }
 
+  // ---- 1b. video games: the people are the sides, never the clubs/teams (eval-012/018/063-066) ----
+  if (videoGame) {
+    const known = new Set([ctx.me, ...(ctx.friends ?? [])].filter(Boolean).map((k) => k!.toLowerCase()));
+    const team = (p: string) => !known.has(p.toLowerCase()) && (isTeamName(p, text) || teamKeyOf(p, text) != null);
+    const people = extract(text, ctx).participants.filter((p) => !team(p));
+    const kept = participants.filter((p) => !team(p));
+    participants = people.length >= 2 && kept.length < 2 ? [...people, ...kept.filter((p) => !people.some((q) => sameName(p, q)))] : kept;
+  }
+
   // ---- 2. kinds by outcome shape ("Me" outcome -> the user's name first) ----
   const meLabel = (l: string) => (ctx.me && /^(me|i|myself)$/i.test(l.trim()) ? ctx.me : teamName(l));
   let markets = bet.markets.map((m) => normalizeKind({ ...m, label: teamName(m.label), outcomes: m.outcomes.map((o) => ({ ...o, label: meLabel(o.label) })) }, participants));
+  if (videoGame && participants.length === 2) {
+    markets = markets.map((m) => teamsToPeople(m, participants, text, ctx, vig));
+    // Anything still sided by a club ("Celtics vs the field") cannot settle between the people.
+    const clubSided = (m: Market) => !isYesNo(m) && !isOverUnder(m) && m.outcomes.some((o) => !participants.some((p) => sameName(o.label, p)) && teamKeyOf(o.label, text) != null);
+    if (markets.some((m) => !clubSided(m))) markets = markets.filter((m) => !clubSided(m));
+  }
 
   // ---- 2b. "I take the Celtics ... me vs Jordan" (eval-040): the side is the team, not the friends ----
   const backed = backedTeam(text, teams, videoGame);
@@ -325,8 +423,6 @@ export function repairBet(bet: ParsedBet, raw: string, ctx: RepairCtx = {}): Par
   markets = moneylineFromSpread(markets, teams, vig);
 
   // ---- 4. the head-to-head market ----
-  // Video games: "I have Boston vs AJ" -> a club-labelled moneyline is really the two players.
-  if (videoGame && participants.length === 2) markets = markets.map((m) => clubsToPlayers(m, participants, text, ctx));
   const hasSpread = markets.some((m) => m.key.startsWith("spread"));
   const sides = participants.filter((p) => !JUNK.test(p));
   const competitive = ["sports", "video_games", "board_games", "fitness"].includes(bet.category) || videoGame;
@@ -375,6 +471,8 @@ export function repairBet(bet: ParsedBet, raw: string, ctx: RepairCtx = {}): Par
       });
     }
   }
+
+  if (videoGame) markets = videoGameAsks(markets, text, totals.map((t) => t.line), vig);
 
   // ---- keys stay unique, at most 5 markets ----
   const seen = new Set<string>();
