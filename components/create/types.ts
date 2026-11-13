@@ -3,196 +3,180 @@ import type { ReactNode } from "react";
 /**
  * Callit create-card contracts (DIRECTION §D9).
  *
- * Two layers:
- *  1. `CreateDraft`: the slot shape a voice / text parse fills (cbet's parser on voice-bet and
- *     Growth's parsed-bet JSON map onto it 1:1). Pure data, JSON-serialisable, no React.
- *  2. Component props: presentational only. Components hold no data logic; the parent owns the
- *     draft and passes slices down, callbacks report intent back up.
+ * Section 1 is copied field-for-field from Growth's contract, team/research/voice-to-bet-spec.md
+ * (main d0c221e), which matches cbet's parser in lib/nl/parse.ts. Same names, no aliasing: the
+ * parser's `VoiceBetParse` drops straight into `CreateCardProps.draft`. Do not rename fields here
+ * without changing the spec.
  *
- * Every slot is optional while dictation is in flight; `SlotStatus` drives the "settle into place"
- * animation per section.
+ * Section 2 is presentational props only. Components hold no data logic: the parent owns the
+ * draft and UI state (selected lines, slot status) and passes slices down; callbacks report
+ * intent back up.
  */
 
 /* ------------------------------------------------------------------ */
-/* 1. Draft slots                                                      */
+/* 1. Voice-to-bet parse (voice-to-bet-spec.md, "Output object")       */
 /* ------------------------------------------------------------------ */
 
-/** Category pill ids shown on /new. Presentational; the parser should emit one of these. */
-export type CreateCategoryId =
-  | "video_game"
-  | "pickup_basketball"
-  | "one_v_one"
+export type VoiceSlot = "activity" | "game" | "sides" | "teams" | "record" | "modifiers" | "lines" | "stake";
+
+export type ChanceSource = "laplace" | "laplace+modifier" | "user_set" | "even" | "ai";
+
+export type VoiceSide = {
+  label: string;
+  members?: string[]; // 2v2 or n-person team
+};
+
+export type VoiceTeamLabel = {
+  side: string; // matches a sides[].label or a member name
+  label: string; // club or squad name, never a participant
+};
+
+export type VoiceRecord = {
+  name: string;
+  wins: number;
+  games: number;
+  opponent?: string;
+};
+
+export type VoiceModifier = {
+  text: string;
+  appliesTo: string; // a side label or member
+  kind: "advantage" | "disadvantage";
+};
+
+export type VoiceLineSide = {
+  label: string;
+  chance: number; // 0-1, 6 decimal places
+};
+
+export type VoiceMarketType = "moneyline" | "over_under" | "spread" | "prop" | "yes_no" | "first_to" | "multi_way";
+
+export type VoiceLine = {
+  market_type: VoiceMarketType;
+  label: string;
+  line: number | null;
+  line_on?: string;
+  unit?: string;
+  sides: VoiceLineSide[];
+};
+
+export type VoiceStake = {
+  type: "POINTS" | "MEALS" | "CENTS" | "BRAGGING";
+  amount?: number; // never shown on share surfaces
+};
+
+export type VoiceFollowUp = {
+  question: string; // exactly one question
+  slot: VoiceSlot;
+};
+
+export type VoiceBetParse = {
+  behavior: "create" | "clarify" | "refuse";
+  activity: string | null; // "pickup basketball", "fifa", "golf", ...
+  game: string | null; // "1v1", "2v2", "game to 11", "18 holes", "parlay"
+  sides: VoiceSide[];
+  teams: VoiceTeamLabel[] | null;
+  record: VoiceRecord | null;
+  modifiers: VoiceModifier[];
+  lines: VoiceLine[];
+  stake: VoiceStake | null; // optional; null means bragging rights / POINTS
+  chance: number | null; // 0-1, probability of chanceOn
+  chanceOn: string | null; // record holder, sides[0], a line side, or "parlay"
+  chanceSource: ChanceSource;
+  reasoning: string;
+  followUp: VoiceFollowUp | null;
+};
+
+/* ------------------------------------------------------------------ */
+/* 2. Presentational props                                             */
+/* ------------------------------------------------------------------ */
+
+/** The 9 top-level pills from team/research/bet-types.json (`pills[].id`), in order. */
+export type CreatePillId =
+  | "pickup-basketball"
+  | "hoops-1v1"
+  | "fifa-fc"
   | "golf"
-  | "pool"
   | "poker"
-  | "board_game"
-  | "fantasy"
-  | "sports_game"
-  | "eating"
   | "chores"
-  | "gym"
-  | "running"
+  | "eating"
   | "trivia"
-  | "life"
   | "custom";
 
-/** Phosphor icon keys the category pills understand. */
-export type CreateIconKey =
-  | "game" | "basketball" | "versus" | "golf" | "pool" | "poker" | "board" | "fantasy"
-  | "sports" | "eating" | "chores" | "gym" | "running" | "trivia" | "life" | "custom";
+export type CreatePill = { id: CreatePillId; label: string };
 
-export type CreateCategory = { id: CreateCategoryId; label: string; icon: CreateIconKey };
-
-/** One side of the bet. `people` are display names ("Akhil", "Rohan"); `team` is the club/team they play as. */
-export type DraftSide = {
-  id: string;
-  /** Display label, e.g. "Akhil + Rohan". Defaults to people joined with " + ". */
-  label: string;
-  people: string[];
-  /** e.g. "Barcelona" in FC 26, "Shirts" in pickup. */
-  team?: string;
-};
-
-/** Head-to-head history: `holder` (a side id) won `wins` of the last `n`. */
-export type DraftRecord = {
-  holder: string;
-  wins: number;
-  n: number;
-  /** Original phrase, e.g. "AJ has beat TJ eight out of ten times". */
-  text?: string;
-};
-
-/** A condition that moves the odds, e.g. "AJ is playing on one foot". */
-export type DraftModifier = {
-  id: string;
-  text: string;
-  /** Side id this modifier helps or hurts. */
-  side?: string;
-  direction: "helps" | "hurts" | "neutral";
-};
-
-export type ChanceSource = "record" | "ai" | "user";
-
-/** Per-side percentage. `pct` values across sides sum to 100. */
-export type DraftChance = {
-  bySide: { side: string; pct: number }[];
-  source: ChanceSource;
-  /** One short sentence, e.g. "8 of 10 gives 75%, one foot drops AJ to 38%". */
-  reasoning?: string;
-};
-
-export type LineKind = "winner" | "spread" | "total" | "btts" | "prop" | "custom";
-
-export type DraftLine = {
-  id: string;
-  /** e.g. "Total goals", "Rohan says 'shoot'". */
-  label: string;
-  kind: LineKind;
-  /** Over/under or spread value, e.g. 3.5. */
-  value?: number;
-  /** Display odds, already formatted, e.g. { over: "-120", under: "+100" } or { a: "+150", b: "-150" }. */
-  odds?: Record<string, string>;
-  selected: boolean;
-};
-
-export type FollowUpAnswerType = "text" | "number" | "choice";
-
-export type DraftFollowUp = {
-  id: string;
-  question: string;
-  answerType: FollowUpAnswerType;
-  /** Tap-to-answer pills, e.g. ["Under 5'10", "About the same", "Taller"]. */
-  suggestions?: string[];
-};
-
-export type StakeType = "FUN" | "MONEY" | "MEALS" | "CENTS";
-
-export type DraftStake = { type: StakeType; amount?: number; /** Original phrase, e.g. "loser buys wings". */ text?: string };
-
-export type CreateDraft = {
-  title: string;
-  category: CreateCategoryId;
-  /** Free-form game/activity, e.g. "FC 26", "one-on-one to 11". */
-  game?: string;
-  sides: DraftSide[];
-  record?: DraftRecord;
-  modifiers: DraftModifier[];
-  chance?: DraftChance;
-  lines: DraftLine[];
-  followUp?: DraftFollowUp | null;
-  stake?: DraftStake;
-  source?: "ai" | "rules";
-};
-
-export type SlotKey = "bet" | "who" | "chances" | "lines" | "stake";
-
+/** Per-card-section fill state; drives the "settle into place" motion. */
 export type SlotStatus = "empty" | "filling" | "filled";
 
-export type SlotStatusMap = Partial<Record<SlotKey, SlotStatus>>;
+/** Card sections. `bet` = activity + game + title line; `who` = sides + teams; `chances` = record + modifiers + chance. */
+export type CardSection = "bet" | "who" | "chances" | "lines" | "stake";
 
-/* ------------------------------------------------------------------ */
-/* 2. Component props                                                  */
-/* ------------------------------------------------------------------ */
+export type SlotStatusMap = Partial<Record<CardSection, SlotStatus>>;
 
 export type CategoryPillsProps = {
-  categories: CreateCategory[];
-  selected?: CreateCategoryId | null;
-  onSelect?: (id: CreateCategoryId) => void;
+  pills: CreatePill[];
+  selected?: CreatePillId | null;
+  onSelect?: (id: CreatePillId) => void;
 };
 
 export type BetSectionProps = {
   label: string;
   status: SlotStatus;
+  /** Set when followUp.slot points into this section: section takes the focus ring. */
+  focused?: boolean;
   /** Shows a quiet "Edit" pill when set. */
   onEdit?: () => void;
   children?: ReactNode;
 };
 
 export type SidesPillsProps = {
-  sides: DraftSide[];
+  sides: VoiceSide[];
+  teams?: VoiceTeamLabel[] | null;
   editable?: boolean;
   onAdd?: () => void;
-  onRemove?: (sideId: string) => void;
-  onRename?: (sideId: string, label: string) => void;
+  onRemove?: (label: string) => void;
 };
 
-export type RecordChipProps = {
-  record: DraftRecord;
-  /** Side id to display name. */
-  sideLabel: (sideId: string) => string;
-};
+export type RecordChipProps = { record: VoiceRecord };
 
 export type ModifierPillsProps = {
-  modifiers: DraftModifier[];
-  sideLabel: (sideId: string) => string;
-  onRemove?: (id: string) => void;
+  modifiers: VoiceModifier[];
+  onRemove?: (index: number) => void;
 };
 
 export type ChanceSliderProps = {
-  /** Two-sided slider; for 3+ sides render a read-only split bar. */
-  sides: { id: string; label: string }[];
-  chance: DraftChance;
-  /** Called with the first side's new pct (0-100); parent sets source to "user". */
-  onChange?: (firstSidePct: number) => void;
-  /** Display-only odds per side id, already formatted (e.g. "+163"). */
+  /** Two-way sides; for 3+ sides render a read-only split bar. */
+  sides: VoiceSide[];
+  /** 0-1 probability of `chanceOn` (VoiceBetParse.chance). */
+  chance: number | null;
+  chanceOn: string | null;
+  chanceSource: ChanceSource;
+  reasoning?: string;
+  /** New 0-1 chance for `chanceOn`; the parent sets chanceSource to "user_set". */
+  onChange?: (chance: number) => void;
+  /** Display-only odds per side label, already formatted (e.g. "+186"). */
   odds?: Record<string, string>;
   disabled?: boolean;
 };
 
 export type LinePillsProps = {
-  lines: DraftLine[];
-  onToggle?: (id: string) => void;
+  lines: VoiceLine[];
+  /** Indices into `lines` the user has toggled on; 2+ shows "Parlay N legs". */
+  selected: number[];
+  onToggle?: (index: number) => void;
   onAdd?: () => void;
 };
 
 export type FollowUpPromptProps = {
-  followUp: DraftFollowUp;
+  followUp: VoiceFollowUp;
+  /** Tap-to-answer pills, UI-only (not on the contract). */
+  suggestions?: string[];
   onAnswer?: (text: string) => void;
   onMic?: () => void;
   busy?: boolean;
 };
 
-export type StakePillProps = { stake?: DraftStake; onChange?: (stake: DraftStake) => void };
+export type StakePillProps = { stake: VoiceStake | null; onChange?: (stake: VoiceStake | null) => void };
 
 export type MicState = "idle" | "listening" | "processing";
 
@@ -207,27 +191,44 @@ export type CreateMicProps = {
 };
 
 export type CreateCardProps = {
-  draft: Partial<CreateDraft>;
+  /** Parser output, possibly partial while streaming. */
+  draft: Partial<VoiceBetParse>;
   status: SlotStatusMap;
+  /** Bet title shown in "The bet" section; defaults to a label built from activity/game/sides. */
+  title?: string;
   /** Live transcript or the typed line. */
   transcript?: string;
   mic?: CreateMicProps;
   onTranscriptChange?: (text: string) => void;
-  onEditSlot?: (slot: SlotKey) => void;
-  sidesActions?: Pick<SidesPillsProps, "onAdd" | "onRemove" | "onRename" | "editable">;
-  onChanceChange?: (firstSidePct: number) => void;
+  onEditSection?: (section: CardSection) => void;
+  sidesActions?: Pick<SidesPillsProps, "onAdd" | "onRemove" | "editable">;
+  onChanceChange?: (chance: number) => void;
   odds?: Record<string, string>;
-  onToggleLine?: (id: string) => void;
+  selectedLines?: number[];
+  onToggleLine?: (index: number) => void;
   onAddLine?: () => void;
+  followUpSuggestions?: string[];
   onFollowUpAnswer?: (text: string) => void;
-  onStakeChange?: (stake: DraftStake) => void;
+  onStakeChange?: (stake: VoiceStake | null) => void;
   /** Primary action ("Post the bet"); hidden when absent. */
   onSubmit?: () => void;
   submitLabel?: string;
   busy?: boolean;
 };
 
-/** Laplace starting chance for the record holder: (W+1)/(N+2), as a 0-100 integer. Display helper only. */
-export function recordStartPct(r: Pick<DraftRecord, "wins" | "n">): number {
-  return Math.round(((r.wins + 1) / (r.n + 2)) * 100);
+/** Which card section a follow-up slot focuses. */
+export const SLOT_SECTION: Record<VoiceSlot, CardSection> = {
+  activity: "bet",
+  game: "bet",
+  sides: "who",
+  teams: "who",
+  record: "chances",
+  modifiers: "chances",
+  lines: "lines",
+  stake: "stake",
+};
+
+/** Laplace prior for the record holder, (W+1)/(N+2), 0-1. Display helper only; cbet's lib owns the real math. */
+export function laplace(r: Pick<VoiceRecord, "wins" | "games">): number {
+  return (r.wins + 1) / (r.games + 2);
 }
