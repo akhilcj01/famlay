@@ -3,6 +3,7 @@ import { ActivityList, activityInclude } from "@/components/ActivityList";
 import { Live } from "@/components/Live";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { feedScope } from "@/lib/feed";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Feed" };
@@ -10,18 +11,9 @@ export const metadata = { title: "Feed" };
 export default async function Feed() {
   const user = await getCurrentUser();
   if (!user) redirect("/welcome?next=/feed");
-  const groups = await prisma.groupMember.findMany({ where: { userId: user.id }, select: { groupId: true } });
-  const groupIds = groups.map((g) => g.groupId);
+  // Scoped server-side: the viewer's groups plus people they know (lib/feed.ts).
   const items = await prisma.activity.findMany({
-    where: {
-      OR: [
-        { groupId: { in: groupIds } },
-        { userId: user.id },
-        { bet: { picks: { some: { userId: user.id } } } },
-        { bet: { creatorId: user.id } },
-        { type: "JOINED" },
-      ],
-    },
+    where: await feedScope(prisma, user.id),
     include: activityInclude,
     orderBy: { createdAt: "desc" },
     take: 60,
