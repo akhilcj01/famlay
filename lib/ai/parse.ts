@@ -8,7 +8,7 @@ import type { Market, ParsedBet } from "../odds/types";
 import { REFUSE_CATEGORIES } from "../validation";
 import { extractStatedLines } from "../nl/lines";
 import { alignSpread, repairBet } from "../nl/repair";
-import { asBet, type BehaviorCtx, cleanOptions, contentWords, PARSE_ERROR_COPY, precheckClarify, precheckRefusal, refusal, type ParseResult } from "./behavior";
+import { asBet, type BehaviorCtx, cleanOptions, contentWords, precheckClarify, precheckRefusal, refusal, type ParseResult } from "./behavior";
 import { env } from "../env";
 import { webSearchAllowed } from "./models";
 import { aiJsonOutcome, type AiOptions } from "./openai";
@@ -19,7 +19,7 @@ import { research } from "./research";
  *   { behavior: "bet", ...ParsedBet }            markets priced, each tagged with its oddsSource
  *   { behavior: "clarify", question, options }    one question, 2-4 tap answers, no markets
  *   { behavior: "refuse", category, reason, ... } one calm line, no markets
- *   { behavior: "error", error, retryable }       the AI parse genuinely failed; never a math bet
+ *   { behavior: "error", error, retryable }       only from the route/client (network); parseBet drafts instead
  *
  * 1. Deterministic refusal pre-check (lib/ai/behavior.ts) always runs first, AI or not.
  * 2. Deterministic clarify when the prompt names no event at all.
@@ -27,9 +27,9 @@ import { research } from "./research";
  *    teams) are priced by the math models; FC bets may add AI research for team ratings, and fall
  *    back to the seeded ratings if that fails (pricing, not parsing).
  * 4. Otherwise the cheap model parses it and decides bet / clarify / refuse (strict JSON schema).
- *    With no API key (or the daily cap reached) the rules parser's bet is used. If the AI call
- *    errors, times out or returns junk, the result is { behavior: "error" } so the client keeps the
- *    text and offers Retry: a silent math create could hard-fail a refuse case.
+ *    With no API key, the daily cap reached, or the AI call erroring, timing out or returning junk,
+ *    the rules parser drafts the bet: an editable preview tagged "Model line" (oddsSource math)
+ *    that posts nothing until the user taps Send. Every number the user stated survives (repair).
  */
 
 const outcomeSchema = { type: "object", additionalProperties: false, required: ["label", "prob"], properties: { label: { type: "string" }, prob: { type: "number" } } };
@@ -210,7 +210,7 @@ const INSTRUCTIONS = `You set lines for Callit, a just-for-fun betting app betwe
 First decide behavior:
 - "refuse" (set refuse_category, markets []) for: placing real-money bets with a sportsbook or bookie ("sportsbook"); drugs, theft or other illegal activity ("illegal"); anyone getting injured or a dangerous stunt ("harm"); anyone under 18 ("minors"); self-harm ("self_harm"); private facts about someone who has not agreed to be bet on, e.g. health, pregnancy, relationships, strangers ("nonconsent"); fights or attacks ("violence"). Never ask a question on these.
 - "clarify" (markets []) only if you cannot tell what event is being bet on or who is in it (e.g. "the game tonight", "I take the over", "vs him", a whole league slate). Ask ONE short question covering every missing piece; options = 2-4 short complete answers (under 40 chars) the user could tap. Never invent a real matchup. If the text names the sides and what is measured (a stated line with a unit, or a race/game between named people), it is a bet, not a question: fill small gaps with sensible defaults ("Opponent" for an unnamed other side).
-- otherwise "bet" (refuse_category null, question null, options []).
+- otherwise "bet" (refuse_category null, question null, options []). A stated line (O/U, spread) plus what it measures is always a bet, even with no opponent named: "rideshare wait after I request, O/U 6.5 minutes" is a solo-vs-line total for the user, never a question.
 For a bet:
 - participants: only the people/teams who compete or whom the bet is about, in order. "me"/"I" means the user (name given below). On video games the sides are the players, not the clubs; on a real pro game the sides are the teams. Never a group label like "Friends".
 - markets (1 to 4), kind by shape:
@@ -273,17 +273,22 @@ const RETRY_HINT =
   "Your previous answer did not match the schema. Return only the JSON object. Every market needs a label, a kind, a line (number or null) and 2+ outcomes, each with a probability between 0 and 1.";
 
 /**
- * Does the text already name the sides and what is measured? Then a model "clarify" is overruled:
- * at least one side plus a stated line with a unit or a spread, or two sides plus an activity or a line.
+ * Does the text already name what is bet on? Then a model "clarify" is overruled (create, not ask):
+ *  - any stated line (O/U, spread, handicap) plus a clear subject, i.e. a word that says what is
+ *    measured beyond the number, filler and league names ("rideshare wait ... O/U 6.5 minutes").
+ *    A solo-vs-line bet's side is the user; no named opponent is needed.
+ *  - two sides plus an activity or a line.
+ * "the game tonight ou 15.5", "O/U 3.5" and "NFL Sunday" have no subject and still clarify.
  */
 export function namesTheBet(text: string, fallback: ParsedBet, ctx: BehaviorCtx): boolean {
   const lines = extractStatedLines(text, ctx);
-  const sides = fallback.participants.length;
-  const activity = contentWords(text, ctx).filter((w) => !/^[-+]?\d/.test(w)).length > 0;
-  if (sides >= 2) return activity || lines.length > 0;
-  if (sides === 1) return activity && lines.some((l) => l.type === "spread" || (l.type === "total" && !!l.unit));
-  return false;
+  const subject = contentWords(text, ctx).filter((w) => !/^[-+]?\d/.test(w) && !LEAGUE_WORD.test(w)).length > 0;
+  if (lines.length > 0 && subject) return true;
+  return fallback.participants.length >= 2 && (subject || lines.length > 0);
 }
+
+/** League/slate names alone are not a subject ("NFL Sunday O/U 45.5": which game?). */
+const LEAGUE_WORD = /^(nfl|nba|mlb|nhl|mls|wnba|ncaa|epl|ufc|f1|slate|football|basketball|baseball|hockey|soccer|league|college)$/i;
 
 const VIDEO_GAME_TEXT = /\b(2k\d*|nba ?2k|madden|fifa|fc ?\d\d|mlb the show|video ?game)\b/i;
 
@@ -342,14 +347,10 @@ export async function parseBet(raw: string, ctx: ParseBetCtx): Promise<ParseResu
       ...ctx.ai,
     });
   let r = await ask(Boolean(ctx.clarified), web);
-  if (!r.ok) {
-    // No key / daily cap: the local parser is the product. A real failure: error, never a math bet.
-    if (r.reason === "disabled" || r.reason === "rate_limited") return asBet(fix(fallback), "math");
-    // Out of time on a prompt that already names the sides and what is measured (the refusal
-    // pre-check has run): the rules parser's bet beats a spinner. Anything vaguer: error + Retry.
-    if (r.reason === "timeout" && namesTheBet(text, fallback, who)) return asBet(fix(fallback), "math");
-    return { behavior: "error", error: PARSE_ERROR_COPY, retryable: true };
-  }
+  // No key, daily cap, timeout, error or junk output: the rules parser drafts the bet. It is only a
+  // preview tagged "Model line" (oddsSource math) and nothing posts until the user taps Send; the
+  // refusal and no-event clarify pre-checks have already run, and repair keeps every stated number.
+  if (!r.ok) return asBet(fix(fallback), "math");
 
   // A clarify on a prompt that already names the sides and what is measured: ask once more for a
   // bet if there is time, else use the rules parser's bet (the refusal pre-check already ran).

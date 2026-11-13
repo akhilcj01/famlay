@@ -11,6 +11,8 @@ export const maxDuration = 90;
 /**
  * POST { text, vig?, useAi?, answer? } -> ParseResult (lib/ai/behavior.ts), discriminated on `behavior`:
  *   bet (200, markets each tagged with oddsSource) | clarify (200) | refuse (200) | error (503, retryable).
+ * parseBet itself never returns error: an AI timeout/failure comes back as the rules parser's
+ * "Model line" draft, which posts nothing until the user taps Send.
  * `answer` is the reply to a clarifying question; it is appended to the original text.
  */
 export async function POST(req: Request) {

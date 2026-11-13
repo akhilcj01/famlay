@@ -30,6 +30,14 @@ const STAT_FILLER = new Set(
   "is am are was been be usually normally typically always often goes go went shoots shoot shot shooting hits hit made makes make at about around like roughly maybe prob probably like averages averaging avg hitting from like n and".split(" "),
 );
 
+const SIDE_NOUN = "(team|squad|side|crew|five|group)";
+const TEAM_SIDE = String.raw`(?:(our|my|their|his|her)\s+${SIDE_NOUN}|([\p{L}][\p{L}\p{N}.-]*)['’]s(?:\s+${SIDE_NOUN})?)`;
+/** "our team vs Akhil's", "my squad against TJ's team". At least one side is "<pronoun> <team noun>" or "<Name>'s". */
+const TEAM_PAIR = new RegExp(String.raw`\b${TEAM_SIDE}\s+(?:vs\.?|v\.?|versus|against)\s+${TEAM_SIDE}`, "iu");
+/** "Maya takes the over", "TJ has the under". */
+const PICKER = /\b([\p{L}][\p{L}\p{N}'.-]*)\s+(?:takes|took|has|gets|picks|is on|wants)\s+(?:the\s+)?(?:over|under|yes|no)\b/iu;
+const SPEAKER_RE = /\b(i|me|my|i'm|im|i'll|ill)\b/i;
+
 export type Extracted = {
   text: string;
   category: Category;
@@ -196,14 +204,32 @@ export function extract(raw: string, ctx: ParseCtx = {}): Extracted {
   }
   for (const s of stats) add(s.name, text.indexOf(s.name));
   if (record) add(record.name, text.indexOf(record.name));
-  const participants = found.sort((a, b) => a.at - b.at).map((f) => f.name);
+  let participants = found.sort((a, b) => a.at - b.at).map((f) => f.name);
+
+  // Team sides: "our team vs Akhil's", "my squad vs TJ's team" -> "Our team" / "Akhil's team".
+  const teamPair = TEAM_PAIR.exec(text);
+  if (teamPair) {
+    const g = teamPair.slice(1);
+    const noun = (g[1] ?? g[3] ?? g[5] ?? g[7] ?? "team").toLowerCase();
+    const side = (pron?: string, n?: string, owner?: string, n2?: string) =>
+      pron ? cap(`${pron.toLowerCase()} ${(n ?? noun).toLowerCase()}`) : `${canonicalName(owner!, ctx) ?? cap(owner!)}'s ${(n2 ?? noun).toLowerCase()}`;
+    const a = side(g[0], g[1], g[2], g[3]);
+    const b = side(g[4], g[5], g[6], g[7]);
+    if (a.toLowerCase() !== b.toLowerCase()) participants = [a, b];
+  }
+  // "Maya takes the over": a friend who picks a side is a bettor, not what the bet is about.
+  else if (participants.length === 1) {
+    const picker = PICKER.exec(text)?.[1];
+    if (picker && canonicalName(picker, ctx) === participants[0] && participants[0] !== ctx.me) participants = ctx.me && SPEAKER_RE.test(text) ? [ctx.me] : [];
+  }
 
   // "AJ is way better", "Rishi is favored"
   let favorite: Extracted["favorite"] = null;
-  const favM = /([\p{L}][\p{L}\p{N}'.-]*)\s*(?:\s(?:is|am|are)|'s|'m|'re)\s+(way |much |a lot |clearly |so much )?(better|favored|the favorite|faster|stronger|quicker)\b/iu.exec(text);
+  const favM = /([\p{L}][\p{L}\p{N}'.-]*)\s*(?:\s(?:is|am|are)|'s|'m|'re)\s+(way |much |a lot |clearly |so much )?(better|favored|the favorite|faster|stronger|quicker|bigger|taller)\b/iu.exec(text);
   const usualM = /\b([\p{L}][\p{L}\p{N}'.-]*)\s+(?:usually|always|normally|typically|mostly)\s+(?:win|wins|beat|beats|smoke|smokes|cook|cooks)\b/iu.exec(text);
   if (favM) {
-    const n = canonicalName(favM[1], ctx);
+    const ours = participants.find((p) => /^(our|my) /i.test(p));
+    const n = /^(we|us|our|i|me)$/i.test(favM[1]) && ours ? ours : canonicalName(favM[1], ctx);
     if (n) favorite = { name: n, strength: favM[2] ? 2 : 1 };
   } else if (usualM) {
     const n = canonicalName(usualM[1], ctx);

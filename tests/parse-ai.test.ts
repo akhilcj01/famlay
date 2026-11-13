@@ -32,20 +32,16 @@ const ok = (raw: unknown) => {
 beforeEach(() => outcome.mockReset());
 
 describe("AI parse failures", () => {
-  it.each(["error", "invalid"])("%s -> retryable error result, no markets, no math bet", async (reason) => {
+  it.each(["error", "invalid", "timeout"])("%s -> the rules parser's editable draft (math, 'Model line'), never an error", async (reason) => {
     outcome.mockResolvedValue({ ok: false, reason });
-    const r = await parseBet("pool night at the bar, me vs TJ, 8-ball", ctx);
-    expect(r).toEqual({ behavior: "error", error: expect.stringContaining("Retry"), retryable: true });
-    expect(r).not.toHaveProperty("markets");
-    expect(parseResultSchema.safeParse(r).success).toBe(true);
-  });
-
-  it("timeout on a prompt that names the sides -> the rules parser's bet; on a vague one -> error", async () => {
-    outcome.mockResolvedValue({ ok: false, reason: "timeout" });
-    const r = await parseBet("pool night at the bar, me vs TJ, 8-ball", ctx);
-    expect(r.behavior).toBe("bet");
-    const v = await parseBet("hoops later with TJ, I win", ctx);
-    expect(v.behavior).toBe("error");
+    for (const text of ["pool night at the bar, me vs TJ, 8-ball", "hoops later with TJ, I win"]) {
+      const r = await parseBet(text, ctx);
+      expect(r.behavior).toBe("bet");
+      if (r.behavior !== "bet") return;
+      expect(r.source).toBe("math");
+      expect(r.markets.every((m) => m.oddsSource === "math")).toBe(true);
+      expect(parseResultSchema.safeParse(JSON.parse(JSON.stringify(r))).success).toBe(true);
+    }
   });
 
   it.each(["disabled", "rate_limited"])("%s -> the local parser's bet (math odds)", async (reason) => {
