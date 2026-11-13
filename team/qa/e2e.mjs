@@ -797,7 +797,7 @@ function attachHelpers(runner) {
       try {
         await context.addCookies(await cookiesFromStorage(fx.users.b.storage));
         await page.goto(`/b/${fx.bet.slug}`, { waitUntil: "domcontentloaded" });
-        const tile = page.getByRole("button", { name: /(\d+ percent| at [+\-−]?\d+)/i }).first();
+        const tile = page.getByRole("button", { name: /(\d+ percent| at [+\-−]?\d+| at even)/i }).first();
         await tile.waitFor({ timeout: 15_000 });
         fx.bet.oddsBefore = await tile.innerText();
         await tile.click();
@@ -817,7 +817,7 @@ function attachHelpers(runner) {
       try {
         await context.addCookies(await cookiesFromStorage(fx.users.a.storage));
         await page.goto(`/b/${fx.bet.slug}`, { waitUntil: "domcontentloaded" });
-        const tiles = page.getByRole("button", { name: /(\d+ percent| at [+\-−]?\d+)/i });
+        const tiles = page.getByRole("button", { name: /(\d+ percent| at [+\-−]?\d+| at even)/i });
         const n = await tiles.count();
         fx.bet.oddsAfterB = await tiles.first().innerText().catch(() => "");
         const tile = n > 1 ? tiles.nth(1) : tiles.first();
@@ -865,7 +865,7 @@ function attachHelpers(runner) {
       try {
         await context.addCookies(await cookiesFromStorage(fx.users.b.storage));
         await page.goto(`/b/${fx.bet.slug}`, { waitUntil: "domcontentloaded" });
-        const add = page.getByRole("button", { name: /add (your own )?line/i });
+        const add = page.getByRole("button", { name: /add (a |your own )?line/i });
         if (!(await add.count())) {
           runner.absorb(rec, bucket);
           return { fail: "Add your own line button not found", missing: "propose-line UI", screenshots: [await runner.shot(page, "propose-missing", runner.primarySize)] };
@@ -920,7 +920,7 @@ function attachHelpers(runner) {
     try {
       await context.addCookies(await cookiesFromStorage(fx.users.b.storage));
       await page.goto(`/b/${fx.bet.slug}`, { waitUntil: "domcontentloaded" });
-      const add = page.getByRole("button", { name: /add (your own )?line/i });
+      const add = page.getByRole("button", { name: /add (a |your own )?line/i });
       if (!(await add.count())) return { skip: "propose UI missing" };
       await add.click();
       await page.getByPlaceholder(/airballs|total makes|who scores|the line/i).fill(label).catch(async () => {
@@ -969,7 +969,7 @@ function attachHelpers(runner) {
       try {
         await context.addCookies(await cookiesFromStorage(fx.users.b.storage));
         await page.goto(`/b/${fx.bet.slug}`, { waitUntil: "domcontentloaded" });
-        const add = page.getByRole("button", { name: /add (your own )?line/i });
+        const add = page.getByRole("button", { name: /add (a |your own )?line/i });
         if (!(await add.count())) {
           runner.absorb(rec, bucket);
           return { skip: "propose UI missing" };
@@ -1037,13 +1037,23 @@ function attachHelpers(runner) {
           }
           await open.first().click();
           const markets = page.locator("[data-settle-market]");
+          await markets.first().waitFor({ state: "visible", timeout: 8_000 });
           const n = await markets.count();
           for (let i = 0; i < n; i++) {
-            const btns = markets.nth(i).getByRole("button");
-            if (await btns.count()) await btns.first().click();
+            const radio = markets.nth(i).getByRole("radio").first();
+            await radio.click();
           }
           const put = page.getByRole("button", { name: /put it to a vote|settle & pay out|confirm result|^propose$/i });
-          await put.click();
+          await put.waitFor({ state: "visible", timeout: 8_000 });
+          try {
+            await page.waitForFunction((sel) => {
+              const btn = [...document.querySelectorAll("button")].find((el) => /put it to a vote|settle & pay out|confirm result|^propose$/i.test(el.innerText || ""));
+              return btn && !btn.disabled;
+            }, null, { timeout: 8_000 });
+            await put.click();
+          } catch {
+            await put.click({ force: true, timeout: 5_000 });
+          }
           await page.waitForTimeout(1200);
           shots.push(await runner.shot(page, "settle-proposed", runner.primarySize));
           fx.users[key].storage = await context.storageState();
