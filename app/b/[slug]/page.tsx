@@ -34,6 +34,7 @@ import type { Research } from "@/lib/odds/types";
 import { betCardPath, shareMetadata, SHARE_ROBOTS } from "@/lib/og";
 import { IOU_DISCLAIMER, STAKES, formatStake, isIouStake, isStakeType } from "@/lib/stakes";
 import { leadMomentsFor } from "@/lib/rivalry-load";
+import { myBetResult } from "@/lib/result-view";
 import { rivalStreaksFor, streakLabel } from "@/lib/stats";
 import { absoluteUrl, appUrl } from "@/lib/url";
 import { cn, safeJson, timeAgo } from "@/lib/util";
@@ -248,8 +249,10 @@ export default async function BetPage({ params, searchParams }: { params: Promis
     : null;
 
   const myPicks = bet.markets.flatMap((m) => m.picks.filter((p) => p.userId === me?.id));
-  const myNet = myPicks.reduce((s, p) => s + (amounts?.pickNet.get(p.id) ?? 0), 0);
-  const iWon = bet.status === "SETTLED" && myPicks.some((p) => p.result === "WIN") && myNet >= 0;
+  // "You called it" comes from the viewer's own picks and nets only (lib/result-view.ts).
+  const mine = myBetResult(bet.status, myPicks, (id) => amounts?.pickNet.get(id) ?? 0);
+  const myNet = mine.net;
+  const iWon = mine.won;
 
   // Who's in: each person's picks with the price they locked (net only for insiders).
   const people = new Map<string, { username: string; net: number | null; picks: string[] }>();
@@ -372,11 +375,7 @@ export default async function BetPage({ params, searchParams }: { params: Promis
             won={iWon}
             net={myNet}
             stakeType={bet.stakeType}
-            record={[
-              `${myPicks.filter((p) => p.result === "WIN").length}W`,
-              `${myPicks.filter((p) => p.result === "LOSS").length}L`,
-              ...(myPicks.some((p) => p.result === "PUSH") ? [`${myPicks.filter((p) => p.result === "PUSH").length}P`] : []),
-            ].join(" · ")}
+            record={mine.record}
           />
         </div>
       )}

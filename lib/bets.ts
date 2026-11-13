@@ -452,128 +452,237 @@ function checkResults(bet: BetWithBook, results: Record<string, string>) {
   }
 }
 
-async function applySettlement(db: PrismaClient, bet: BetWithBook, results: Record<string, string>, actorId: string, at: Date, how: string) {
-  const ops = [];
-  let moved = 0;
+/** The results map as it stands on a settled bet (its live markets). */
+function sameResults(bet: BetWithBook, results: Record<string, string>) {
+  const live = bet.markets.filter((m) => m.status === "ACTIVE");
+  return live.length > 0 && live.every((m) => m.result != null && m.result === results[m.id]);
+}
+
+/**
+ * Take the bet's write lock before reading anything, so settles, votes, reopens and voids on one bet
+ * run one at a time: a row lock on Postgres, the database write lock on SQLite. The guard is part of
+ * the UPDATE (status in `statuses`), so a second settle sees count 0 and becomes a no-op / error.
+ */
+async function lockBet(tx: Prisma.TransactionClient, betId: string, statuses: string[], at: Date) {
+  const { count } = await tx.bet.updateMany({ where: { id: betId, status: { in: statuses } }, data: { updatedAt: at } });
+  return count === 1;
+}
+
+/**
+ * Settle every live market inside the caller's transaction (the bet is already locked and OPEN).
+ * Each market settles to exactly one of its own outcomes (by outcome id) or void; a pick is WIN only
+ * when its outcomeId is that outcome. Debts are netted per pair across the bet's markets into one
+ * Transfer per debtor/creditor. Returns the participants (for badges after commit).
+ */
+async function applySettlementTx(
+  tx: Prisma.TransactionClient,
+  bet: BetWithBook,
+  results: Record<string, string>,
+  actorId: string,
+  at: Date,
+  how: string,
+  opts: { clearDispute?: boolean } = {},
+) {
+  checkResults(bet, results);
+  const whole = isCountStake(bet.stakeType);
+  // Unordered pair -> signed amount (positive: lo owes hi).
+  const owe = new Map<string, number>();
   for (const m of bet.markets) {
     if (m.status !== "ACTIVE") {
-      if (m.status === "PROPOSED") ops.push(db.market.update({ where: { id: m.id }, data: { status: "REJECTED" } }));
+      if (m.status === "PROPOSED") await tx.market.update({ where: { id: m.id }, data: { status: "REJECTED" } });
       continue;
     }
     const r = results[m.id];
-    const whole = isCountStake(bet.stakeType);
+    const win = r === "PUSH" ? null : m.outcomes.filter((o) => o.key === r);
+    if (win && win.length !== 1) throw new BetError("Invalid result");
+    const own = new Set(m.outcomes.map((o) => o.id));
+    if (m.picks.some((p) => !own.has(p.outcomeId))) throw new BetError("A pick doesn't belong to its line; refresh and try again");
     const s = settleMarket(
       m.picks.map((p) => {
-        const base = { pickId: p.id, userId: p.userId, outcomeKey: p.outcome.key, stake: p.stake, odds: p.odds };
+        // Compared by outcome id within this market only, never by key across markets.
+        const base = { pickId: p.id, userId: p.userId, outcomeKey: p.outcomeId, stake: p.stake, odds: p.odds };
         if (!whole) return base;
         // Whole units from the locked odds (also fixes picks locked before count stakes were whole).
         const t = stakeTerms(bet.stakeAmount, p.odds, bet.stakeType);
         return { ...base, stake: t.risk, toWin: t.win };
       }),
-      r === "PUSH" ? null : r,
+      win ? win[0].id : null,
       { whole },
     );
-    ops.push(db.market.update({ where: { id: m.id }, data: { result: r } }));
-    for (const res of s.results)
-      ops.push(db.pick.update({ where: { id: res.pickId }, data: { result: res.result, net: res.net, settledAt: at } }));
+    await tx.market.update({ where: { id: m.id }, data: { result: r } });
+    for (const res of s.results) await tx.pick.update({ where: { id: res.pickId }, data: { result: res.result, net: res.net, settledAt: at } });
     for (const t of s.transfers) {
-      moved += t.amount;
-      ops.push(db.transfer.create({ data: { betId: bet.id, fromId: t.from, toId: t.to, amount: t.amount, stakeType: bet.stakeType, createdAt: at } }));
+      if (t.from === t.to) continue;
+      const [lo, hi] = t.from < t.to ? [t.from, t.to] : [t.to, t.from];
+      const k = `${lo}|${hi}`;
+      owe.set(k, (owe.get(k) ?? 0) + (t.from === lo ? t.amount : -t.amount));
     }
   }
-  ops.push(db.bet.update({ where: { id: bet.id }, data: { status: "SETTLED", settledAt: at, updatedAt: at } }));
-  ops.push(
-    db.activity.create({
-      data: {
-        type: "SETTLED",
-        text: `${how} “${bet.title}”${moved > 0 ? ` · ${formatStake(moved, bet.stakeType)} changed hands` : ""}`,
-        userId: actorId,
-        betId: bet.id,
-        groupId: bet.groupId,
-        createdAt: at,
-      },
-    }),
-  );
-  await db.$transaction(ops);
-  await awardBadgesFor(db, participantsOf(bet), at);
+  // Nothing from an earlier settle may survive (reopen clears them; this is belt and braces).
+  await tx.transfer.deleteMany({ where: { betId: bet.id, paidAt: null } });
+  let moved = 0;
+  for (const [k, v] of owe) {
+    const amount = Math.round(Math.abs(v) * 100) / 100;
+    if (amount <= 0) continue;
+    const [lo, hi] = k.split("|");
+    const [fromId, toId] = v > 0 ? [lo, hi] : [hi, lo];
+    moved += amount;
+    await tx.transfer.create({ data: { betId: bet.id, fromId, toId, amount, stakeType: bet.stakeType, createdAt: at } });
+  }
+  await tx.bet.update({
+    where: { id: bet.id },
+    data: { status: "SETTLED", settledAt: at, updatedAt: at, ...(opts.clearDispute ? { disputed: false } : {}) },
+  });
+  // Any other proposal still open is moot now.
+  await tx.settleProposal.updateMany({ where: { betId: bet.id, status: "OPEN" }, data: { status: "WITHDRAWN", closedAt: at } });
+  await tx.activity.create({
+    data: {
+      type: "SETTLED",
+      text: `${how} “${bet.title}”${moved > 0 ? ` · ${formatStake(moved, bet.stakeType)} changed hands` : ""}`,
+      userId: actorId,
+      betId: bet.id,
+      groupId: bet.groupId,
+      createdAt: at,
+    },
+  });
+  return participantsOf(bet);
 }
 
-async function loadBook(db: PrismaClient, betId: string) {
+async function loadBook(db: Db, betId: string) {
   const bet = await db.bet.findUnique({ where: { id: betId }, include: betWithBook });
   if (!bet) throw new BetError("Bet not found");
   return bet;
 }
 
-/** Creator settles directly (settleMode CREATOR). */
+/**
+ * Creator settles directly (settleMode CREATOR). Atomic and idempotent: the OPEN -> SETTLED guard is
+ * taken first inside one transaction, so a double tap or a concurrent request settles once. Repeating
+ * the same result on a settled bet is a no-op; a different one is "Already settled" (reopen first).
+ */
 export async function settleBet(db: PrismaClient, a: { userId: string; betId: string; results: Record<string, string>; at?: Date }) {
-  const bet = await loadBook(db, a.betId);
-  if (bet.creatorId !== a.userId) throw new BetError("Only the creator can settle");
-  if (bet.settleMode === "VOTE") throw new BetError("This bet settles by group vote — propose the result instead");
-  if (bet.status !== "OPEN") throw new BetError("Already settled");
-  checkResults(bet, a.results);
-  await applySettlement(db, bet, a.results, a.userId, a.at ?? new Date(), "settled");
+  const at = a.at ?? new Date();
+  const settled = await db.$transaction(async (tx) => {
+    const open = await lockBet(tx, a.betId, ["OPEN"], at);
+    const bet = await loadBook(tx, a.betId);
+    if (bet.creatorId !== a.userId) throw new BetError("Only the creator can settle");
+    if (bet.settleMode === "VOTE") throw new BetError("This bet settles by group vote — propose the result instead");
+    if (!open) {
+      if (bet.status === "SETTLED" && sameResults(bet, a.results)) return null; // double submit
+      throw new BetError("Already settled");
+    }
+    return applySettlementTx(tx, bet, a.results, a.userId, at, "settled");
+  });
+  if (settled) await awardBadgesFor(db, settled, at);
 }
 
-/** Group vote: a participant proposes the results; the proposer's vote counts as a confirm. */
+/**
+ * Group vote: a participant proposes the results; the proposer's vote counts as a confirm. One open
+ * proposal per bet (checked under the bet's lock); the same person re-sending the same result is a no-op.
+ */
 export async function proposeSettlement(db: PrismaClient, a: { userId: string; betId: string; results: Record<string, string>; at?: Date }) {
-  const bet = await loadBook(db, a.betId);
-  if (bet.status !== "OPEN") throw new BetError("Already settled");
-  if (bet.settleMode !== "VOTE") throw new BetError("Only the creator settles this bet");
-  const participants = participantsOf(bet);
-  if (!participants.includes(a.userId)) throw new BetError("Only people with a pick can propose the result");
-  checkResults(bet, a.results);
-  const open = await db.settleProposal.findFirst({ where: { betId: bet.id, status: "OPEN" } });
-  if (open) throw new BetError("A result is already up for a vote");
   const at = a.at ?? new Date();
-  const proposal = await db.settleProposal.create({
-    data: { betId: bet.id, proposerId: a.userId, results: JSON.stringify(a.results), createdAt: at, votes: { create: { userId: a.userId, vote: "CONFIRM", createdAt: at } } },
-  });
-  await db.activity.create({
-    data: { type: "PROPOSAL", text: `proposed the result for “${bet.title}” — vote to confirm`, userId: a.userId, betId: bet.id, groupId: bet.groupId, createdAt: at },
-  });
-  await touch(db, bet.id);
-  return resolveProposal(db, proposal.id, at);
-}
-
-export async function castVote(db: PrismaClient, a: { userId: string; proposalId: string; vote: VoteChoice; reason?: string; at?: Date }) {
-  const proposal = await db.settleProposal.findUnique({ where: { id: a.proposalId }, include: { bet: { include: betWithBook } } });
-  if (!proposal) throw new BetError("Vote not found");
-  if (proposal.status !== "OPEN") throw new BetError("This vote is closed");
-  if (!participantsOf(proposal.bet).includes(a.userId)) throw new BetError("Only people with a pick can vote");
-  const at = a.at ?? new Date();
-  await db.settleVote.upsert({
-    where: { proposalId_userId: { proposalId: proposal.id, userId: a.userId } },
-    create: { proposalId: proposal.id, userId: a.userId, vote: a.vote, reason: a.reason || null, createdAt: at },
-    update: { vote: a.vote, reason: a.reason || null, createdAt: at },
-  });
-  const bet = proposal.bet;
-  if (a.vote === "DISPUTE") {
-    await db.bet.update({ where: { id: bet.id }, data: { disputed: true } });
-    await db.activity.create({
-      data: { type: "DISPUTE", text: `disputed the result of “${bet.title}”${a.reason ? `: ${a.reason}` : ""}`, userId: a.userId, betId: bet.id, groupId: bet.groupId, createdAt: at },
+  const out = await db.$transaction(async (tx) => {
+    const open = await lockBet(tx, a.betId, ["OPEN"], at);
+    const bet = await loadBook(tx, a.betId);
+    if (!open) throw new BetError("Already settled");
+    if (bet.settleMode !== "VOTE") throw new BetError("Only the creator settles this bet");
+    const participants = participantsOf(bet);
+    if (!participants.includes(a.userId)) throw new BetError("Only people with a pick can propose the result");
+    checkResults(bet, a.results);
+    const pending = await tx.settleProposal.findFirst({ where: { betId: bet.id, status: "OPEN" } });
+    if (pending) {
+      const same = pending.proposerId === a.userId && JSON.stringify(sortKeys(safeJson<Record<string, string>>(pending.results, {}))) === JSON.stringify(sortKeys(a.results));
+      if (same) return { status: "OPEN" as const, settled: null }; // double submit
+      throw new BetError("A result is already up for a vote");
+    }
+    const proposal = await tx.settleProposal.create({
+      data: { betId: bet.id, proposerId: a.userId, results: JSON.stringify(a.results), createdAt: at, votes: { create: { userId: a.userId, vote: "CONFIRM", createdAt: at } } },
     });
-  } else {
-    await db.activity.create({ data: { type: "VOTE", text: `confirmed the result of “${bet.title}”`, userId: a.userId, betId: bet.id, groupId: bet.groupId, createdAt: at } });
-  }
-  await touch(db, bet.id);
-  return resolveProposal(db, proposal.id, at);
+    await tx.activity.create({
+      data: { type: "PROPOSAL", text: `proposed the result for “${bet.title}” — vote to confirm`, userId: a.userId, betId: bet.id, groupId: bet.groupId, createdAt: at },
+    });
+    return resolveProposalTx(tx, proposal.id, at);
+  });
+  if (out.settled) await awardBadgesFor(db, out.settled, at);
+  return out.status;
 }
 
-async function resolveProposal(db: PrismaClient, proposalId: string, at: Date) {
-  const proposal = await db.settleProposal.findUnique({ where: { id: proposalId }, include: { votes: true, bet: { include: betWithBook } } });
-  if (!proposal || proposal.status !== "OPEN") return proposal?.status ?? "OPEN";
+const sortKeys = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)));
+
+/** Does a proposal still name exactly one result for every live market on the bet? */
+function proposalFits(bet: BetWithBook, results: Record<string, string>) {
+  try {
+    checkResults(bet, results);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * One vote per person per proposal (a changed vote replaces the old one). Runs under the bet's lock,
+ * so concurrent confirms can't both settle. Votes on a closed proposal, or on a bet that isn't open,
+ * are refused. A proposal whose lines changed under it is withdrawn instead of settling stale results.
+ */
+export async function castVote(db: PrismaClient, a: { userId: string; proposalId: string; vote: VoteChoice; reason?: string; at?: Date }) {
+  const at = a.at ?? new Date();
+  const head = await db.settleProposal.findUnique({ where: { id: a.proposalId }, select: { betId: true } });
+  if (!head) throw new BetError("Vote not found");
+  const out = await db.$transaction(async (tx) => {
+    await lockBet(tx, head.betId, ["OPEN"], at);
+    const proposal = await tx.settleProposal.findUnique({ where: { id: a.proposalId }, include: { votes: true, bet: { include: betWithBook } } });
+    if (!proposal) throw new BetError("Vote not found");
+    const bet = proposal.bet;
+    if (proposal.status !== "OPEN" || bet.status !== "OPEN") throw new BetError("This vote is closed");
+    if (!participantsOf(bet).includes(a.userId)) throw new BetError("Only people with a pick can vote");
+    if (!proposalFits(bet, safeJson<Record<string, string>>(proposal.results, {}))) {
+      await tx.settleProposal.update({ where: { id: proposal.id }, data: { status: "WITHDRAWN", closedAt: at } });
+      return { status: "STALE" as const, settled: null };
+    }
+    const prior = proposal.votes.find((v) => v.userId === a.userId);
+    await tx.settleVote.upsert({
+      where: { proposalId_userId: { proposalId: proposal.id, userId: a.userId } },
+      create: { proposalId: proposal.id, userId: a.userId, vote: a.vote, reason: a.reason || null, createdAt: at },
+      update: { vote: a.vote, reason: a.reason || null, createdAt: at },
+    });
+    if (prior?.vote !== a.vote) {
+      if (a.vote === "DISPUTE") {
+        await tx.bet.update({ where: { id: bet.id }, data: { disputed: true } });
+        await tx.activity.create({
+          data: { type: "DISPUTE", text: `disputed the result of “${bet.title}”${a.reason ? `: ${a.reason}` : ""}`, userId: a.userId, betId: bet.id, groupId: bet.groupId, createdAt: at },
+        });
+      } else {
+        await tx.activity.create({ data: { type: "VOTE", text: `confirmed the result of “${bet.title}”`, userId: a.userId, betId: bet.id, groupId: bet.groupId, createdAt: at } });
+      }
+    }
+    return resolveProposalTx(tx, proposal.id, at);
+  });
+  if (out.status === "STALE") throw new BetError("The lines changed since this result was proposed. Propose it again.");
+  if (out.settled) await awardBadgesFor(db, out.settled, at);
+  return out.status;
+}
+
+/** Tally an open proposal under the bet's lock: settle on a strict majority, reject once it can't reach one. */
+async function resolveProposalTx(tx: Prisma.TransactionClient, proposalId: string, at: Date) {
+  const proposal = await tx.settleProposal.findUnique({ where: { id: proposalId }, include: { votes: true, bet: { include: betWithBook } } });
+  if (!proposal || proposal.status !== "OPEN") return { status: (proposal?.status ?? "OPEN") as "OPEN" | "ACCEPTED" | "REJECTED", settled: null };
   const tally = tallyVotes(
     participantsOf(proposal.bet),
     proposal.votes.map((v) => ({ userId: v.userId, vote: v.vote as VoteChoice })),
   );
   if (tally.status === "ACCEPTED") {
-    await db.settleProposal.update({ where: { id: proposal.id }, data: { status: "ACCEPTED", closedAt: at } });
-    await applySettlement(db, proposal.bet, safeJson<Record<string, string>>(proposal.results, {}), proposal.proposerId, at, "group-settled");
-  } else if (tally.status === "REJECTED") {
-    await db.settleProposal.update({ where: { id: proposal.id }, data: { status: "REJECTED", closedAt: at } });
-    await db.bet.update({ where: { id: proposal.betId }, data: { disputed: true, updatedAt: at } });
+    const claimed = await tx.settleProposal.updateMany({ where: { id: proposal.id, status: "OPEN" }, data: { status: "ACCEPTED", closedAt: at } });
+    if (claimed.count !== 1 || proposal.bet.status !== "OPEN") throw new BetError("This vote is closed");
+    const settled = await applySettlementTx(tx, proposal.bet, safeJson<Record<string, string>>(proposal.results, {}), proposal.proposerId, at, "group-settled", {
+      clearDispute: true,
+    });
+    return { status: tally.status, settled };
   }
-  return tally.status;
+  if (tally.status === "REJECTED") {
+    await tx.settleProposal.update({ where: { id: proposal.id }, data: { status: "REJECTED", closedAt: at } });
+    await tx.bet.update({ where: { id: proposal.betId }, data: { disputed: true, updatedAt: at } });
+  }
+  return { status: tally.status, settled: null };
 }
 
 /** Flag a result as disputed (any participant). It's a visible social flag; the creator can reopen. */
@@ -595,36 +704,50 @@ export async function clearDispute(db: PrismaClient, a: { userId: string; betId:
   await db.activity.create({ data: { type: "SETTLED", text: `stood by the result of “${bet.title}”`, userId: a.userId, betId: bet.id, groupId: bet.groupId } });
 }
 
-/** Creator reopens a settled bet (e.g. after a dispute). Blocked once any debt is marked paid. */
-export async function reopenBet(db: PrismaClient, a: { userId: string; betId: string }) {
-  const bet = await db.bet.findUnique({ where: { id: a.betId }, include: { transfers: true } });
-  if (!bet) throw new BetError("Bet not found");
-  if (bet.creatorId !== a.userId) throw new BetError("Only the creator can reopen");
-  if (bet.status !== "SETTLED") throw new BetError("Only settled bets can be reopened");
-  if (bet.transfers.some((t) => t.paidAt)) throw new BetError("Someone already paid up on this bet, so it can't be reopened");
-  await db.$transaction([
-    db.transfer.deleteMany({ where: { betId: bet.id } }),
-    db.pick.updateMany({ where: { betId: bet.id }, data: { result: "PENDING", net: 0, settledAt: null } }),
-    db.market.updateMany({ where: { betId: bet.id }, data: { result: null } }),
-    db.settleProposal.updateMany({ where: { betId: bet.id, status: "OPEN" }, data: { status: "WITHDRAWN" } }),
-    db.bet.update({ where: { id: bet.id }, data: { status: "OPEN", settledAt: null, disputed: false, updatedAt: new Date() } }),
-    db.activity.create({ data: { type: "SETTLED", text: `reopened “${bet.title}” to re-settle`, userId: a.userId, betId: bet.id, groupId: bet.groupId } }),
-  ]);
+/**
+ * Creator reopens a settled bet (e.g. after a dispute). Blocked once any debt is marked paid. The
+ * SETTLED -> OPEN guard (no paid debt) is the UPDATE itself, and everything the settle wrote (IOUs,
+ * pick results, market results) is cleared in the same transaction, so a re-settle starts clean.
+ */
+export async function reopenBet(db: PrismaClient, a: { userId: string; betId: string; at?: Date }) {
+  const at = a.at ?? new Date();
+  await db.$transaction(async (tx) => {
+    const { count } = await tx.bet.updateMany({
+      where: { id: a.betId, creatorId: a.userId, status: "SETTLED", transfers: { none: { paidAt: { not: null } } } },
+      data: { status: "OPEN", settledAt: null, disputed: false, updatedAt: at },
+    });
+    const bet = await tx.bet.findUnique({ where: { id: a.betId }, include: { transfers: true } });
+    if (!bet) throw new BetError("Bet not found");
+    if (count !== 1) {
+      if (bet.creatorId !== a.userId) throw new BetError("Only the creator can reopen");
+      if (bet.status !== "SETTLED") throw new BetError("Only settled bets can be reopened");
+      throw new BetError("Someone already paid up on this bet, so it can't be reopened");
+    }
+    await tx.transfer.deleteMany({ where: { betId: bet.id } });
+    await tx.pick.updateMany({ where: { betId: bet.id }, data: { result: "PENDING", net: 0, settledAt: null } });
+    await tx.market.updateMany({ where: { betId: bet.id }, data: { result: null } });
+    await tx.settleProposal.updateMany({ where: { betId: bet.id, status: "OPEN" }, data: { status: "WITHDRAWN", closedAt: at } });
+    await tx.activity.create({ data: { type: "SETTLED", text: `reopened “${bet.title}” to re-settle`, userId: a.userId, betId: bet.id, groupId: bet.groupId, createdAt: at } });
+  });
 }
 
 export async function voidBet(db: PrismaClient, a: { userId: string; betId: string }) {
-  const bet = await db.bet.findUnique({ where: { id: a.betId } });
-  if (!bet) throw new BetError("Bet not found");
-  if (bet.creatorId !== a.userId) throw new BetError("Only the creator can void");
-  if (bet.status !== "OPEN") throw new BetError("Already closed");
   const now = new Date();
-  await db.$transaction([
-    db.pick.updateMany({ where: { betId: bet.id }, data: { result: "PUSH", net: 0, settledAt: now } }),
-    db.market.updateMany({ where: { betId: bet.id }, data: { result: "PUSH" } }),
-    db.settleProposal.updateMany({ where: { betId: bet.id, status: "OPEN" }, data: { status: "WITHDRAWN" } }),
-    db.bet.update({ where: { id: bet.id }, data: { status: "VOID", settledAt: now, updatedAt: now } }),
-    db.activity.create({ data: { type: "SETTLED", text: `voided “${bet.title}”`, userId: a.userId, betId: bet.id, groupId: bet.groupId } }),
-  ]);
+  await db.$transaction(async (tx) => {
+    // Guarded like a settle: only an OPEN bet voids, so a void racing a settle can't half-apply.
+    const { count } = await tx.bet.updateMany({ where: { id: a.betId, creatorId: a.userId, status: "OPEN" }, data: { status: "VOID", settledAt: now, updatedAt: now } });
+    const bet = await tx.bet.findUnique({ where: { id: a.betId } });
+    if (!bet) throw new BetError("Bet not found");
+    if (count !== 1) {
+      if (bet.creatorId !== a.userId) throw new BetError("Only the creator can void");
+      throw new BetError("Already closed");
+    }
+    await tx.transfer.deleteMany({ where: { betId: bet.id, paidAt: null } });
+    await tx.pick.updateMany({ where: { betId: bet.id }, data: { result: "PUSH", net: 0, settledAt: now } });
+    await tx.market.updateMany({ where: { betId: bet.id }, data: { result: "PUSH" } });
+    await tx.settleProposal.updateMany({ where: { betId: bet.id, status: "OPEN" }, data: { status: "WITHDRAWN", closedAt: now } });
+    await tx.activity.create({ data: { type: "SETTLED", text: `voided “${bet.title}”`, userId: a.userId, betId: bet.id, groupId: bet.groupId, createdAt: now } });
+  });
 }
 
 // ---------------- Settling up debts ----------------
