@@ -20,6 +20,7 @@ import {
   reopenBet,
   reviewLine,
   settleBet,
+  switchStakeToPoints,
   unmarkPaid,
   voidBet,
   withdrawLine,
@@ -283,6 +284,23 @@ export async function createGroupAndSendAction(betId: string): Promise<{ ok?: bo
     return { ok: true, group: { id: g.id, name: g.name } };
   } catch (e) {
     return fail(e, "createGroupAndSendAction");
+  }
+}
+
+/**
+ * Creator: switch a posted bet's stake to points (§4.3 slip row). Allowed only while nobody but the
+ * creator has picked; lib/bets.ts re-checks that atomically and answers with friendly copy otherwise.
+ */
+export async function switchStakeToPointsAction(betId: string): Promise<ActionResult> {
+  try {
+    const user = await requireUser();
+    await enforce("write", user.id);
+    const id = zId.parse(betId);
+    await switchStakeToPoints(prisma, { betId: id, userId: user.id });
+    revalidatePath("/", "layout");
+    return { ok: true };
+  } catch (e) {
+    return fail(e, "switchStakeToPointsAction");
   }
 }
 

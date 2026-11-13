@@ -17,7 +17,7 @@ import { SettlePanel, type ProposalView } from "@/components/SettlePanel";
 import { ShareButton } from "@/components/ShareBar";
 import { getCurrentUser } from "@/lib/auth";
 import { APP } from "@/lib/config";
-import { CLOSED_LINE_STATUSES, canUnmarkPaid, participantsOf } from "@/lib/bets";
+import { CLOSED_LINE_STATUSES, canSwitchStakeToPoints, canUnmarkPaid, participantsOf } from "@/lib/bets";
 import { coldStartIdeas } from "@/lib/cold-start";
 import { prisma } from "@/lib/db";
 import { readHoldNonceHash } from "@/lib/hold-cookie";
@@ -480,6 +480,7 @@ export default async function BetPage({ params, searchParams }: { params: Promis
         slug={bet.slug}
         betId={bet.id}
         isCreator={isCreator}
+        canSwitchStake={canSwitchStakeToPoints(bet, me?.id, bet.markets.flatMap((m) => m.picks.map((p) => p.userId)))}
         lineMode={bet.lineMode}
         creatorName={creatorName}
         audience={audience}

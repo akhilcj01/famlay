@@ -10,7 +10,7 @@ import { formatAmerican, priceOutcomes } from "./odds/american";
 import { liveMarket } from "./odds/live";
 import { MARKET_ODDS_SOURCES, type BetInput, type Market, type MarketOddsSource, type Research } from "./odds/types";
 import { settleMarket } from "./settle";
-import { countBase, formatStake, isCountStake, isStakeType, stakeTerms } from "./stakes";
+import { STAKES, countBase, formatStake, isCountStake, isStakeType, stakeTerms } from "./stakes";
 import { randomCode, safeJson } from "./util";
 import { tallyVotes, type VoteChoice } from "./votes";
 
@@ -230,6 +230,50 @@ export async function placePickTx(tx: Prisma.TransactionClient, a: PickArgs) {
     await touch(tx, bet.id);
     return pick;
   }
+}
+
+// ---------------- Stake switch (creator, before anyone else picks) ----------------
+
+export const STAKE_SWITCH_LOCKED = "A friend already picked, so the stake is set for this bet.";
+
+/** May `viewerId` switch this bet's stake to points right now? Mirrors switchStakeToPoints' guard (UI only). */
+export function canSwitchStakeToPoints(bet: { creatorId: string; status: string; stakeType: string }, viewerId: string | null | undefined, pickerIds: string[]): boolean {
+  return !!viewerId && bet.creatorId === viewerId && bet.status === "OPEN" && bet.stakeType !== "POINTS" && pickerIds.every((id) => id === viewerId);
+}
+
+/**
+ * Creator-only: switch a posted bet's stake to points (bragging rights). Only while the bet is open
+ * and nobody but the creator has picked, so nobody locked in on terms that change under them. The
+ * guard is part of the UPDATE itself (a conditional updateMany in a serializable transaction): a
+ * friend's pick racing the switch either lands first (the switch is rejected) or reads the new stake.
+ * The creator's own picks are re-staked at their locked odds. Writes a feed row.
+ */
+export async function switchStakeToPoints(db: PrismaClient, a: { betId: string; userId: string; at?: Date }) {
+  const at = a.at ?? new Date();
+  return db.$transaction(
+    async (tx) => {
+      const bet = await tx.bet.findUnique({ where: { id: a.betId }, select: { id: true, creatorId: true, status: true, stakeType: true, groupId: true } });
+      if (!bet) throw new BetError("Bet not found");
+      if (bet.creatorId !== a.userId) throw new BetError("Only the creator can change the stake");
+      if (bet.status !== "OPEN") throw new BetError("This bet is closed");
+      if (bet.stakeType === "POINTS") throw new BetError("This bet is already for points");
+      const amount = STAKES.POINTS.defaultAmount;
+      const updated = await tx.bet.updateMany({
+        where: { id: bet.id, creatorId: a.userId, status: "OPEN", stakeType: bet.stakeType, picks: { none: { userId: { not: a.userId } } } },
+        data: { stakeType: "POINTS", stakeAmount: amount, updatedAt: at },
+      });
+      if (updated.count !== 1) throw new BetError(STAKE_SWITCH_LOCKED);
+      // Belt and braces: a friend's pick must not have slipped in (then the whole switch rolls back).
+      if (await tx.pick.count({ where: { betId: bet.id, userId: { not: a.userId } } })) throw new BetError(STAKE_SWITCH_LOCKED);
+      const mine = await tx.pick.findMany({ where: { betId: bet.id, userId: a.userId }, select: { id: true, odds: true } });
+      for (const p of mine) await tx.pick.update({ where: { id: p.id }, data: { stake: stakeTerms(amount, p.odds, "POINTS").risk } });
+      await tx.activity.create({
+        data: { type: "STAKE_SWITCHED", text: "switched the stake to points", userId: a.userId, betId: bet.id, groupId: bet.groupId, createdAt: at },
+      });
+      return { stakeType: "POINTS" as const, stakeAmount: amount };
+    },
+    { isolationLevel: "Serializable" },
+  );
 }
 
 // ---------------- User-proposed lines ----------------

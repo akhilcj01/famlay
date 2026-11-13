@@ -30,6 +30,7 @@ export function BetBoard({
   slug,
   betId,
   isCreator,
+  canSwitchStake = false,
   lineMode,
   creatorName,
   audience,
@@ -54,6 +55,8 @@ export function BetBoard({
   slug: string;
   betId: string;
   isCreator: boolean;
+  /** the viewer is the creator and nobody else has picked yet: the slip may offer "Switch to points" */
+  canSwitchStake?: boolean;
   lineMode: string;
   creatorName: string;
   audience: string;
@@ -213,7 +216,7 @@ export function BetBoard({
         </div>
         <SlipRail>
           {leg ? (
-            <PickSlip leg={leg} variant="rail" stakeType={stakeType} stakeAmount={stakeAmount} loggedIn={loggedIn} slug={slug} onCancel={() => setSel(null)} onLocked={(t) => (setSel(null), setTicket(t))} />
+            <PickSlip leg={leg} variant="rail" stakeType={stakeType} stakeAmount={stakeAmount} loggedIn={loggedIn} slug={slug} switchBetId={canSwitchStake ? betId : null} onCancel={() => setSel(null)} onLocked={(t) => (setSel(null), setTicket(t))} />
           ) : ticket ? (
             <Ticket text={ticket} onShare={share} />
           ) : (
@@ -234,7 +237,7 @@ export function BetBoard({
         </SlipRail>
       </div>
 
-      <PickSlip leg={leg} variant="sheet" stakeType={stakeType} stakeAmount={stakeAmount} loggedIn={loggedIn} slug={slug} onCancel={() => setSel(null)} onLocked={(t) => (setSel(null), setTicket(t))} />
+      <PickSlip leg={leg} variant="sheet" stakeType={stakeType} stakeAmount={stakeAmount} loggedIn={loggedIn} slug={slug} switchBetId={canSwitchStake ? betId : null} onCancel={() => setSel(null)} onLocked={(t) => (setSel(null), setTicket(t))} />
 
       {/* Phone: the slip collapses into a "You're in" ticket above the bottom nav. */}
       <AnimatePresence>

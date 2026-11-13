@@ -17,6 +17,7 @@ const ICON: Record<string, string> = {
   PICK: "🔒",
   SETTLED: "⚖️",
   BET_CREATED: "📣",
+  STAKE_SWITCHED: "⚡",
   JOINED: "👋",
   GROUP_JOINED: "🤝",
   GROUP_CREATED: "🏁",

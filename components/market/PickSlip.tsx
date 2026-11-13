@@ -5,10 +5,10 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
-import { pickAction } from "@/app/actions";
+import { pickAction, switchStakeToPointsAction } from "@/app/actions";
 import { countStakeMismatch, fmtOdds, fmtSideLabel, slipOutcome, stakeSummary } from "@/lib/market-view";
 import { DUR, EASE_IN, SPRING_SHEET } from "@/lib/motion";
-import { IOU_DISCLAIMER, isIouStake } from "@/lib/stakes";
+import { IOU_DISCLAIMER, STAKES, isIouStake, isStakeType } from "@/lib/stakes";
 import { cn } from "@/lib/util";
 import type { MarketView, OutcomeView } from "./types";
 
@@ -19,9 +19,9 @@ export type SlipLeg = { market: MarketView; outcome: OutcomeView; /** price when
  * `variant="sheet"` is the phone bottom sheet; `variant="rail"` sits in the sticky desktop rail.
  * The slip never closes silently on an error.
  * Count stakes (meals) show whole units; if they can't match the odds, a quiet row suggests points.
- * `onSwitchToPoints` is only passed where the stake is still editable (the create flow); the bet page
- * shows the row without the action. Why: a bet's stakeType is fixed at create (lib/bets.ts sets it once
- * and app/actions.ts has no action that changes it), so on a live bet the row only explains the rounding.
+ * `switchBetId` is passed on the bet page only for the creator while nobody else has picked: then the
+ * row's "Switch to points" calls switchStakeToPointsAction (the server re-checks the rule atomically).
+ * Everyone else, and the creator once a friend has picked, gets the row as an explanation only.
  */
 export function PickSlip({
   leg,
@@ -32,7 +32,7 @@ export function PickSlip({
   slug,
   onCancel,
   onLocked,
-  onSwitchToPoints,
+  switchBetId,
 }: {
   leg: SlipLeg | null;
   variant: "sheet" | "rail";
@@ -42,10 +42,11 @@ export function PickSlip({
   slug: string;
   onCancel: () => void;
   onLocked: (text: string) => void;
-  onSwitchToPoints?: () => void;
+  /** the bet id when the viewing creator may still switch the stake to points (canSwitchStakeToPoints) */
+  switchBetId?: string | null;
 }) {
   const reduce = useReducedMotion();
-  const body = leg && <SlipBody key={leg.outcome.id} leg={leg} stakeType={stakeType} stakeAmount={stakeAmount} loggedIn={loggedIn} slug={slug} onCancel={onCancel} onLocked={onLocked} onSwitchToPoints={onSwitchToPoints} />;
+  const body = leg && <SlipBody key={leg.outcome.id} leg={leg} stakeType={stakeType} stakeAmount={stakeAmount} loggedIn={loggedIn} slug={slug} onCancel={onCancel} onLocked={onLocked} switchBetId={switchBetId} />;
   if (variant === "rail") return body;
   return (
     <AnimatePresence>
@@ -76,7 +77,7 @@ function SlipBody({
   slug,
   onCancel,
   onLocked,
-  onSwitchToPoints,
+  switchBetId,
 }: {
   leg: SlipLeg;
   stakeType: string;
@@ -85,7 +86,7 @@ function SlipBody({
   slug: string;
   onCancel: () => void;
   onLocked: (text: string) => void;
-  onSwitchToPoints?: () => void;
+  switchBetId?: string | null;
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -106,6 +107,17 @@ function SlipBody({
       }
       if (typeof navigator !== "undefined" && navigator.vibrate) navigator.vibrate(10);
       onLocked(`${fmtSideLabel(outcome.label)} at ${fmtOdds(outcome.odds)}`);
+      router.refresh();
+    });
+  }
+
+  const [switchError, setSwitchError] = useState<string | null>(null);
+  function switchToPoints() {
+    if (!switchBetId || busy) return;
+    setSwitchError(null);
+    start(async () => {
+      const r = await switchStakeToPointsAction(switchBetId);
+      if (r?.error) setSwitchError(r.error);
       router.refresh();
     });
   }
@@ -144,9 +156,14 @@ function SlipBody({
               <dd className="num font-semibold text-no">{lose}</dd>
             </div>
           </dl>
-          {/* Shown whenever stakeTerms(...).suggestPoints is true for the selected price. On the bet page
-              there's no onSwitchToPoints (the stake can't change after create), so it's explanation only. */}
-          {suggestPoints && <SwitchToPointsRow stakeType={stakeType} onSwitch={onSwitchToPoints} />}
+          {/* Shown whenever stakeTerms(...).suggestPoints is true for the selected price. The action is
+              there only for the creator before anyone else picked; otherwise it's explanation only. */}
+          {suggestPoints && !switchError && <SwitchToPointsRow stakeType={stakeType} onSwitch={switchBetId ? switchToPoints : undefined} />}
+          {switchError && (
+            <p className="mt-2 text-label text-ink-2" role="status">
+              {switchError}
+            </p>
+          )}
           <p className="mt-2 text-micro text-ink-3">
             Odds lock at the current price.{isIouStake(stakeType) ? ` ${IOU_DISCLAIMER}.` : ""}
           </p>
@@ -189,8 +206,8 @@ function SlipBody({
 
 /**
  * Quiet row (§4.3): "Whole meals can't match these odds closely. Switch to points". The text button
- * only renders where the stake can still change (the create flow). On a posted bet the stake type is
- * locked (no server action changes it), so the row explains the rounding instead of offering a switch.
+ * only renders where the stake can still change: the create flow, and a posted bet's creator before
+ * any friend has picked. Otherwise the row explains the rounding instead of offering a switch.
  */
 export function SwitchToPointsRow({ stakeType, onSwitch, className }: { stakeType: string; onSwitch?: () => void; className?: string }) {
   const copy = countStakeMismatch(stakeType);
@@ -198,7 +215,7 @@ export function SwitchToPointsRow({ stakeType, onSwitch, className }: { stakeTyp
   return (
     <p className={cn("mt-2 flex flex-wrap items-baseline gap-x-1 text-label text-ink-2", className)}>
       <span>{copy}</span>
-      {!onSwitch && <span>The stake is fixed once a bet is posted.</span>}
+      {!onSwitch && <span>The stake is set for this bet, so it rounds to whole {isStakeType(stakeType) ? STAKES[stakeType].label.toLowerCase() : "units"}.</span>}
       {onSwitch && (
         <button type="button" onClick={onSwitch} className="min-h-11 font-semibold text-ink underline-offset-2 hover:underline">
           Switch to points
