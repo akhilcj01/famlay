@@ -3,7 +3,7 @@
  * DB glue that gathers those facts and records unlocks. Framework-free (takes a PrismaClient)
  * so the seed script and tests can use it.
  */
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { summarizePicks } from "./stats";
 
 export type BadgeFacts = {
@@ -115,7 +115,12 @@ export function evaluateBadges(f: BadgeFacts): string[] {
 
 // ---------------- DB glue ----------------
 
-export async function gatherBadgeFacts(db: PrismaClient, userId: string): Promise<BadgeFacts> {
+type Db = PrismaClient | Prisma.TransactionClient;
+
+/** The feed line awardBadges posts for an unlock. */
+export const badgeUnlockText = (def: BadgeDef) => `unlocked ${def.icon} ${def.name}`;
+
+export async function gatherBadgeFacts(db: Db, userId: string): Promise<BadgeFacts> {
   const [picks, betsCreated, groupsCreated, debtsPaid, linesAdded, memberships] = await Promise.all([
     db.pick.findMany({
       where: { userId },
@@ -183,7 +188,7 @@ export async function gatherBadgeFacts(db: PrismaClient, userId: string): Promis
 }
 
 /** #1 by wins in a group of 3+ members, with at least 5 settled picks there. */
-async function isGroupChamp(db: PrismaClient, groupId: string, userId: string) {
+async function isGroupChamp(db: Db, groupId: string, userId: string) {
   const members = await db.groupMember.count({ where: { groupId } });
   if (members < 3) return false;
   const rows = await db.pick.groupBy({
@@ -220,7 +225,7 @@ export async function awardBadges(db: PrismaClient, userId: string, at = new Dat
         create: { userId, badge: id, unlockedAt: at },
         update: {},
       });
-      await db.activity.create({ data: { type: "BADGE", text: `unlocked ${def.icon} ${def.name}`, userId, createdAt: at } });
+      await db.activity.create({ data: { type: "BADGE", text: badgeUnlockText(def), userId, createdAt: at } });
     }
     return fresh;
   } catch (e) {
@@ -231,4 +236,30 @@ export async function awardBadges(db: PrismaClient, userId: string, at = new Dat
 
 export async function awardBadgesFor(db: PrismaClient, userIds: Iterable<string>, at?: Date) {
   for (const id of new Set(userIds)) await awardBadges(db, id, at);
+}
+
+/**
+ * After paid marks are undone: take back badges those marks earned. A badge goes only if it was
+ * unlocked at or after the earliest undone mark, isn't earned any more, and would still be earned
+ * with the undone marks counted (so the unmark is the reason). Its unlock feed item goes with it.
+ * Runs inside the caller's transaction. `undone` maps debtor id -> the paidAt of each undone mark.
+ */
+export async function revokeUnearnedPaidBadges(db: Db, undone: Map<string, Date[]>): Promise<{ userId: string; badge: string }[]> {
+  const revoked: { userId: string; badge: string }[] = [];
+  for (const [userId, paidAts] of undone) {
+    if (!paidAts.length) continue;
+    const since = new Date(Math.min(...paidAts.map((d) => d.getTime())));
+    const owned = await db.userBadge.findMany({ where: { userId, unlockedAt: { gte: since } } });
+    if (!owned.length) continue;
+    const facts = await gatherBadgeFacts(db, userId);
+    const withMarks: BadgeFacts = { ...facts, debtsPaid: facts.debtsPaid + paidAts.length };
+    for (const ub of owned) {
+      const def = BADGE_BY_ID.get(ub.badge);
+      if (!def || isUnlocked(def, facts) || !isUnlocked(def, withMarks)) continue;
+      await db.userBadge.delete({ where: { id: ub.id } });
+      await db.activity.deleteMany({ where: { userId, type: "BADGE", text: badgeUnlockText(def), createdAt: ub.unlockedAt } });
+      revoked.push({ userId, badge: ub.badge });
+    }
+  }
+  return revoked;
 }

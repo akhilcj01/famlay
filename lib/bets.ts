@@ -4,7 +4,7 @@
  * can reuse it. Callers validate input shape (lib/validation.ts); this file enforces the rules.
  */
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { awardBadges, awardBadgesFor } from "./badges";
+import { awardBadges, awardBadgesFor, revokeUnearnedPaidBadges } from "./badges";
 import { categoryForTemplate, isCategory } from "./categories";
 import { formatAmerican, priceOutcomes } from "./odds/american";
 import { liveMarket } from "./odds/live";
@@ -605,7 +605,7 @@ export function canUnmarkPaid(t: { paidAt: Date | null; paidById: string | null 
   return now.getTime() - t.paidAt.getTime() <= UNMARK_PAID_WINDOW_MS;
 }
 
-/** "Not settled?": the marker undoes a mark-paid within 24h; the debts are open again. */
+/** "Not settled?": the marker undoes a mark-paid within 24h; the debts are open again, and badges those marks unlocked are revoked if no longer earned. */
 export async function unmarkPaid(db: PrismaClient, a: { userId: string; transferIds: string[]; now?: Date }) {
   const now = a.now ?? new Date();
   const ids = [...new Set(a.transferIds)];
@@ -644,6 +644,10 @@ export async function unmarkPaid(db: PrismaClient, a: { userId: string; transfer
       });
     }
     for (const betId of new Set(ts.map((t) => t.betId))) await touch(tx, betId);
+    // Badges these marks unlocked (Settle-Up Saint) go back if they're no longer earned.
+    const undone = new Map<string, Date[]>();
+    for (const t of ts) undone.set(t.fromId, [...(undone.get(t.fromId) ?? []), t.paidAt!]);
+    await revokeUnearnedPaidBadges(tx, undone);
     return count;
   });
 }

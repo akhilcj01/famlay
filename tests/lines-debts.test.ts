@@ -216,3 +216,74 @@ describe("Not settled? (undo mark paid)", () => {
     expect(canUnmarkPaid({ paidAt: null, paidById: null }, "u1")).toBe(false);
   });
 });
+
+describe("unmark paid takes back badges the paid mark earned", () => {
+  let D: string, E: string, n = 0;
+  beforeAll(async () => {
+    const u = (name: string) => db.user.create({ data: { username: name, usernameKey: name, emoji: "😎", email: `${name}@x.test` } });
+    [D, E] = (await Promise.all([u("saint_d"), u("saint_e")])).map((x) => x.id);
+  });
+
+  /** An open debt where D owes E (E creates, D takes a, E takes b, b wins). */
+  async function debt() {
+    const bet = await mk(E, { title: `Saint ${n++}` });
+    const [a, b] = await db.outcome.findMany({ where: { market: { betId: bet.id, status: "ACTIVE" } }, orderBy: { sort: "asc" } });
+    await placePick(db, { userId: D, outcomeId: a.id });
+    await placePick(db, { userId: E, outcomeId: b.id });
+    const ml = await db.market.findFirstOrThrow({ where: { betId: bet.id } });
+    await settleBet(db, { userId: E, betId: bet.id, results: { [ml.id]: "b" } });
+    return db.transfer.findFirstOrThrow({ where: { betId: bet.id, fromId: D } });
+  }
+  const saint = () => db.userBadge.findUnique({ where: { userId_badge: { userId: D, badge: "settle_saint" } } });
+  const saintFeed = () => db.activity.findMany({ where: { userId: D, type: "BADGE", text: { contains: "Settle-Up Saint" } } });
+
+  it("awards Settle-Up Saint on the 5th mark, revokes it (and its feed item) on unmark, keeps other badges", async () => {
+    const ts = [];
+    for (let i = 0; i < 5; i++) ts.push(await debt());
+    const t0 = new Date(Date.now() - 60 * 60 * 1000);
+    for (let i = 0; i < 4; i++) await markPaid(db, { userId: D, transferIds: [ts[i].id], at: new Date(t0.getTime() + i * 1000) });
+    expect(await saint()).toBeNull();
+    const fifth = new Date(t0.getTime() + 10_000);
+    await markPaid(db, { userId: D, transferIds: [ts[4].id], at: fifth });
+    expect((await saint())?.unlockedAt).toEqual(fifth);
+    expect(await saintFeed()).toHaveLength(1);
+    const firstPick = await db.userBadge.findUnique({ where: { userId_badge: { userId: D, badge: "first_pick" } } });
+    expect(firstPick).not.toBeNull();
+
+    await unmarkPaid(db, { userId: D, transferIds: [ts[4].id] });
+    expect(await saint()).toBeNull();
+    expect(await saintFeed()).toHaveLength(0);
+    expect(await db.userBadge.findUnique({ where: { userId_badge: { userId: D, badge: "first_pick" } } })).not.toBeNull();
+
+    // Paying it again earns it back.
+    await markPaid(db, { userId: D, transferIds: [ts[4].id] });
+    expect(await saint()).not.toBeNull();
+    expect(await saintFeed()).toHaveLength(1);
+  });
+
+  it("keeps the badge when the other paid marks still earn it", async () => {
+    // D already has 5 paid; a 6th in a fresh batch, then undo just that one.
+    const t6 = await debt();
+    await markPaid(db, { userId: D, transferIds: [t6.id] });
+    await unmarkPaid(db, { userId: D, transferIds: [t6.id] });
+    expect(await saint()).not.toBeNull();
+    expect(await saintFeed()).toHaveLength(1);
+  });
+
+  it("keeps the badge when one of a batch that unlocked it is undone but 5 remain", async () => {
+    // Reset: D has 5 paid marks; take the badge away so a 2-debt batch below is what unlocks it.
+    const paid = await db.transfer.findMany({ where: { fromId: D, paidAt: { not: null } }, orderBy: { paidAt: "desc" } });
+    expect(paid).toHaveLength(5);
+    const extra = await debt();
+    const batch = new Date();
+    await db.userBadge.deleteMany({ where: { userId: D, badge: "settle_saint" } });
+    await db.activity.deleteMany({ where: { userId: D, type: "BADGE", text: { contains: "Settle-Up Saint" } } });
+    // 4 earlier marks + 2 in this batch = 6; the badge unlocks with the batch. Undoing one leaves 5.
+    await unmarkPaid(db, { userId: D, transferIds: [paid[0].id] });
+    await markPaid(db, { userId: D, transferIds: [paid[0].id, extra.id], at: batch });
+    expect((await saint())?.unlockedAt).toEqual(batch);
+    await unmarkPaid(db, { userId: D, transferIds: [extra.id] });
+    expect(await saint()).not.toBeNull();
+    expect(await saintFeed()).toHaveLength(1);
+  });
+});
