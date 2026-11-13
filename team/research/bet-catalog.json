@@ -1,0 +1,5739 @@
+{
+  "version": 1,
+  "updated": "2026-11-13",
+  "count": 167,
+  "templates": [
+    {
+      "id": "pickup-threes-makes-out-of-20",
+      "category": "pickup-basketball",
+      "title": "Three-point makes out of 20",
+      "example_prompt": "AJ 8/20 threes vs Rishi 12/20, O/U 15.5 makes out of 30",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Who hits more makes",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Combined makes out of 30",
+          "default_line": 15.5,
+          "unit": "makes"
+        },
+        {
+          "type": "prop",
+          "label": "AJ makes out of 20",
+          "default_line": 8.5,
+          "unit": "makes"
+        }
+      ],
+      "inputs_needed": [
+        "attempts",
+        "recent_make_rate",
+        "skill_gap",
+        "spot_up_or_off_dribble"
+      ],
+      "odds_method": "binomial",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging",
+        "meal",
+        "iou"
+      ],
+      "tags": [
+        "pickup",
+        "hoops",
+        "threes",
+        "north-star"
+      ]
+    },
+    {
+      "id": "pickup-game-to-11",
+      "category": "pickup-basketball",
+      "title": "Game to 11, ones and twos",
+      "example_prompt": "Me vs TJ, game to 11 by 1s and 2s, winners out, I should get 2 points",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Game winner",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "spread",
+          "label": "Point handicap",
+          "default_line": -2.5,
+          "unit": "points"
+        },
+        {
+          "type": "over_under",
+          "label": "Total combined points",
+          "default_line": 20.5,
+          "unit": "points"
+        }
+      ],
+      "inputs_needed": [
+        "target_score",
+        "ones_and_twos_or_ones_only",
+        "winners_out",
+        "skill_gap",
+        "recent_head_to_head"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "pickup",
+        "hoops",
+        "1v1"
+      ]
+    },
+    {
+      "id": "pickup-game-to-21",
+      "category": "pickup-basketball",
+      "title": "Game to 21",
+      "example_prompt": "21 on the side court, make it take it, O/U 28.5 total points",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Game winner",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Combined points",
+          "default_line": 28.5,
+          "unit": "points"
+        },
+        {
+          "type": "first_to",
+          "label": "First to 11",
+          "default_line": 11,
+          "unit": "points"
+        }
+      ],
+      "inputs_needed": [
+        "target_score",
+        "make_it_take_it",
+        "skill_gap"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging",
+        "meal",
+        "iou"
+      ],
+      "tags": [
+        "pickup",
+        "hoops"
+      ]
+    },
+    {
+      "id": "pickup-3v3-half-court",
+      "category": "pickup-basketball",
+      "title": "3v3 half court",
+      "example_prompt": "3v3 after work, our team vs Akhil's, game to 15, we are bigger",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Winning team",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "spread",
+          "label": "Team handicap",
+          "default_line": -3.5,
+          "unit": "points"
+        },
+        {
+          "type": "over_under",
+          "label": "Game length",
+          "default_line": 22.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "roster",
+        "target_score",
+        "skill_gap",
+        "court"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "pickup",
+        "hoops",
+        "3v3"
+      ]
+    },
+    {
+      "id": "pickup-5v5-full-court",
+      "category": "pickup-basketball",
+      "title": "5v5 full court run",
+      "example_prompt": "Full court 5s to 15, shirts vs skins, O/U 28.5 combined",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Winning side",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Combined score",
+          "default_line": 28.5,
+          "unit": "points"
+        },
+        {
+          "type": "prop",
+          "label": "First team to 8",
+          "default_line": null,
+          "unit": "winner"
+        }
+      ],
+      "inputs_needed": [
+        "rosters",
+        "target_score",
+        "full_or_half",
+        "skill_gap"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "pickup",
+        "hoops",
+        "5v5"
+      ]
+    },
+    {
+      "id": "pickup-free-throws-out-of-10",
+      "category": "pickup-basketball",
+      "title": "Free throws out of 10",
+      "example_prompt": "Ten free throws each, I usually go 7/10, O/U 13.5 combined",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Who makes more",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Combined makes out of 20",
+          "default_line": 13.5,
+          "unit": "makes"
+        },
+        {
+          "type": "prop",
+          "label": "Either shooter goes 10/10",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "attempts",
+        "recent_make_rate"
+      ],
+      "odds_method": "binomial",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "pickup",
+        "hoops",
+        "ft"
+      ]
+    },
+    {
+      "id": "pickup-first-to-5-baskets",
+      "category": "pickup-basketball",
+      "title": "First to 5 baskets",
+      "example_prompt": "Warmup, first to 5 made midrange jumpers",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "first_to",
+          "label": "First to 5 makes",
+          "default_line": 5,
+          "unit": "baskets"
+        },
+        {
+          "type": "over_under",
+          "label": "Minutes until someone hits 5",
+          "default_line": 4.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "shot_type",
+        "skill_gap"
+      ],
+      "odds_method": "binomial",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "pickup",
+        "hoops"
+      ]
+    },
+    {
+      "id": "pickup-around-the-world",
+      "category": "pickup-basketball",
+      "title": "Around the world",
+      "example_prompt": "Around the world, first to clear all spots, I start on the left wing",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Who finishes first",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Misses before a finish",
+          "default_line": 6.5,
+          "unit": "misses"
+        }
+      ],
+      "inputs_needed": [
+        "spots",
+        "can_you_skip",
+        "skill_gap"
+      ],
+      "odds_method": "user_set",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "pickup",
+        "hoops"
+      ]
+    },
+    {
+      "id": "pickup-horse",
+      "category": "pickup-basketball",
+      "title": "HORSE",
+      "example_prompt": "HORSE on the court, I call trick shots, usually beat TJ",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Winner of HORSE",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Letters the loser finishes with",
+          "default_line": 4.5,
+          "unit": "letters"
+        }
+      ],
+      "inputs_needed": [
+        "recent_head_to_head",
+        "trick_shot_bias"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "pickup",
+        "hoops",
+        "horse"
+      ]
+    },
+    {
+      "id": "pickup-most-dunks-session",
+      "category": "pickup-basketball",
+      "title": "Most dunks in the session",
+      "example_prompt": "Open gym, most dunks in the next 30 minutes, rim is standard height",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Most dunks",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Total dunks in the session",
+          "default_line": 5.5,
+          "unit": "dunks"
+        }
+      ],
+      "inputs_needed": [
+        "session_length",
+        "who_can_dunk"
+      ],
+      "odds_method": "user_set",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "pickup",
+        "hoops"
+      ]
+    },
+    {
+      "id": "pickup-plus-minus-run",
+      "category": "pickup-basketball",
+      "title": "Plus-minus on a run",
+      "example_prompt": "Next full run, is Akhil a plus player, O/U +2.5",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Akhil plus-minus",
+          "default_line": 2.5,
+          "unit": "points"
+        },
+        {
+          "type": "yes_no",
+          "label": "Akhil finishes plus",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "player",
+        "run_length"
+      ],
+      "odds_method": "user_set",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "pickup",
+        "hoops"
+      ]
+    },
+    {
+      "id": "pickup-airballs-game",
+      "category": "pickup-basketball",
+      "title": "Airballs in a game to 11",
+      "example_prompt": "Game to 11, O/U 1.5 airballs between us",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Combined airballs",
+          "default_line": 1.5,
+          "unit": "airballs"
+        },
+        {
+          "type": "prop",
+          "label": "Who airballs first",
+          "default_line": null,
+          "unit": "winner"
+        }
+      ],
+      "inputs_needed": [
+        "target_score"
+      ],
+      "odds_method": "user_set",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "pickup",
+        "hoops"
+      ]
+    },
+    {
+      "id": "pickup-three-in-a-row",
+      "category": "pickup-basketball",
+      "title": "Hit three in a row from a spot",
+      "example_prompt": "Can I hit three straight from the left corner",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Makes three in a row",
+          "default_line": null,
+          "unit": "yes_no"
+        },
+        {
+          "type": "over_under",
+          "label": "Attempts needed to get a streak of 3",
+          "default_line": 8.5,
+          "unit": "attempts"
+        }
+      ],
+      "inputs_needed": [
+        "spot",
+        "recent_make_rate"
+      ],
+      "odds_method": "binomial",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "pickup",
+        "hoops"
+      ]
+    },
+    {
+      "id": "pickup-and-one-count",
+      "category": "pickup-basketball",
+      "title": "And-ones in a 5v5",
+      "example_prompt": "Tonight's 5s, O/U 2.5 and-ones in the game",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "And-ones in the game",
+          "default_line": 2.5,
+          "unit": "and-ones"
+        },
+        {
+          "type": "prop",
+          "label": "Who draws the first and-one",
+          "default_line": null,
+          "unit": "winner"
+        }
+      ],
+      "inputs_needed": [
+        "game_length",
+        "physicality"
+      ],
+      "odds_method": "user_set",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "pickup",
+        "hoops"
+      ]
+    },
+    {
+      "id": "soccer-pickup-5v5",
+      "category": "sports",
+      "title": "Pickup soccer 5v5",
+      "example_prompt": "5v5 at the park, first to 3, our team is slower but better passing",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Winning team",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Total goals",
+          "default_line": 4.5,
+          "unit": "goals"
+        },
+        {
+          "type": "first_to",
+          "label": "First to 2 goals",
+          "default_line": 2,
+          "unit": "goals"
+        }
+      ],
+      "inputs_needed": [
+        "roster",
+        "target_score",
+        "skill_gap",
+        "field_size"
+      ],
+      "odds_method": "poisson",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "soccer",
+        "pickup"
+      ]
+    },
+    {
+      "id": "tennis-set-1v1",
+      "category": "sports",
+      "title": "Tennis one set",
+      "example_prompt": "One set of tennis, I have a better serve, TJ has a better backhand",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Set winner",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Total games in the set",
+          "default_line": 9.5,
+          "unit": "games"
+        },
+        {
+          "type": "spread",
+          "label": "Game handicap",
+          "default_line": -2.5,
+          "unit": "games"
+        }
+      ],
+      "inputs_needed": [
+        "format",
+        "skill_gap",
+        "recent_head_to_head",
+        "surface"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "tennis"
+      ]
+    },
+    {
+      "id": "golf-eighteen-net",
+      "category": "sports",
+      "title": "18 holes net score",
+      "example_prompt": "Saturday 18, I play off 12, Akhil off 8, O/U 165.5 combined gross",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Better net score",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Combined gross strokes",
+          "default_line": 165.5,
+          "unit": "strokes"
+        },
+        {
+          "type": "prop",
+          "label": "Either of us makes a birdie",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "handicaps",
+        "course",
+        "tees"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging",
+        "meal",
+        "iou"
+      ],
+      "tags": [
+        "golf"
+      ]
+    },
+    {
+      "id": "bowling-three-games",
+      "category": "sports",
+      "title": "Bowling three-game series",
+      "example_prompt": "Three games at the alley, my average is 145, O/U 430.5 for me",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Higher series",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Player A series",
+          "default_line": 430.5,
+          "unit": "pins"
+        },
+        {
+          "type": "prop",
+          "label": "Either of us bowls a 200",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "averages",
+        "number_of_games"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "bowling"
+      ]
+    },
+    {
+      "id": "ping-pong-first-to-21",
+      "category": "sports",
+      "title": "Ping pong to 21",
+      "example_prompt": "Ping pong to 21, win by 2, I have won 6 of the last 10",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Game winner",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "spread",
+          "label": "Point handicap",
+          "default_line": -3.5,
+          "unit": "points"
+        },
+        {
+          "type": "over_under",
+          "label": "Combined points",
+          "default_line": 38.5,
+          "unit": "points"
+        }
+      ],
+      "inputs_needed": [
+        "target_score",
+        "win_by",
+        "recent_head_to_head"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "ping-pong"
+      ]
+    },
+    {
+      "id": "pickleball-best-of-three",
+      "category": "sports",
+      "title": "Pickleball best of three",
+      "example_prompt": "Pickleball best of 3 to 11, mixed doubles, we are rustier",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Match winner",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Games played",
+          "default_line": 2.5,
+          "unit": "games"
+        },
+        {
+          "type": "spread",
+          "label": "Points in game 1",
+          "default_line": -2.5,
+          "unit": "points"
+        }
+      ],
+      "inputs_needed": [
+        "format",
+        "partners",
+        "skill_gap"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "pickleball"
+      ]
+    },
+    {
+      "id": "volleyball-beach-to-21",
+      "category": "sports",
+      "title": "Beach volleyball to 21",
+      "example_prompt": "Beach 2s to 21, we have the better setter",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Winning pair",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Total points",
+          "default_line": 38.5,
+          "unit": "points"
+        }
+      ],
+      "inputs_needed": [
+        "format",
+        "skill_gap",
+        "wind"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "volleyball"
+      ]
+    },
+    {
+      "id": "softball-rec-league",
+      "category": "sports",
+      "title": "Rec softball game",
+      "example_prompt": "Thursday rec softball, we are 4-2, O/U 15.5 runs",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Our team wins",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Combined runs",
+          "default_line": 15.5,
+          "unit": "runs"
+        },
+        {
+          "type": "prop",
+          "label": "We score in the first inning",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "records",
+        "pitcher",
+        "field"
+      ],
+      "odds_method": "user_set",
+      "settlement": "external_result",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "softball",
+        "rec"
+      ]
+    },
+    {
+      "id": "flag-football-touchdowns",
+      "category": "sports",
+      "title": "Flag football touchdowns",
+      "example_prompt": "Flag football, O/U 5.5 total TDs, I throw at least one",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Winning team",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Total touchdowns",
+          "default_line": 5.5,
+          "unit": "touchdowns"
+        },
+        {
+          "type": "prop",
+          "label": "Named player throws a TD",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "rosters",
+        "game_length"
+      ],
+      "odds_method": "user_set",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "flag-football"
+      ]
+    },
+    {
+      "id": "running-5k-time",
+      "category": "sports",
+      "title": "5K time",
+      "example_prompt": "Saturday 5K, I usually run 24:30, can I break 24:00",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Finish time",
+          "default_line": 24.0,
+          "unit": "minutes"
+        },
+        {
+          "type": "yes_no",
+          "label": "Breaks 24:00",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "recent_times",
+        "course",
+        "weather"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "running",
+        "5k"
+      ]
+    },
+    {
+      "id": "running-1v1-loop",
+      "category": "sports",
+      "title": "Head-to-head loop run",
+      "example_prompt": "Race the neighborhood loop, about 1.5 miles, I am slower but he has a knee thing",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Who finishes first",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Winning time",
+          "default_line": 11.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "distance",
+        "recent_times",
+        "injuries"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "running"
+      ]
+    },
+    {
+      "id": "swimming-lap-race",
+      "category": "sports",
+      "title": "Pool lap race",
+      "example_prompt": "Four lengths of the rec pool, freestyle, I have the better turn",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Who touches first",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Winning time",
+          "default_line": 2.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "distance",
+        "stroke",
+        "skill_gap"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "swimming"
+      ]
+    },
+    {
+      "id": "climbing-route-send",
+      "category": "sports",
+      "title": "Climbing gym send",
+      "example_prompt": "Can I send the V4 in the corner before we leave, I have three tries so far",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Sends the route this session",
+          "default_line": null,
+          "unit": "yes_no"
+        },
+        {
+          "type": "over_under",
+          "label": "Attempts until a send",
+          "default_line": 4.5,
+          "unit": "attempts"
+        }
+      ],
+      "inputs_needed": [
+        "grade",
+        "attempts_so_far",
+        "session_length"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "climbing"
+      ]
+    },
+    {
+      "id": "pool-table-race-to-3",
+      "category": "sports",
+      "title": "Pool race to 3",
+      "example_prompt": "8-ball, race to 3, I break, he is better at banks",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Match winner",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Total racks",
+          "default_line": 4.5,
+          "unit": "racks"
+        },
+        {
+          "type": "first_to",
+          "label": "First rack winner",
+          "default_line": null,
+          "unit": "winner"
+        }
+      ],
+      "inputs_needed": [
+        "game_type",
+        "who_breaks",
+        "recent_head_to_head"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "pool"
+      ]
+    },
+    {
+      "id": "darts-501",
+      "category": "sports",
+      "title": "Darts 501",
+      "example_prompt": "501, best of 3, I average about 40, O/U 18.5 darts for the first leg",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Match winner",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Darts to finish leg 1",
+          "default_line": 18.5,
+          "unit": "darts"
+        }
+      ],
+      "inputs_needed": [
+        "format",
+        "averages"
+      ],
+      "odds_method": "user_set",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "darts"
+      ]
+    },
+    {
+      "id": "spikeball-to-21",
+      "category": "sports",
+      "title": "Spikeball to 21",
+      "example_prompt": "Spikeball to 21, we have never played them, they look more athletic",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Winning pair",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Total points",
+          "default_line": 38.5,
+          "unit": "points"
+        }
+      ],
+      "inputs_needed": [
+        "skill_gap",
+        "wind"
+      ],
+      "odds_method": "user_set",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "spikeball"
+      ]
+    },
+    {
+      "id": "watch-nfl-game",
+      "category": "sports",
+      "title": "Watch the NFL game",
+      "example_prompt": "Cowboys at Eagles this Sunday, I want the under and Philadelphia moneyline",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Game winner",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "spread",
+          "label": "Point spread",
+          "default_line": -2.5,
+          "unit": "points"
+        },
+        {
+          "type": "over_under",
+          "label": "Total points",
+          "default_line": 45.5,
+          "unit": "points"
+        }
+      ],
+      "inputs_needed": [
+        "teams",
+        "start_time",
+        "listed_line"
+      ],
+      "odds_method": "reference_api",
+      "settlement": "external_result",
+      "stakes_suggested": [
+        "bragging",
+        "meal",
+        "iou"
+      ],
+      "tags": [
+        "nfl",
+        "watch-party",
+        "reference"
+      ]
+    },
+    {
+      "id": "watch-nba-game",
+      "category": "sports",
+      "title": "Watch the NBA game",
+      "example_prompt": "Lakers Celtics tonight, O/U 224.5, I will take Boston -3.5",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Game winner",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "spread",
+          "label": "Point spread",
+          "default_line": -3.5,
+          "unit": "points"
+        },
+        {
+          "type": "over_under",
+          "label": "Total points",
+          "default_line": 224.5,
+          "unit": "points"
+        }
+      ],
+      "inputs_needed": [
+        "teams",
+        "start_time",
+        "listed_line",
+        "injuries"
+      ],
+      "odds_method": "reference_api",
+      "settlement": "external_result",
+      "stakes_suggested": [
+        "bragging",
+        "meal",
+        "iou"
+      ],
+      "tags": [
+        "nba",
+        "watch-party",
+        "reference"
+      ]
+    },
+    {
+      "id": "watch-soccer-match",
+      "category": "sports",
+      "title": "Watch a soccer match",
+      "example_prompt": "City vs Arsenal, 3-way, O/U 2.5, both teams to score",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "1X2 result",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Total goals",
+          "default_line": 2.5,
+          "unit": "goals"
+        },
+        {
+          "type": "prop",
+          "label": "Both teams to score",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "teams",
+        "competition",
+        "listed_line"
+      ],
+      "odds_method": "reference_api",
+      "settlement": "external_result",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "soccer",
+        "epl",
+        "reference"
+      ]
+    },
+    {
+      "id": "cornhole-to-21",
+      "category": "sports",
+      "title": "Cornhole to 21",
+      "example_prompt": "Backyard cornhole to 21, cancellation scoring, I bag better",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Game winner",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Innings to finish",
+          "default_line": 12.5,
+          "unit": "innings"
+        }
+      ],
+      "inputs_needed": [
+        "scoring_rules",
+        "skill_gap"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "cornhole"
+      ]
+    },
+    {
+      "id": "fc26-clubs-1v1",
+      "category": "video-games",
+      "title": "FC 26 club vs club",
+      "example_prompt": "FC 26, Barca vs Madrid, I am better than TJ, O/U 3.5 goals",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Match result including draw",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Total goals",
+          "default_line": 3.5,
+          "unit": "goals"
+        },
+        {
+          "type": "spread",
+          "label": "Goal handicap",
+          "default_line": -1.0,
+          "unit": "goals"
+        }
+      ],
+      "inputs_needed": [
+        "clubs",
+        "game_mode",
+        "skill_gap",
+        "half_length",
+        "recent_head_to_head"
+      ],
+      "odds_method": "poisson",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "fc26",
+        "soccer-game",
+        "north-star"
+      ]
+    },
+    {
+      "id": "fc26-first-scorer",
+      "category": "video-games",
+      "title": "FC 26 first scorer",
+      "example_prompt": "FC 26 kick-off, first scorer anytime, I have the better attack",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "prop",
+          "label": "First scorer",
+          "default_line": null,
+          "unit": "player"
+        },
+        {
+          "type": "yes_no",
+          "label": "A goal in the first 15 in-game minutes",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "clubs",
+        "lineups",
+        "half_length"
+      ],
+      "odds_method": "poisson",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "fc26",
+        "prop"
+      ]
+    },
+    {
+      "id": "fc26-clean-sheet",
+      "category": "video-games",
+      "title": "FC 26 clean sheet",
+      "example_prompt": "FC 26, can I keep a clean sheet with Atletico",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Clean sheet",
+          "default_line": null,
+          "unit": "yes_no"
+        },
+        {
+          "type": "over_under",
+          "label": "Goals conceded",
+          "default_line": 0.5,
+          "unit": "goals"
+        }
+      ],
+      "inputs_needed": [
+        "clubs",
+        "skill_gap",
+        "difficulty"
+      ],
+      "odds_method": "poisson",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "fc26"
+      ]
+    },
+    {
+      "id": "fc26-best-of-three",
+      "category": "video-games",
+      "title": "FC 26 best of three",
+      "example_prompt": "FC 26, best of 3, same clubs, I won 7 of last 10",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Series winner",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Total goals in the series",
+          "default_line": 9.5,
+          "unit": "goals"
+        }
+      ],
+      "inputs_needed": [
+        "clubs",
+        "recent_head_to_head",
+        "skill_gap"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging",
+        "meal",
+        "iou"
+      ],
+      "tags": [
+        "fc26",
+        "series"
+      ]
+    },
+    {
+      "id": "fc26-ultimate-team",
+      "category": "video-games",
+      "title": "FC 26 Ultimate Team friendly",
+      "example_prompt": "FC 26 UT friendly, my 88 rated squad vs his 91, O/U 3.5",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Winner",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Total goals",
+          "default_line": 3.5,
+          "unit": "goals"
+        }
+      ],
+      "inputs_needed": [
+        "squad_ratings",
+        "skill_gap"
+      ],
+      "odds_method": "poisson",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "fc26",
+        "ultimate-team"
+      ]
+    },
+    {
+      "id": "fc26-corners-cards",
+      "category": "video-games",
+      "title": "FC 26 corners and cards",
+      "example_prompt": "FC 26, O/U 8.5 corners and will there be a red card",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Total corners",
+          "default_line": 8.5,
+          "unit": "corners"
+        },
+        {
+          "type": "yes_no",
+          "label": "A red card is shown",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "clubs",
+        "commentary_style"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "fc26",
+        "props"
+      ]
+    },
+    {
+      "id": "fc26-both-teams-score",
+      "category": "video-games",
+      "title": "FC 26 both teams to score",
+      "example_prompt": "FC 26 clubs, both teams to score, O/U 3.5",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Both teams to score",
+          "default_line": null,
+          "unit": "yes_no"
+        },
+        {
+          "type": "over_under",
+          "label": "Total goals",
+          "default_line": 3.5,
+          "unit": "goals"
+        }
+      ],
+      "inputs_needed": [
+        "clubs",
+        "skill_gap"
+      ],
+      "odds_method": "poisson",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "fc26"
+      ]
+    },
+    {
+      "id": "fc26-career-match",
+      "category": "video-games",
+      "title": "FC 26 career mode match",
+      "example_prompt": "FC 26 career, I manage Brighton vs Liverpool at home, world class difficulty",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Match result",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Total goals",
+          "default_line": 3.5,
+          "unit": "goals"
+        }
+      ],
+      "inputs_needed": [
+        "clubs",
+        "difficulty",
+        "home_or_away"
+      ],
+      "odds_method": "poisson",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "fc26",
+        "career"
+      ]
+    },
+    {
+      "id": "nba2k-myteam-game",
+      "category": "video-games",
+      "title": "NBA 2K MyTEAM game",
+      "example_prompt": "2K MyTEAM, my squad is slightly worse, O/U 215.5 points",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Winner",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "spread",
+          "label": "Point spread",
+          "default_line": -4.5,
+          "unit": "points"
+        },
+        {
+          "type": "over_under",
+          "label": "Total points",
+          "default_line": 215.5,
+          "unit": "points"
+        }
+      ],
+      "inputs_needed": [
+        "squad_ratings",
+        "quarter_length",
+        "skill_gap"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "nba2k",
+        "myteam"
+      ]
+    },
+    {
+      "id": "nba2k-play-now-teams",
+      "category": "video-games",
+      "title": "NBA 2K Play Now teams",
+      "example_prompt": "2K Play Now, Celtics vs Lakers, 5-minute quarters, I have Boston",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Winner",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "spread",
+          "label": "Point spread",
+          "default_line": -3.5,
+          "unit": "points"
+        },
+        {
+          "type": "over_under",
+          "label": "Total points",
+          "default_line": 118.5,
+          "unit": "points"
+        }
+      ],
+      "inputs_needed": [
+        "teams",
+        "quarter_length",
+        "skill_gap"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "nba2k",
+        "play-now"
+      ]
+    },
+    {
+      "id": "nba2k-first-to-20",
+      "category": "video-games",
+      "title": "NBA 2K first to 20",
+      "example_prompt": "2K, first team to 20 points, I will take the Warriors",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "first_to",
+          "label": "First to 20",
+          "default_line": 20,
+          "unit": "points"
+        },
+        {
+          "type": "over_under",
+          "label": "Game clock when 20 is hit",
+          "default_line": 4.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "teams",
+        "quarter_length"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "nba2k"
+      ]
+    },
+    {
+      "id": "nba2k-player-points",
+      "category": "video-games",
+      "title": "NBA 2K player points",
+      "example_prompt": "2K, my lead scorer O/U 28.5 points in this game",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Player points",
+          "default_line": 28.5,
+          "unit": "points"
+        },
+        {
+          "type": "prop",
+          "label": "Player records a double-double",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "player",
+        "quarter_length",
+        "difficulty"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "nba2k",
+        "prop"
+      ]
+    },
+    {
+      "id": "nba2k-three-point-contest",
+      "category": "video-games",
+      "title": "NBA 2K 3-point contest",
+      "example_prompt": "2K 3-point contest, O/U 16.5 makes each, higher score wins",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Higher score",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Combined makes",
+          "default_line": 30.5,
+          "unit": "makes"
+        }
+      ],
+      "inputs_needed": [
+        "players_used"
+      ],
+      "odds_method": "binomial",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "nba2k",
+        "contest"
+      ]
+    },
+    {
+      "id": "nba2k-park-2v2",
+      "category": "video-games",
+      "title": "NBA 2K Park 2v2",
+      "example_prompt": "2K Park 2v2, first to 21, we have the better rec player",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Winning pair",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Losing team score",
+          "default_line": 15.5,
+          "unit": "points"
+        }
+      ],
+      "inputs_needed": [
+        "builds",
+        "skill_gap"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "nba2k",
+        "park"
+      ]
+    },
+    {
+      "id": "smash-best-of-5",
+      "category": "video-games",
+      "title": "Smash Ultimate best of 5",
+      "example_prompt": "Smash Ultimate, best of 5, I main Fox, he mains Steve, 3-stock",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Set winner",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Games played",
+          "default_line": 4.5,
+          "unit": "games"
+        },
+        {
+          "type": "spread",
+          "label": "Game handicap",
+          "default_line": -1.5,
+          "unit": "games"
+        }
+      ],
+      "inputs_needed": [
+        "characters",
+        "stocks",
+        "recent_head_to_head",
+        "stage_ban"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "smash",
+        "ultimate"
+      ]
+    },
+    {
+      "id": "smash-four-player-free-for-all",
+      "category": "video-games",
+      "title": "Smash four-player FFA",
+      "example_prompt": "Smash FFA, 4 of us, 8 minutes, winner is most KOs",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Highest KOs",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Total KOs in the lobby",
+          "default_line": 18.5,
+          "unit": "kos"
+        }
+      ],
+      "inputs_needed": [
+        "players",
+        "items_on",
+        "time_or_stocks"
+      ],
+      "odds_method": "user_set",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "smash",
+        "ffa"
+      ]
+    },
+    {
+      "id": "smash-first-stock",
+      "category": "video-games",
+      "title": "Smash first stock",
+      "example_prompt": "Smash, who takes the first stock in game 1",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "first_to",
+          "label": "First stock",
+          "default_line": 1,
+          "unit": "stock"
+        },
+        {
+          "type": "over_under",
+          "label": "Percent on the loser at first death",
+          "default_line": 90.5,
+          "unit": "percent"
+        }
+      ],
+      "inputs_needed": [
+        "characters"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "smash"
+      ]
+    },
+    {
+      "id": "smash-no-items-final-destination",
+      "category": "video-games",
+      "title": "Smash FD no items",
+      "example_prompt": "Smash, Final Destination, no items, 3-stock, I am the underdog",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Winner",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Stocks remaining for the winner",
+          "default_line": 1.5,
+          "unit": "stocks"
+        }
+      ],
+      "inputs_needed": [
+        "characters",
+        "skill_gap"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "smash"
+      ]
+    },
+    {
+      "id": "smash-counterpick-game",
+      "category": "video-games",
+      "title": "Smash counterpick game",
+      "example_prompt": "Smash game 3 counterpick, he bans my best stage, can I still take it",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "I win the counterpick game",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "characters",
+        "stage",
+        "series_score"
+      ],
+      "odds_method": "user_set",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "smash"
+      ]
+    },
+    {
+      "id": "smash-sd-count",
+      "category": "video-games",
+      "title": "Smash self-destructs",
+      "example_prompt": "Smash set, O/U 1.5 self-destructs across five games",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Self-destructs in the set",
+          "default_line": 1.5,
+          "unit": "sds"
+        }
+      ],
+      "inputs_needed": [
+        "characters",
+        "games_in_set"
+      ],
+      "odds_method": "user_set",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "smash"
+      ]
+    },
+    {
+      "id": "mario-kart-4-player-cup",
+      "category": "video-games",
+      "title": "Mario Kart four-player cup",
+      "example_prompt": "Mario Kart, 4 of us, Mushroom Cup 150cc, I usually come 2nd",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Cup winner",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Winner's cup points",
+          "default_line": 48.5,
+          "unit": "points"
+        },
+        {
+          "type": "prop",
+          "label": "Someone falls off Rainbow Road at least once",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "players",
+        "cc",
+        "cup",
+        "items"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "mario-kart",
+        "cup"
+      ]
+    },
+    {
+      "id": "mario-kart-1v1-race",
+      "category": "video-games",
+      "title": "Mario Kart 1v1 race",
+      "example_prompt": "Mario Kart, one race on Rainbow Road 150cc, I pick Yoshi",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Race winner",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Margin of victory",
+          "default_line": 3.5,
+          "unit": "seconds"
+        }
+      ],
+      "inputs_needed": [
+        "track",
+        "cc",
+        "characters",
+        "skill_gap"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "mario-kart"
+      ]
+    },
+    {
+      "id": "mario-kart-first-to-3-wins",
+      "category": "video-games",
+      "title": "Mario Kart first to 3 race wins",
+      "example_prompt": "Mario Kart, first to 3 race wins, we skip battle mode",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "first_to",
+          "label": "First to 3 wins",
+          "default_line": 3,
+          "unit": "wins"
+        },
+        {
+          "type": "over_under",
+          "label": "Races played",
+          "default_line": 4.5,
+          "unit": "races"
+        }
+      ],
+      "inputs_needed": [
+        "cc",
+        "skill_gap"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "mario-kart"
+      ]
+    },
+    {
+      "id": "mario-kart-blue-shells",
+      "category": "video-games",
+      "title": "Mario Kart blue shells in a cup",
+      "example_prompt": "Mario Kart cup, O/U 2.5 blue shells hit me",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Blue shells that hit me",
+          "default_line": 2.5,
+          "unit": "shells"
+        },
+        {
+          "type": "yes_no",
+          "label": "I get hit on the last lap of a race",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "cup",
+        "cc",
+        "player_count"
+      ],
+      "odds_method": "user_set",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "mario-kart",
+        "prop"
+      ]
+    },
+    {
+      "id": "mario-kart-mirror-200cc",
+      "category": "video-games",
+      "title": "Mario Kart 200cc mirror",
+      "example_prompt": "Mario Kart 200cc mirror, Special Cup, chaos, I still think I win",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Cup winner",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Combined falls in race 1",
+          "default_line": 6.5,
+          "unit": "falls"
+        }
+      ],
+      "inputs_needed": [
+        "players",
+        "cc",
+        "cup"
+      ],
+      "odds_method": "coin_flip",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "mario-kart"
+      ]
+    },
+    {
+      "id": "mario-kart-itemless",
+      "category": "video-games",
+      "title": "Mario Kart no items",
+      "example_prompt": "Mario Kart, items off, one race, pure pace vs TJ",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Winner",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Winning time",
+          "default_line": 2.15,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "track",
+        "cc",
+        "skill_gap"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "mario-kart"
+      ]
+    },
+    {
+      "id": "fortnite-duos-placement",
+      "category": "video-games",
+      "title": "Fortnite duos placement",
+      "example_prompt": "Fortnite duos, can we finish top 10, O/U 4.5 of our own eliminations",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Finish top 10",
+          "default_line": null,
+          "unit": "yes_no"
+        },
+        {
+          "type": "over_under",
+          "label": "Team eliminations",
+          "default_line": 4.5,
+          "unit": "eliminations"
+        },
+        {
+          "type": "prop",
+          "label": "We get a Victory Royale",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "mode",
+        "skill_gap",
+        "drop_spot"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "fortnite",
+        "duos"
+      ]
+    },
+    {
+      "id": "fortnite-solo-elims",
+      "category": "video-games",
+      "title": "Fortnite solo eliminations",
+      "example_prompt": "Fortnite solo, O/U 3.5 elims, I drop at the usual POI",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Eliminations",
+          "default_line": 3.5,
+          "unit": "eliminations"
+        },
+        {
+          "type": "yes_no",
+          "label": "Reaches top 25",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "rank",
+        "drop_spot"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "fortnite",
+        "solo"
+      ]
+    },
+    {
+      "id": "fortnite-first-elim",
+      "category": "video-games",
+      "title": "Fortnite first elimination in the squad",
+      "example_prompt": "Fortnite squads, who gets the team's first elim",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "first_to",
+          "label": "First teammate elim",
+          "default_line": 1,
+          "unit": "eliminations"
+        },
+        {
+          "type": "over_under",
+          "label": "Minutes until first elim",
+          "default_line": 3.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "squad",
+        "drop_spot"
+      ],
+      "odds_method": "user_set",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "fortnite"
+      ]
+    },
+    {
+      "id": "fortnite-survive-first-zone",
+      "category": "video-games",
+      "title": "Fortnite survive first zone",
+      "example_prompt": "Fortnite, our duo is alive when the first zone closes",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Both alive at first zone close",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "mode",
+        "drop_spot"
+      ],
+      "odds_method": "coin_flip",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "fortnite"
+      ]
+    },
+    {
+      "id": "fortnite-damage-dealt",
+      "category": "video-games",
+      "title": "Fortnite damage dealt",
+      "example_prompt": "Fortnite solo, O/U 650.5 damage dealt in the match",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Damage dealt",
+          "default_line": 650.5,
+          "unit": "damage"
+        }
+      ],
+      "inputs_needed": [
+        "rank",
+        "mode"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "fortnite"
+      ]
+    },
+    {
+      "id": "fortnite-wins-in-a-session",
+      "category": "video-games",
+      "title": "Fortnite wins in a session",
+      "example_prompt": "We will play Fortnite for an hour, O/U 0.5 Victory Royales",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Wins in the session",
+          "default_line": 0.5,
+          "unit": "wins"
+        },
+        {
+          "type": "over_under",
+          "label": "Matches played",
+          "default_line": 5.5,
+          "unit": "matches"
+        }
+      ],
+      "inputs_needed": [
+        "session_length",
+        "mode"
+      ],
+      "odds_method": "user_set",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "fortnite",
+        "session"
+      ]
+    },
+    {
+      "id": "chess-com-blitz-1v1",
+      "category": "video-games",
+      "title": "chess.com blitz match",
+      "example_prompt": "chess.com 3+2 blitz, best of 6, I am 1450, he is 1320",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Match winner by game score",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Decided games with no draw",
+          "default_line": 4.5,
+          "unit": "games"
+        },
+        {
+          "type": "spread",
+          "label": "Game handicap",
+          "default_line": -1.5,
+          "unit": "games"
+        }
+      ],
+      "inputs_needed": [
+        "ratings",
+        "time_control",
+        "games_in_match"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "external_result",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "chess.com",
+        "blitz"
+      ]
+    },
+    {
+      "id": "chess-com-bullet-rating-gain",
+      "category": "video-games",
+      "title": "chess.com bullet rating change",
+      "example_prompt": "I will play 10 bullet games on chess.com, O/U +8.5 rating",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Rating change after 10 games",
+          "default_line": 8.5,
+          "unit": "rating"
+        },
+        {
+          "type": "over_under",
+          "label": "Wins in 10 games",
+          "default_line": 5.5,
+          "unit": "wins"
+        }
+      ],
+      "inputs_needed": [
+        "starting_rating",
+        "time_control",
+        "games"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "chess.com",
+        "bullet"
+      ]
+    },
+    {
+      "id": "chess-com-puzzle-streak",
+      "category": "video-games",
+      "title": "chess.com puzzle streak",
+      "example_prompt": "chess.com puzzles, can I get a streak of 10 tonight",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Puzzle streak reaches 10",
+          "default_line": null,
+          "unit": "yes_no"
+        },
+        {
+          "type": "over_under",
+          "label": "Highest streak in the session",
+          "default_line": 8.5,
+          "unit": "puzzles"
+        }
+      ],
+      "inputs_needed": [
+        "puzzle_rating"
+      ],
+      "odds_method": "binomial",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "chess.com",
+        "puzzles"
+      ]
+    },
+    {
+      "id": "chess-com-rapid-game",
+      "category": "video-games",
+      "title": "chess.com rapid game",
+      "example_prompt": "One 10+5 rapid game on chess.com, I am slightly lower rated",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Game winner",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Moves in the game",
+          "default_line": 38.5,
+          "unit": "moves"
+        }
+      ],
+      "inputs_needed": [
+        "ratings",
+        "time_control",
+        "colors"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "external_result",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "chess.com",
+        "rapid"
+      ]
+    },
+    {
+      "id": "chess-com-daily-game-result",
+      "category": "video-games",
+      "title": "chess.com daily game result",
+      "example_prompt": "Our daily chess.com game, will it be a draw, I have white",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Result including draw",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Days until the game ends",
+          "default_line": 4.5,
+          "unit": "days"
+        }
+      ],
+      "inputs_needed": [
+        "ratings",
+        "color",
+        "increment"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "external_result",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "chess.com",
+        "daily"
+      ]
+    },
+    {
+      "id": "chess-com-accuracy",
+      "category": "video-games",
+      "title": "chess.com game accuracy",
+      "example_prompt": "After this blitz game, my accuracy O/U 78.5 percent",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Accuracy percent",
+          "default_line": 78.5,
+          "unit": "percent"
+        }
+      ],
+      "inputs_needed": [
+        "time_control",
+        "rating"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "chess.com"
+      ]
+    },
+    {
+      "id": "cod-warzone-kills",
+      "category": "video-games",
+      "title": "Warzone kills",
+      "example_prompt": "Warzone, my kills O/U 6.5 this match, we drop at the usual spot",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Kills",
+          "default_line": 6.5,
+          "unit": "kills"
+        },
+        {
+          "type": "yes_no",
+          "label": "Team makes the final circle",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "mode",
+        "drop_spot",
+        "skill_gap"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "warzone",
+        "cod"
+      ]
+    },
+    {
+      "id": "madden-online-game",
+      "category": "video-games",
+      "title": "Madden online game",
+      "example_prompt": "Madden, I have the Chiefs, 5-minute quarters, O/U 48.5 points",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Winner",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "spread",
+          "label": "Point spread",
+          "default_line": -3.5,
+          "unit": "points"
+        },
+        {
+          "type": "over_under",
+          "label": "Total points",
+          "default_line": 48.5,
+          "unit": "points"
+        }
+      ],
+      "inputs_needed": [
+        "teams",
+        "quarter_length",
+        "skill_gap"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "madden"
+      ]
+    },
+    {
+      "id": "rocket-league-best-of-5",
+      "category": "video-games",
+      "title": "Rocket League best of 5",
+      "example_prompt": "Rocket League 2s, best of 5, we are slightly better in the air",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Series winner",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Total goals in the series",
+          "default_line": 16.5,
+          "unit": "goals"
+        }
+      ],
+      "inputs_needed": [
+        "mode",
+        "skill_gap",
+        "recent_head_to_head"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "rocket-league"
+      ]
+    },
+    {
+      "id": "valorant-first-to-13",
+      "category": "video-games",
+      "title": "Valorant first to 13",
+      "example_prompt": "Valorant unrated, first to 13, I am on a new smokes agent",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Match winner",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Total rounds",
+          "default_line": 22.5,
+          "unit": "rounds"
+        },
+        {
+          "type": "first_to",
+          "label": "First to 6 rounds",
+          "default_line": 6,
+          "unit": "rounds"
+        }
+      ],
+      "inputs_needed": [
+        "map",
+        "ranks",
+        "attack_or_defend_first"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "valorant"
+      ]
+    },
+    {
+      "id": "league-of-legends-game",
+      "category": "video-games",
+      "title": "League of Legends game",
+      "example_prompt": "LoL, my mid vs his mid, our game lasts O/U 32.5 minutes, we win",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Our team wins",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Game length",
+          "default_line": 32.5,
+          "unit": "minutes"
+        },
+        {
+          "type": "prop",
+          "label": "First blood",
+          "default_line": null,
+          "unit": "winner"
+        }
+      ],
+      "inputs_needed": [
+        "roles",
+        "ranks"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "league-of-legends"
+      ]
+    },
+    {
+      "id": "among-us-who-wins",
+      "category": "video-games",
+      "title": "Among Us who wins",
+      "example_prompt": "Among Us, 8 of us, do crewmates win the next round",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Crew vs impostors",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Meetings before a result",
+          "default_line": 2.5,
+          "unit": "meetings"
+        }
+      ],
+      "inputs_needed": [
+        "player_count",
+        "impostor_count"
+      ],
+      "odds_method": "coin_flip",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "among-us"
+      ]
+    },
+    {
+      "id": "catan-four-player",
+      "category": "board-games",
+      "title": "Catan four-player game",
+      "example_prompt": "Catan game night, 4 players, O/U 75.5 minutes, I usually win when I get wheat",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Game winner",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Game length",
+          "default_line": 75.5,
+          "unit": "minutes"
+        },
+        {
+          "type": "prop",
+          "label": "Someone reaches 10 VP before 90 minutes",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "player_list",
+        "expansions",
+        "house_rules",
+        "skill_gap"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "catan",
+        "board",
+        "north-star"
+      ]
+    },
+    {
+      "id": "monopoly-cash-at-time-cap",
+      "category": "board-games",
+      "title": "Monopoly cash at a time cap",
+      "example_prompt": "Monopoly, richest player after 90 minutes wins, 5 of us",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Highest cash plus property at cap",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "yes_no",
+          "label": "Someone is bankrupt before the cap",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "player_list",
+        "time_cap",
+        "house_rules"
+      ],
+      "odds_method": "coin_flip",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "monopoly"
+      ]
+    },
+    {
+      "id": "uno-first-to-win-3",
+      "category": "board-games",
+      "title": "Uno first to 3 wins",
+      "example_prompt": "Uno, first to win 3 hands, no stacking, 4 players",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "first_to",
+          "label": "First to 3 hand wins",
+          "default_line": 3,
+          "unit": "wins"
+        },
+        {
+          "type": "over_under",
+          "label": "Hands played",
+          "default_line": 7.5,
+          "unit": "hands"
+        }
+      ],
+      "inputs_needed": [
+        "player_list",
+        "house_rules"
+      ],
+      "odds_method": "coin_flip",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "uno",
+        "cards"
+      ]
+    },
+    {
+      "id": "poker-most-chips-90-min",
+      "category": "board-games",
+      "title": "Home poker most chips after 90 minutes",
+      "example_prompt": "Home poker, chip game only, most chips after 90 minutes, six of us, no cash in the app",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Chip leader at the cap",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "prop",
+          "label": "Who busts first",
+          "default_line": null,
+          "unit": "winner"
+        }
+      ],
+      "inputs_needed": [
+        "player_list",
+        "starting_stack",
+        "time_cap",
+        "game_type"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "poker",
+        "cards",
+        "chips-only"
+      ]
+    },
+    {
+      "id": "ticket-to-ride-winner",
+      "category": "board-games",
+      "title": "Ticket to Ride winner",
+      "example_prompt": "Ticket to Ride, 4 players, I always go for the long route",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Winner",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Winning score",
+          "default_line": 128.5,
+          "unit": "points"
+        }
+      ],
+      "inputs_needed": [
+        "player_list",
+        "map"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "ticket-to-ride"
+      ]
+    },
+    {
+      "id": "codenames-team-game",
+      "category": "board-games",
+      "title": "Codenames team game",
+      "example_prompt": "Codenames, 2v2, our team wins, O/U 8.5 turns",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Winning team",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Turns until a win",
+          "default_line": 8.5,
+          "unit": "turns"
+        }
+      ],
+      "inputs_needed": [
+        "teams",
+        "who_is_spymaster"
+      ],
+      "odds_method": "user_set",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "codenames"
+      ]
+    },
+    {
+      "id": "chess-over-the-board",
+      "category": "board-games",
+      "title": "Over-the-board chess",
+      "example_prompt": "OTB chess at the cafe, 15+10, I am a bit better, first to 2 wins",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Match winner",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "first_to",
+          "label": "First to 2 wins",
+          "default_line": 2,
+          "unit": "wins"
+        }
+      ],
+      "inputs_needed": [
+        "ratings",
+        "time_control"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "chess",
+        "otb"
+      ]
+    },
+    {
+      "id": "magic-commander-table",
+      "category": "board-games",
+      "title": "Magic Commander table",
+      "example_prompt": "Commander, 4 players, I am on a token deck, first to eliminate me",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Table winner",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "prop",
+          "label": "Who is eliminated first",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Game length",
+          "default_line": 55.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "player_list",
+        "decks",
+        "power_level"
+      ],
+      "odds_method": "user_set",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "magic",
+        "commander"
+      ]
+    },
+    {
+      "id": "exploding-kittens",
+      "category": "board-games",
+      "title": "Exploding Kittens",
+      "example_prompt": "Exploding Kittens, 5 of us, I am last alive",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Last player alive",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "prop",
+          "label": "Who draws the first exploding kitten",
+          "default_line": null,
+          "unit": "winner"
+        }
+      ],
+      "inputs_needed": [
+        "player_list"
+      ],
+      "odds_method": "coin_flip",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "exploding-kittens"
+      ]
+    },
+    {
+      "id": "scrabble-final-score",
+      "category": "board-games",
+      "title": "Scrabble final score",
+      "example_prompt": "Scrabble 1v1, I usually score around 280, O/U 545.5 combined",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Higher score",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Combined score",
+          "default_line": 545.5,
+          "unit": "points"
+        },
+        {
+          "type": "prop",
+          "label": "Anyone plays a bingo",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "skill_gap",
+        "dictionary"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "scrabble"
+      ]
+    },
+    {
+      "id": "werewolf-first-elim",
+      "category": "board-games",
+      "title": "Werewolf first elimination",
+      "example_prompt": "Werewolf, 10 people, I survive night 1 and day 1",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "I survive night 1 and day 1",
+          "default_line": null,
+          "unit": "yes_no"
+        },
+        {
+          "type": "prop",
+          "label": "Village or wolves win",
+          "default_line": null,
+          "unit": "winner"
+        }
+      ],
+      "inputs_needed": [
+        "player_count",
+        "role_list"
+      ],
+      "odds_method": "coin_flip",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "werewolf"
+      ]
+    },
+    {
+      "id": "jenga-who-topples",
+      "category": "board-games",
+      "title": "Jenga who topples the tower",
+      "example_prompt": "Jenga, 4 of us, who knocks it over, I go third",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "prop",
+          "label": "Who topples the tower",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Blocks removed before it falls",
+          "default_line": 18.5,
+          "unit": "blocks"
+        }
+      ],
+      "inputs_needed": [
+        "player_order"
+      ],
+      "odds_method": "user_set",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "jenga"
+      ]
+    },
+    {
+      "id": "eat-burrito-speed",
+      "category": "eating-drinking",
+      "title": "Burrito finish time",
+      "example_prompt": "AJ vs Rishi, who finishes the burrito faster, O/U 4.5 minutes",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Who finishes first",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Finish time for the winner",
+          "default_line": 4.5,
+          "unit": "minutes"
+        },
+        {
+          "type": "prop",
+          "label": "Either of us leaves more than a bite",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "portion_size",
+        "drinks_allowed",
+        "prior_times"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "eating",
+        "burrito",
+        "north-star"
+      ]
+    },
+    {
+      "id": "eat-wings-first-to-10",
+      "category": "eating-drinking",
+      "title": "First to 10 wings",
+      "example_prompt": "First to 10 wings, mild sauce, drinks allowed, I eat slower but never quit",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "first_to",
+          "label": "First to 10 wings",
+          "default_line": 10,
+          "unit": "wings"
+        },
+        {
+          "type": "over_under",
+          "label": "Minutes until someone hits 10",
+          "default_line": 6.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "sauce",
+        "drinks_allowed",
+        "prior_times"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "eating",
+        "wings"
+      ]
+    },
+    {
+      "id": "eat-pizza-slices",
+      "category": "eating-drinking",
+      "title": "Pizza slices in 10 minutes",
+      "example_prompt": "How many pizza slices can I finish in 10 minutes, O/U 3.5",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Slices in 10 minutes",
+          "default_line": 3.5,
+          "unit": "slices"
+        },
+        {
+          "type": "yes_no",
+          "label": "Finishes 4 slices",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "slice_size",
+        "time_cap"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "eating",
+        "pizza"
+      ]
+    },
+    {
+      "id": "eat-sushi-boat",
+      "category": "eating-drinking",
+      "title": "Sushi pieces in a sitting",
+      "example_prompt": "Sushi night, I eat O/U 16.5 pieces before I stop",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Pieces eaten",
+          "default_line": 16.5,
+          "unit": "pieces"
+        }
+      ],
+      "inputs_needed": [
+        "piece_type",
+        "hunger"
+      ],
+      "odds_method": "user_set",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "eating",
+        "sushi"
+      ]
+    },
+    {
+      "id": "drink-smoothie-speed",
+      "category": "eating-drinking",
+      "title": "Smoothie finish time",
+      "example_prompt": "Large smoothie, no ice leftover, O/U 5.5 minutes, vs TJ",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Who finishes first",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Winning time",
+          "default_line": 5.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "size",
+        "straw_or_spoon",
+        "brain_freeze_rule"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "smoothie",
+        "non-alcohol"
+      ]
+    },
+    {
+      "id": "drink-water-pint",
+      "category": "eating-drinking",
+      "title": "Pint of water",
+      "example_prompt": "Pint of water, who finishes first, no spills",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Who finishes first",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Winning time",
+          "default_line": 12.5,
+          "unit": "seconds"
+        }
+      ],
+      "inputs_needed": [
+        "volume",
+        "spill_voids"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "water",
+        "non-alcohol"
+      ]
+    },
+    {
+      "id": "drink-coffee-before-cold",
+      "category": "eating-drinking",
+      "title": "Coffee finished before it goes cold",
+      "example_prompt": "I finish this latte before it goes cold, O/U 18.5 minutes",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Finished while still hot",
+          "default_line": null,
+          "unit": "yes_no"
+        },
+        {
+          "type": "over_under",
+          "label": "Minutes to finish",
+          "default_line": 18.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "drink_size",
+        "starting_temp"
+      ],
+      "odds_method": "user_set",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "coffee",
+        "non-alcohol"
+      ]
+    },
+    {
+      "id": "eat-ice-cream-pint",
+      "category": "eating-drinking",
+      "title": "Ice cream pint",
+      "example_prompt": "Pint of ice cream, O/U 8.5 minutes, no melting forfeit",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Who finishes first",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Winning time",
+          "default_line": 8.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "pint_size",
+        "flavor"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "ice-cream"
+      ]
+    },
+    {
+      "id": "eat-hot-dog-contest",
+      "category": "eating-drinking",
+      "title": "Hot dogs in five minutes",
+      "example_prompt": "Hot dogs in 5 minutes, O/U 2.5 for me, water allowed",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Hot dogs in 5 minutes",
+          "default_line": 2.5,
+          "unit": "hot-dogs"
+        }
+      ],
+      "inputs_needed": [
+        "time_cap",
+        "water_allowed"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "eating"
+      ]
+    },
+    {
+      "id": "eat-pancakes-stack",
+      "category": "eating-drinking",
+      "title": "Pancake stack",
+      "example_prompt": "Short stack of 4 pancakes, I finish under 6.5 minutes",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Finish time",
+          "default_line": 6.5,
+          "unit": "minutes"
+        },
+        {
+          "type": "yes_no",
+          "label": "Finishes the whole stack",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "stack_size",
+        "syrup_allowed"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "breakfast"
+      ]
+    },
+    {
+      "id": "eat-leftovers-gone",
+      "category": "eating-drinking",
+      "title": "Leftovers gone by tonight",
+      "example_prompt": "The leftovers in the fridge are gone by 10pm, I am the only one home",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Leftovers finished by 10pm",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "what_is_left",
+        "deadline"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "eating"
+      ]
+    },
+    {
+      "id": "drink-sparkling-water-without-burp",
+      "category": "eating-drinking",
+      "title": "Sparkling water without a burp",
+      "example_prompt": "I can finish a can of sparkling water without burping",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Finishes the can with no burp",
+          "default_line": null,
+          "unit": "yes_no"
+        },
+        {
+          "type": "over_under",
+          "label": "Seconds to finish",
+          "default_line": 25.5,
+          "unit": "seconds"
+        }
+      ],
+      "inputs_needed": [
+        "can_size"
+      ],
+      "odds_method": "coin_flip",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "non-alcohol"
+      ]
+    },
+    {
+      "id": "chores-dishes-by-8pm",
+      "category": "chores",
+      "title": "Dishes done by 8pm",
+      "example_prompt": "Dishes done by 8pm, sink empty, I say yes",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Dishes done by 8pm",
+          "default_line": null,
+          "unit": "yes_no"
+        },
+        {
+          "type": "over_under",
+          "label": "Minutes past 8 if late",
+          "default_line": 15.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "definition_of_done",
+        "deadline",
+        "who_is_on_the_hook"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "chores",
+        "dishes",
+        "roommates"
+      ]
+    },
+    {
+      "id": "chores-trash-week",
+      "category": "chores",
+      "title": "Who takes the trash more this week",
+      "example_prompt": "Who takes the trash more times this week, O/U 4.5 for Akhil",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "More trash runs",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Akhil trash runs",
+          "default_line": 4.5,
+          "unit": "trips"
+        }
+      ],
+      "inputs_needed": [
+        "week_window",
+        "what_counts_as_a_run"
+      ],
+      "odds_method": "user_set",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging",
+        "chores-swap"
+      ],
+      "tags": [
+        "chores",
+        "trash"
+      ]
+    },
+    {
+      "id": "chores-laundry-before-kickoff",
+      "category": "chores",
+      "title": "Laundry folded before kickoff",
+      "example_prompt": "Laundry folded and put away before kickoff at 1:00",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Laundry put away before kickoff",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "deadline",
+        "definition_of_done"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "chores",
+        "laundry"
+      ]
+    },
+    {
+      "id": "chores-who-does-the-dishes",
+      "category": "chores",
+      "title": "Who does the dishes tonight",
+      "example_prompt": "Which roommate actually does the dishes tonight",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "prop",
+          "label": "Who does the dishes",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Minutes until they are started",
+          "default_line": 40.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "roommates",
+        "definition_of_done"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging",
+        "chores-swap"
+      ],
+      "tags": [
+        "chores",
+        "roommates"
+      ]
+    },
+    {
+      "id": "chores-apartment-tidy-timer",
+      "category": "chores",
+      "title": "Apartment tidy in 20 minutes",
+      "example_prompt": "We clean the living room in under 20 minutes, timer starts now",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Looks tidy within 20 minutes",
+          "default_line": null,
+          "unit": "yes_no"
+        },
+        {
+          "type": "over_under",
+          "label": "Minutes used",
+          "default_line": 19.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "definition_of_tidy",
+        "time_cap"
+      ],
+      "odds_method": "user_set",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "chores"
+      ]
+    },
+    {
+      "id": "chores-plants-watered",
+      "category": "chores",
+      "title": "Plants watered this weekend",
+      "example_prompt": "All the apartment plants get watered before Sunday 6pm",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "All plants watered by Sunday 6pm",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "plant_count",
+        "deadline"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "chores"
+      ]
+    },
+    {
+      "id": "chores-dishwasher-unloaded-morning",
+      "category": "chores",
+      "title": "Dishwasher unloaded before leaving",
+      "example_prompt": "Dishwasher is unloaded before I leave for work",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Unloaded before I leave",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "leave_time"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "chores"
+      ]
+    },
+    {
+      "id": "chores-vacuum-the-rug",
+      "category": "chores",
+      "title": "Vacuum the rug today",
+      "example_prompt": "The rug gets vacuumed today, not just tomorrow",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Rug vacuumed today",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "deadline"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "chores"
+      ]
+    },
+    {
+      "id": "chores-mailbox-package",
+      "category": "chores",
+      "title": "Package brought in by 7pm",
+      "example_prompt": "The package in the lobby is inside the apartment by 7pm",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Package inside by 7pm",
+          "default_line": null,
+          "unit": "yes_no"
+        },
+        {
+          "type": "prop",
+          "label": "Which roommate brings it in",
+          "default_line": null,
+          "unit": "winner"
+        }
+      ],
+      "inputs_needed": [
+        "deadline",
+        "who_is_home"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "chores",
+        "package"
+      ]
+    },
+    {
+      "id": "chores-recycle-taken-out",
+      "category": "chores",
+      "title": "Recycling taken out on night before pickup",
+      "example_prompt": "Recycling is at the curb the night before pickup",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Recycling at the curb tonight",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "pickup_day"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "chores"
+      ]
+    },
+    {
+      "id": "fitness-pushups-in-a-set",
+      "category": "fitness",
+      "title": "Push-ups in one set",
+      "example_prompt": "Push-ups in one set, O/U 45.5, chin to the floor",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Reps in one set",
+          "default_line": 45.5,
+          "unit": "reps"
+        },
+        {
+          "type": "yes_no",
+          "label": "Hits 50",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "form_standard",
+        "rest"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "fitness",
+        "pushups"
+      ]
+    },
+    {
+      "id": "fitness-plank-hold",
+      "category": "fitness",
+      "title": "Plank hold",
+      "example_prompt": "Plank, O/U 2.5 minutes, hips cannot drop",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Who holds longer",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Winning time",
+          "default_line": 2.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "form_standard",
+        "prior_times"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "fitness",
+        "plank"
+      ]
+    },
+    {
+      "id": "fitness-gym-sessions-this-week",
+      "category": "fitness",
+      "title": "Gym sessions this week",
+      "example_prompt": "I make it to the gym 4 days this week, yes or no",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Hits 4 sessions this week",
+          "default_line": null,
+          "unit": "yes_no"
+        },
+        {
+          "type": "over_under",
+          "label": "Sessions this week",
+          "default_line": 3.5,
+          "unit": "sessions"
+        }
+      ],
+      "inputs_needed": [
+        "what_counts_as_a_session",
+        "week_window"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "fitness",
+        "habit"
+      ]
+    },
+    {
+      "id": "fitness-squat-pr",
+      "category": "fitness",
+      "title": "Squat PR attempt",
+      "example_prompt": "I hit a 275 squat today, 1 rep, with a spotter",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Makes 275 for 1",
+          "default_line": null,
+          "unit": "yes_no"
+        },
+        {
+          "type": "over_under",
+          "label": "Heaviest successful squat",
+          "default_line": 255.5,
+          "unit": "pounds"
+        }
+      ],
+      "inputs_needed": [
+        "recent_max",
+        "equipment",
+        "spotter"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "fitness",
+        "strength"
+      ]
+    },
+    {
+      "id": "fitness-steps-today",
+      "category": "fitness",
+      "title": "Steps today",
+      "example_prompt": "I clear 10000 steps today, O/U 11500",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Reaches 10000 steps",
+          "default_line": null,
+          "unit": "yes_no"
+        },
+        {
+          "type": "over_under",
+          "label": "Step count",
+          "default_line": 11500.0,
+          "unit": "steps"
+        }
+      ],
+      "inputs_needed": [
+        "tracker",
+        "day_type"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "fitness",
+        "steps"
+      ]
+    },
+    {
+      "id": "fitness-who-runs-farther",
+      "category": "fitness",
+      "title": "Who runs farther in 30 minutes",
+      "example_prompt": "30-minute run, who covers more distance",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "More distance",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Winning distance",
+          "default_line": 3.55,
+          "unit": "miles"
+        }
+      ],
+      "inputs_needed": [
+        "route",
+        "recent_times"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "fitness",
+        "running"
+      ]
+    },
+    {
+      "id": "fitness-pullups-max",
+      "category": "fitness",
+      "title": "Max pull-ups",
+      "example_prompt": "Max pull-ups, dead hang, O/U 8.5",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "More pull-ups",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Winning reps",
+          "default_line": 8.5,
+          "unit": "reps"
+        }
+      ],
+      "inputs_needed": [
+        "form_standard",
+        "grip"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "fitness"
+      ]
+    },
+    {
+      "id": "fitness-stretch-routine",
+      "category": "fitness",
+      "title": "Stretch routine completed",
+      "example_prompt": "I actually finish a 15-minute stretch routine before bed",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Completes the 15-minute routine",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "routine",
+        "deadline"
+      ],
+      "odds_method": "user_set",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "fitness",
+        "mobility"
+      ]
+    },
+    {
+      "id": "fitness-bike-commute-time",
+      "category": "fitness",
+      "title": "Bike commute time",
+      "example_prompt": "Bike to work, O/U 22.5 minutes door to door",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Door-to-door time",
+          "default_line": 22.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "route",
+        "lights",
+        "weather"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "fitness",
+        "bike"
+      ]
+    },
+    {
+      "id": "fitness-wall-sit",
+      "category": "fitness",
+      "title": "Wall sit",
+      "example_prompt": "Wall sit, first to stand loses, O/U 1.5 minutes",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Who lasts longer",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Winning time",
+          "default_line": 1.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "knee_angle"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "fitness"
+      ]
+    },
+    {
+      "id": "trivia-pub-quiz-team-score",
+      "category": "trivia",
+      "title": "Pub quiz team score",
+      "example_prompt": "Pub quiz tonight, our team O/U 42.5 points, 8 rounds",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Team score",
+          "default_line": 42.5,
+          "unit": "points"
+        },
+        {
+          "type": "yes_no",
+          "label": "We finish in the top 3",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "rounds",
+        "scoring_rules",
+        "team_size"
+      ],
+      "odds_method": "user_set",
+      "settlement": "external_result",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "trivia",
+        "pub-quiz"
+      ]
+    },
+    {
+      "id": "trivia-head-to-head-correct",
+      "category": "trivia",
+      "title": "Trivia head-to-head correct answers",
+      "example_prompt": "Homemade trivia, 20 questions, I get more correct than TJ",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "More correct answers",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Combined correct",
+          "default_line": 13.5,
+          "unit": "answers"
+        }
+      ],
+      "inputs_needed": [
+        "question_count",
+        "topics",
+        "phones_banned"
+      ],
+      "odds_method": "user_set",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "trivia"
+      ]
+    },
+    {
+      "id": "trivia-first-to-5-buzz",
+      "category": "trivia",
+      "title": "First to 5 buzzes correct",
+      "example_prompt": "Buzzer trivia, first to 5 correct, sports category",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "first_to",
+          "label": "First to 5 correct",
+          "default_line": 5,
+          "unit": "answers"
+        },
+        {
+          "type": "over_under",
+          "label": "Questions until someone hits 5",
+          "default_line": 8.5,
+          "unit": "questions"
+        }
+      ],
+      "inputs_needed": [
+        "topics",
+        "wrong_answer_penalty"
+      ],
+      "odds_method": "user_set",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "trivia"
+      ]
+    },
+    {
+      "id": "trivia-picture-round-perfect",
+      "category": "trivia",
+      "title": "Perfect picture round",
+      "example_prompt": "We go perfect on the picture round",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Perfect picture round",
+          "default_line": null,
+          "unit": "yes_no"
+        },
+        {
+          "type": "over_under",
+          "label": "Picture-round score",
+          "default_line": 8.5,
+          "unit": "points"
+        }
+      ],
+      "inputs_needed": [
+        "picture_round_size"
+      ],
+      "odds_method": "user_set",
+      "settlement": "external_result",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "trivia"
+      ]
+    },
+    {
+      "id": "trivia-geoguessr-round",
+      "category": "trivia",
+      "title": "GeoGuessr round",
+      "example_prompt": "GeoGuessr, one seed, I beat Akhil's score, O/U 18500 combined",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Higher score",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Combined score",
+          "default_line": 18500.0,
+          "unit": "points"
+        }
+      ],
+      "inputs_needed": [
+        "map",
+        "time_limit",
+        "moving_or_nmpz"
+      ],
+      "odds_method": "elo_h2h",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "trivia",
+        "geoguessr"
+      ]
+    },
+    {
+      "id": "trivia-movie-quotes",
+      "category": "trivia",
+      "title": "Movie quote quiz",
+      "example_prompt": "10 movie quotes, I name more films correctly than Rishi",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "More correct",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Combined correct",
+          "default_line": 12.5,
+          "unit": "answers"
+        }
+      ],
+      "inputs_needed": [
+        "question_count"
+      ],
+      "odds_method": "user_set",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "trivia",
+        "movies"
+      ]
+    },
+    {
+      "id": "trivia-sporcle-timer",
+      "category": "trivia",
+      "title": "Sporcle quiz under the timer",
+      "example_prompt": "Sporcle US states quiz, I name all 50 in under 6.5 minutes",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "All 50 before the timer",
+          "default_line": null,
+          "unit": "yes_no"
+        },
+        {
+          "type": "over_under",
+          "label": "States named",
+          "default_line": 47.5,
+          "unit": "states"
+        }
+      ],
+      "inputs_needed": [
+        "quiz",
+        "time_cap"
+      ],
+      "odds_method": "binomial",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "trivia",
+        "sporcle"
+      ]
+    },
+    {
+      "id": "trivia-family-feud-style",
+      "category": "trivia",
+      "title": "Family-Feud style board",
+      "example_prompt": "Family-Feud style, our team gets 200 points before three strikes",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "We hit 200 before three strikes",
+          "default_line": null,
+          "unit": "yes_no"
+        },
+        {
+          "type": "over_under",
+          "label": "Points on the board",
+          "default_line": 180.5,
+          "unit": "points"
+        }
+      ],
+      "inputs_needed": [
+        "survey_source"
+      ],
+      "odds_method": "user_set",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "trivia"
+      ]
+    },
+    {
+      "id": "life-text-back-tonight",
+      "category": "life-events",
+      "title": "Text back tonight",
+      "example_prompt": "Will they text back tonight, I sent the last message at 6",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "A reply arrives before midnight",
+          "default_line": null,
+          "unit": "yes_no"
+        },
+        {
+          "type": "over_under",
+          "label": "Minutes until a reply",
+          "default_line": 90.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "deadline",
+        "what_counts_as_a_reply",
+        "timezone"
+      ],
+      "odds_method": "user_set",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "life",
+        "texting"
+      ]
+    },
+    {
+      "id": "life-late-to-dinner",
+      "category": "life-events",
+      "title": "Late to dinner",
+      "example_prompt": "Akhil is late to dinner, O/U 15.5 minutes past 8",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Minutes late",
+          "default_line": 15.5,
+          "unit": "minutes"
+        },
+        {
+          "type": "yes_no",
+          "label": "Arrives by 8:00",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "reservation_time",
+        "who",
+        "timezone"
+      ],
+      "odds_method": "user_set",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "life",
+        "punctuality"
+      ]
+    },
+    {
+      "id": "life-movie-runtime-feel",
+      "category": "life-events",
+      "title": "Movie feels longer than the runtime",
+      "example_prompt": "This movie is listed at 128 minutes, we will say it felt longer, group vote after",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Majority says it felt longer than the runtime",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "runtime",
+        "voters"
+      ],
+      "odds_method": "coin_flip",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "life",
+        "movies"
+      ]
+    },
+    {
+      "id": "life-weekend-plans-stick",
+      "category": "life-events",
+      "title": "Weekend plans actually happen",
+      "example_prompt": "The hiking plan on Saturday actually happens and is not cancelled",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "The plan happens",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "plan",
+        "cancel_definition",
+        "weather"
+      ],
+      "odds_method": "user_set",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "life",
+        "plans"
+      ]
+    },
+    {
+      "id": "life-weather-rain-saturday",
+      "category": "life-events",
+      "title": "Rain on Saturday",
+      "example_prompt": "It rains in Brooklyn on Saturday, measurable rain on the official forecast site",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Measurable rain on Saturday",
+          "default_line": null,
+          "unit": "yes_no"
+        },
+        {
+          "type": "over_under",
+          "label": "High temperature",
+          "default_line": 58.5,
+          "unit": "fahrenheit"
+        }
+      ],
+      "inputs_needed": [
+        "location",
+        "source",
+        "timezone"
+      ],
+      "odds_method": "user_set",
+      "settlement": "external_result",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "life",
+        "weather"
+      ]
+    },
+    {
+      "id": "life-dog-sits-on-command",
+      "category": "life-events",
+      "title": "Dog sits on the first command",
+      "example_prompt": "The dog sits on the first command, one try, treat after",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Sits on the first command",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "command",
+        "one_try_rule"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "life",
+        "pets"
+      ]
+    },
+    {
+      "id": "life-package-arrives-tomorrow",
+      "category": "life-events",
+      "title": "Package arrives tomorrow",
+      "example_prompt": "The package actually shows up tomorrow, not Monday",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Delivered tomorrow by 9pm",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "carrier_estimate",
+        "deadline"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "life",
+        "delivery"
+      ]
+    },
+    {
+      "id": "life-album-first-listen-rating",
+      "category": "life-events",
+      "title": "Album first-listen rating",
+      "example_prompt": "After one listen, I rate the new album 8 or higher out of 10",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "My rating",
+          "default_line": 7.5,
+          "unit": "points"
+        },
+        {
+          "type": "yes_no",
+          "label": "I rate it 8 or higher",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "album",
+        "scale"
+      ],
+      "odds_method": "user_set",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "life",
+        "music"
+      ]
+    },
+    {
+      "id": "travel-flight-delay",
+      "category": "travel-time",
+      "title": "Flight delay",
+      "example_prompt": "My flight out of JFK, O/U 25.5 minutes delayed off the gate",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Minutes delayed",
+          "default_line": 25.5,
+          "unit": "minutes"
+        },
+        {
+          "type": "yes_no",
+          "label": "Arrives on time per the board",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "flight_number",
+        "airport",
+        "definition_of_on_time"
+      ],
+      "odds_method": "user_set",
+      "settlement": "external_result",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "travel",
+        "flight"
+      ]
+    },
+    {
+      "id": "travel-uber-wait",
+      "category": "travel-time",
+      "title": "Rideshare wait time",
+      "example_prompt": "Rideshare wait after I request, O/U 6.5 minutes",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Wait until pickup",
+          "default_line": 6.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "city",
+        "time_of_day",
+        "service"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "travel",
+        "rideshare"
+      ]
+    },
+    {
+      "id": "travel-commute-door-to-door",
+      "category": "travel-time",
+      "title": "Commute door to door",
+      "example_prompt": "Door to door commute tomorrow, O/U 38.5 minutes",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Door-to-door time",
+          "default_line": 38.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "route",
+        "mode",
+        "departure_time"
+      ],
+      "odds_method": "user_set",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "travel",
+        "commute"
+      ]
+    },
+    {
+      "id": "travel-security-line",
+      "category": "travel-time",
+      "title": "Airport security line",
+      "example_prompt": "Airport security line, O/U 15.5 minutes, I have PreCheck",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Minutes in security",
+          "default_line": 15.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "airport",
+        "precheck",
+        "time_of_day"
+      ],
+      "odds_method": "user_set",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "travel",
+        "airport"
+      ]
+    },
+    {
+      "id": "travel-who-lands-first",
+      "category": "travel-time",
+      "title": "Who lands first",
+      "example_prompt": "We fly different connections, who actually lands first",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Who lands first",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Gap at the gate",
+          "default_line": 25.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "flights",
+        "timezones"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "travel",
+        "flight"
+      ]
+    },
+    {
+      "id": "travel-packed-by-midnight",
+      "category": "travel-time",
+      "title": "Packed by midnight",
+      "example_prompt": "I am fully packed for the trip by midnight, bag zipped",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Bag zipped by midnight",
+          "default_line": null,
+          "unit": "yes_no"
+        },
+        {
+          "type": "over_under",
+          "label": "Minutes past midnight if late",
+          "default_line": 40.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "deadline",
+        "what_counts_as_packed"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "travel",
+        "packing"
+      ]
+    },
+    {
+      "id": "travel-subway-on-time",
+      "category": "travel-time",
+      "title": "Next subway arrives under the line",
+      "example_prompt": "The next downtown train arrives in under 6.5 minutes",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Minutes until the train",
+          "default_line": 6.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "station",
+        "line",
+        "direction"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "travel",
+        "subway"
+      ]
+    },
+    {
+      "id": "travel-road-trip-eta",
+      "category": "travel-time",
+      "title": "Road trip vs the maps ETA",
+      "example_prompt": "We beat the maps ETA of 3 hours 10 minutes, including one stop",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "We beat the ETA",
+          "default_line": null,
+          "unit": "yes_no"
+        },
+        {
+          "type": "over_under",
+          "label": "Total travel time",
+          "default_line": 190.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "eta",
+        "stops_allowed"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "travel",
+        "driving"
+      ]
+    },
+    {
+      "id": "work-meeting-starts-late",
+      "category": "school-work",
+      "title": "Meeting starts late",
+      "example_prompt": "The 2pm standup starts late, O/U 4.5 minutes past 2",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Minutes late",
+          "default_line": 4.5,
+          "unit": "minutes"
+        },
+        {
+          "type": "yes_no",
+          "label": "Starts by 2:00",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "scheduled_time",
+        "definition_of_start"
+      ],
+      "odds_method": "user_set",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "work",
+        "meetings"
+      ]
+    },
+    {
+      "id": "work-slack-reply-time",
+      "category": "school-work",
+      "title": "Chat reply time",
+      "example_prompt": "TJ replies to my work chat in under 15.5 minutes",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Minutes until reply",
+          "default_line": 15.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "person",
+        "channel",
+        "work_hours"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "work",
+        "chat"
+      ]
+    },
+    {
+      "id": "work-presentation-length",
+      "category": "school-work",
+      "title": "Presentation length",
+      "example_prompt": "My presentation is scheduled for 20 minutes, I go O/U 18.5",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Minutes I talk",
+          "default_line": 18.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "allotted_time"
+      ],
+      "odds_method": "user_set",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "work",
+        "presentation"
+      ]
+    },
+    {
+      "id": "school-assignment-by-deadline",
+      "category": "school-work",
+      "title": "Assignment submitted by the deadline",
+      "example_prompt": "I submit the paper before 11:59 tonight, not at 12:03",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Submitted before the deadline",
+          "default_line": null,
+          "unit": "yes_no"
+        },
+        {
+          "type": "over_under",
+          "label": "Minutes early",
+          "default_line": 25.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "deadline",
+        "what_counts_as_submitted"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "school",
+        "deadline"
+      ]
+    },
+    {
+      "id": "work-inbox-zero",
+      "category": "school-work",
+      "title": "Inbox zero by Friday",
+      "example_prompt": "Inbox zero on my work email by Friday 5pm",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Inbox zero by Friday 5pm",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "definition_of_zero",
+        "deadline"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "work",
+        "email"
+      ]
+    },
+    {
+      "id": "school-study-hours",
+      "category": "school-work",
+      "title": "Study hours this week",
+      "example_prompt": "I study O/U 6.5 hours this week, timed sessions only",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Hours studied",
+          "default_line": 6.5,
+          "unit": "hours"
+        }
+      ],
+      "inputs_needed": [
+        "what_counts",
+        "week_window"
+      ],
+      "odds_method": "user_set",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "school",
+        "studying"
+      ]
+    },
+    {
+      "id": "work-pr-merged-today",
+      "category": "school-work",
+      "title": "PR merged today",
+      "example_prompt": "This pull request is merged today, not stuck on review",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "PR merged today",
+          "default_line": null,
+          "unit": "yes_no"
+        },
+        {
+          "type": "over_under",
+          "label": "Review comments",
+          "default_line": 3.5,
+          "unit": "comments"
+        }
+      ],
+      "inputs_needed": [
+        "repo",
+        "deadline"
+      ],
+      "odds_method": "user_set",
+      "settlement": "external_result",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "work",
+        "code"
+      ]
+    },
+    {
+      "id": "work-who-talks-first-in-standup",
+      "category": "school-work",
+      "title": "Who talks first in standup",
+      "example_prompt": "Who gets called on first in standup tomorrow",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "prop",
+          "label": "Who speaks first",
+          "default_line": null,
+          "unit": "winner"
+        }
+      ],
+      "inputs_needed": [
+        "attendees"
+      ],
+      "odds_method": "coin_flip",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "work",
+        "standup"
+      ]
+    },
+    {
+      "id": "wild-who-blinks-first",
+      "category": "wild",
+      "title": "Who blinks first",
+      "example_prompt": "Staring contest, who blinks first, no laughing",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Who blinks first",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Seconds until a blink",
+          "default_line": 28.5,
+          "unit": "seconds"
+        }
+      ],
+      "inputs_needed": [
+        "laughing_counts"
+      ],
+      "odds_method": "coin_flip",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "wild",
+        "staring"
+      ]
+    },
+    {
+      "id": "wild-elevator-wait",
+      "category": "wild",
+      "title": "Elevator wait",
+      "example_prompt": "Elevator arrives in under 45.5 seconds from when I press the button",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Seconds until the doors open",
+          "default_line": 45.5,
+          "unit": "seconds"
+        }
+      ],
+      "inputs_needed": [
+        "building",
+        "floor"
+      ],
+      "odds_method": "user_set",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "wild",
+        "time"
+      ]
+    },
+    {
+      "id": "wild-coin-flip-best-of-seven",
+      "category": "wild",
+      "title": "Coin flip best of seven",
+      "example_prompt": "Fair coin, best of 7, I call heads every time",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Most correct calls",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Heads in 7 flips",
+          "default_line": 3.5,
+          "unit": "heads"
+        }
+      ],
+      "inputs_needed": [
+        "coin",
+        "who_flips"
+      ],
+      "odds_method": "coin_flip",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "wild",
+        "coin"
+      ]
+    },
+    {
+      "id": "wild-parking-spot-first",
+      "category": "wild",
+      "title": "First parking spot",
+      "example_prompt": "We arrive in two cars, who parks in a legal spot first",
+      "participants": "1v1",
+      "lines": [
+        {
+          "type": "moneyline",
+          "label": "Who parks first",
+          "default_line": null,
+          "unit": "winner"
+        },
+        {
+          "type": "over_under",
+          "label": "Minutes until the first legal spot",
+          "default_line": 4.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "lot",
+        "legal_spot_definition"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "wild",
+        "parking"
+      ]
+    },
+    {
+      "id": "wild-guess-the-song",
+      "category": "wild",
+      "title": "Guess the song in one second",
+      "example_prompt": "I guess the song in one second of audio, 5 tries, O/U 3.5 correct",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Correct in 5 tries",
+          "default_line": 3.5,
+          "unit": "songs"
+        },
+        {
+          "type": "yes_no",
+          "label": "Gets the first one",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "library",
+        "clip_length"
+      ],
+      "odds_method": "user_set",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "wild",
+        "music"
+      ]
+    },
+    {
+      "id": "wild-typing-speed",
+      "category": "wild",
+      "title": "Typing speed test",
+      "example_prompt": "Thirty-second typing test, my WPM O/U 92.5, accuracy over 96",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "WPM",
+          "default_line": 92.5,
+          "unit": "wpm"
+        },
+        {
+          "type": "yes_no",
+          "label": "Accuracy at least 96 percent",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "test_site",
+        "duration"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "wild",
+        "typing"
+      ]
+    },
+    {
+      "id": "wild-plant-new-leaf",
+      "category": "wild",
+      "title": "Plant grows a new leaf this month",
+      "example_prompt": "The pothos grows a visible new leaf this month",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "A new leaf is visible by month end",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "plant",
+        "deadline",
+        "photo_at_start"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "wild",
+        "plants"
+      ]
+    },
+    {
+      "id": "wild-conversation-topic",
+      "category": "wild",
+      "title": "Someone mentions a chosen word",
+      "example_prompt": "At dinner, someone says the word deadline before dessert",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "The word is said before dessert",
+          "default_line": null,
+          "unit": "yes_no"
+        },
+        {
+          "type": "prop",
+          "label": "Who says it first",
+          "default_line": null,
+          "unit": "winner"
+        }
+      ],
+      "inputs_needed": [
+        "word",
+        "window",
+        "consenting_friends_only"
+      ],
+      "odds_method": "user_set",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "wild",
+        "conversation"
+      ]
+    },
+    {
+      "id": "wild-sunrise-photo",
+      "category": "wild",
+      "title": "Sunrise photo posted by 7am",
+      "example_prompt": "I post a sunrise photo to the group chat by 7am",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "yes_no",
+          "label": "Photo in the chat by 7am",
+          "default_line": null,
+          "unit": "yes_no"
+        }
+      ],
+      "inputs_needed": [
+        "deadline",
+        "timezone"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "wild",
+        "morning"
+      ]
+    },
+    {
+      "id": "wild-number-of-likes",
+      "category": "wild",
+      "title": "Likes on a group photo in an hour",
+      "example_prompt": "This group photo gets O/U 15.5 likes in the first hour",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Likes in 60 minutes",
+          "default_line": 15.5,
+          "unit": "likes"
+        }
+      ],
+      "inputs_needed": [
+        "platform",
+        "start_time"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "wild",
+        "social"
+      ]
+    },
+    {
+      "id": "wild-ice-cube-melt",
+      "category": "wild",
+      "title": "Ice cube melt time",
+      "example_prompt": "This ice cube is gone in under 14.5 minutes at room temp",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Minutes to fully melt",
+          "default_line": 14.5,
+          "unit": "minutes"
+        }
+      ],
+      "inputs_needed": [
+        "room_temp",
+        "cube_size"
+      ],
+      "odds_method": "user_set",
+      "settlement": "photo_proof",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "wild",
+        "science"
+      ]
+    },
+    {
+      "id": "wild-who-pays-the-check-reach",
+      "category": "wild",
+      "title": "Who reaches for the check first",
+      "example_prompt": "Dinner, who reaches for the check first, no pre-game",
+      "participants": "group",
+      "lines": [
+        {
+          "type": "prop",
+          "label": "Who reaches first",
+          "default_line": null,
+          "unit": "winner"
+        }
+      ],
+      "inputs_needed": [
+        "diners"
+      ],
+      "odds_method": "user_set",
+      "settlement": "group_vote",
+      "stakes_suggested": [
+        "bragging",
+        "meal"
+      ],
+      "tags": [
+        "wild",
+        "dinner"
+      ]
+    },
+    {
+      "id": "wild-green-light-streak",
+      "category": "wild",
+      "title": "Green lights in a row",
+      "example_prompt": "I hit O/U 2.5 green lights in a row on the way home",
+      "participants": "solo-vs-line",
+      "lines": [
+        {
+          "type": "over_under",
+          "label": "Consecutive green lights",
+          "default_line": 2.5,
+          "unit": "lights"
+        }
+      ],
+      "inputs_needed": [
+        "route"
+      ],
+      "odds_method": "user_set",
+      "settlement": "self_report",
+      "stakes_suggested": [
+        "bragging"
+      ],
+      "tags": [
+        "wild",
+        "driving"
+      ]
+    }
+  ]
+}
