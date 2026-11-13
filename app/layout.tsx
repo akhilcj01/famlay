@@ -1,4 +1,4 @@
-import { MedalIcon } from "@phosphor-icons/react/ssr";
+import { BellSimpleIcon, MedalIcon } from "@phosphor-icons/react/ssr";
 import { GeistMono } from "geist/font/mono";
 import { GeistSans } from "geist/font/sans";
 import type { Metadata, Viewport } from "next";
@@ -49,6 +49,7 @@ export const viewport: Viewport = {
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const user = await getCurrentUser();
   const fresh = user ? await prisma.userBadge.findMany({ where: { userId: user.id, seen: false }, orderBy: { unlockedAt: "asc" }, take: 5 }) : [];
+  const unread = user ? await prisma.notification.count({ where: { userId: user.id, readAt: null } }) : 0;
   const newBadges = fresh.flatMap((b) => {
     const d = BADGE_BY_ID.get(b.badge);
     return d ? [{ id: d.id, name: d.name, icon: d.icon, desc: d.desc }] : [];
@@ -66,6 +67,14 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             </Link>
             {user ? (
               <div className="flex items-center gap-1">
+                <Link
+                  href="/inbox"
+                  className="relative grid h-11 w-11 place-items-center rounded-[10px] text-ink-2 hover:text-ink"
+                  aria-label={unread ? `Inbox, ${unread} new` : "Inbox"}
+                >
+                  <BellSimpleIcon size={20} />
+                  {unread > 0 && <span aria-hidden className="absolute right-[11px] top-[11px] h-2 w-2 rounded-full bg-yes ring-2 ring-bg" />}
+                </Link>
                 <Link href="/badges" className="grid h-11 w-11 place-items-center rounded-[10px] text-ink-2 hover:text-ink" aria-label="Badges">
                   <MedalIcon size={20} />
                 </Link>
