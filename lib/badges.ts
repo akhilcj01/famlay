@@ -48,7 +48,9 @@ export type Tier = "bronze" | "silver" | "gold";
 
 export type BadgeDef = {
   id: string;
+  /** Display name. Ids are stable; names changed in D8 (see LEGACY_NAMES). */
   name: string;
+  /** Phosphor icon name (components/BadgeIcon.tsx maps it). Never an emoji. */
   icon: string;
   tier: Tier;
   desc: string;
@@ -59,46 +61,46 @@ export type BadgeDef = {
 const count = (cur: number, target: number): [number, number] => [Math.min(cur, target), target];
 
 export const BADGES: BadgeDef[] = [
-  { id: "first_pick", name: "First Call", icon: "🎟️", tier: "bronze", desc: "Lock in your first pick.", progress: (f) => count(f.picks, 1) },
-  { id: "first_bet", name: "Bookie", icon: "📣", tier: "bronze", desc: "Open your first bet.", progress: (f) => count(f.betsCreated, 1) },
-  { id: "creator_10", name: "Line Cook", icon: "🧑‍🍳", tier: "silver", desc: "Open 10 bets.", progress: (f) => count(f.betsCreated, 10) },
-  { id: "creator_25", name: "The House", icon: "🏦", tier: "gold", desc: "Open 25 bets.", progress: (f) => count(f.betsCreated, 25) },
-  { id: "streak_3", name: "Heater", icon: "🔥", tier: "bronze", desc: "Win 3 picks in a row.", progress: (f) => count(f.bestStreak, 3) },
-  { id: "streak_5", name: "On Fire", icon: "☄️", tier: "silver", desc: "Win 5 picks in a row.", progress: (f) => count(f.bestStreak, 5) },
-  { id: "streak_10", name: "Unconscious", icon: "🌋", tier: "gold", desc: "Win 10 picks in a row.", progress: (f) => count(f.bestStreak, 10) },
+  { id: "first_pick", name: "First Call", icon: "FlagBanner", tier: "bronze", desc: "First pick is locked. You're on the board.", progress: (f) => count(f.picks, 1) },
+  { id: "first_bet", name: "The Opener", icon: "PlusCircle", tier: "bronze", desc: "You set the first line. Friends can take a side.", progress: (f) => count(f.betsCreated, 1) },
+  { id: "creator_10", name: "Line Cook", icon: "NotePencil", tier: "silver", desc: "Ten lines opened. The group is using your board.", progress: (f) => count(f.betsCreated, 10) },
+  { id: "creator_25", name: "Twenty-Five Deep", icon: "SquaresFour", tier: "gold", desc: "Twenty-five lines. You are the one opening the board.", progress: (f) => count(f.betsCreated, 25) },
+  { id: "streak_3", name: "Heater", icon: "Lightning", tier: "bronze", desc: "Three wins in a row. The heater is official.", progress: (f) => count(f.bestStreak, 3) },
+  { id: "streak_5", name: "Five Straight", icon: "TrendUp", tier: "silver", desc: "Five straight. Write it on the ledger.", progress: (f) => count(f.bestStreak, 5) },
+  { id: "streak_10", name: "Unconscious", icon: "Pulse", tier: "gold", desc: "Ten in a row. That's unconscious.", progress: (f) => count(f.bestStreak, 10) },
   {
     id: "underdog",
-    name: "Dog Day",
-    icon: "🐶",
+    name: "Long Shot",
+    icon: "ArrowBendUpRight",
     tier: "silver",
-    desc: "Cash a pick at +300 or longer.",
+    desc: "A win at +300 or longer. That's a long shot.",
     progress: (f) => [f.longestWinOdds != null && f.longestWinOdds >= 300 ? 1 : 0, 1],
   },
   {
     id: "rivalry_king",
-    name: "Rivalry King",
-    icon: "👑",
+    name: "Series Lead",
+    icon: "Users",
     tier: "gold",
-    desc: "Beat the same friend 5 times (and lead the rivalry).",
+    desc: "Lead a rivalry with at least five wins.",
     progress: (f) => count(f.rivalryBest, 5),
   },
-  { id: "group_champ", name: "Group Champ", icon: "🏆", tier: "gold", desc: "Top a group leaderboard (5+ settled picks).", progress: (f) => [f.groupChamp ? 1 : 0, 1] },
-  { id: "settle_saint", name: "Settle-Up Saint", icon: "😇", tier: "silver", desc: "Mark 5 debts as paid.", progress: (f) => count(f.debtsPaid, 5) },
-  { id: "night_owl", name: "Night Owl", icon: "🦉", tier: "bronze", desc: "Lock in a pick between midnight and 4am.", progress: (f) => count(f.nightOwlPicks, 1) },
+  { id: "group_champ", name: "Group Champ", icon: "Ranking", tier: "gold", desc: "First in a group, with five or more settled picks.", progress: (f) => [f.groupChamp ? 1 : 0, 1] },
+  { id: "settle_saint", name: "Settle-Up Saint", icon: "CheckCircle", tier: "silver", desc: "Five IOUs marked paid. You close your books.", progress: (f) => count(f.debtsPaid, 5) },
+  { id: "night_owl", name: "Night Owl", icon: "Moon", tier: "bronze", desc: "You locked a pick between midnight and 4 a.m.", progress: (f) => count(f.nightOwlPicks, 1) },
   {
     id: "sharp",
     name: "Sharp",
-    icon: "🎯",
+    icon: "Crosshair",
     tier: "gold",
-    desc: "Win 60%+ over at least 20 decided picks.",
+    desc: "Sixty percent or better, twenty or more decided picks.",
     // Volume counts toward the bar, but it only completes with the hit rate.
     progress: (f) => (f.decided >= 20 && f.wins / f.decided >= 0.6 ? [1, 1] : [Math.min(f.decided / 20, 0.95), 1]),
   },
-  { id: "social", name: "Social Butterfly", icon: "🦋", tier: "silver", desc: "Take the other side against 5 different friends.", progress: (f) => count(f.opponents, 5) },
-  { id: "founder", name: "Founder", icon: "🏁", tier: "bronze", desc: "Start a group.", progress: (f) => count(f.groupsCreated, 1) },
-  { id: "oracle", name: "Oracle", icon: "🔮", tier: "silver", desc: "Call the winner of a 3+ way market.", progress: (f) => count(f.multiWayWins, 1) },
-  { id: "line_maker", name: "Line Maker", icon: "✍️", tier: "bronze", desc: "Get your own line added to a bet.", progress: (f) => count(f.linesAdded, 1) },
-  { id: "explorer", name: "Renaissance", icon: "🧭", tier: "silver", desc: "Bet in 4 different categories.", progress: (f) => count(f.categories, 4) },
+  { id: "social", name: "Five Rivals", icon: "UsersThree", tier: "silver", desc: "You have taken the other side against five different friends.", progress: (f) => count(f.opponents, 5) },
+  { id: "founder", name: "Founder", icon: "Plus", tier: "bronze", desc: "You started a group.", progress: (f) => count(f.groupsCreated, 1) },
+  { id: "oracle", name: "Oracle", icon: "Eye", tier: "silver", desc: "You called the winner in a three-or-more-way market.", progress: (f) => count(f.multiWayWins, 1) },
+  { id: "line_maker", name: "Line Maker", icon: "PencilLine", tier: "bronze", desc: "Your line is on the board. Someone can take it.", progress: (f) => count(f.linesAdded, 1) },
+  { id: "explorer", name: "Four Categories", icon: "SquaresFour", tier: "silver", desc: "Picks in four categories. The board is bigger than one sport.", progress: (f) => count(f.categories, 4) },
 ];
 
 export const BADGE_BY_ID = new Map(BADGES.map((b) => [b.id, b]));
@@ -117,8 +119,28 @@ export function evaluateBadges(f: BadgeFacts): string[] {
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
-/** The feed line awardBadges posts for an unlock. */
-export const badgeUnlockText = (def: BadgeDef) => `unlocked ${def.icon} ${def.name}`;
+/** Names before the D8 renames (team/research/badge-catalog.json), for cleaning up older feed rows. */
+export const LEGACY_NAMES: Record<string, string> = {
+  first_bet: "Bookie",
+  creator_25: "The House",
+  streak_5: "On Fire",
+  underdog: "Dog Day",
+  rivalry_king: "Rivalry King",
+  social: "Social Butterfly",
+  explorer: "Renaissance",
+};
+
+/** The feed line awardBadges posts for an unlock. Text only: no icon name, no emoji. */
+export const badgeUnlockText = (def: BadgeDef) => `unlocked ${def.name}`;
+
+/**
+ * Matches this badge's unlock feed row in any format we have written: the current
+ * "unlocked <name>" and the pre-D8 "unlocked <emoji> <name>" (with the old name if it was renamed).
+ */
+function badgeActivityText(def: BadgeDef): Prisma.ActivityWhereInput[] {
+  const names = [def.name, LEGACY_NAMES[def.id]].filter((n): n is string => !!n);
+  return names.flatMap((n) => [{ text: `unlocked ${n}` }, { AND: [{ text: { startsWith: "unlocked " } }, { text: { endsWith: ` ${n}` } }] }]);
+}
 
 export async function gatherBadgeFacts(db: Db, userId: string): Promise<BadgeFacts> {
   const [picks, betsCreated, groupsCreated, debtsPaid, linesAdded, memberships] = await Promise.all([
@@ -244,7 +266,7 @@ export async function revokeUnearnedPaidBadges(db: Db, undone: Map<string, Date[
       const def = BADGE_BY_ID.get(ub.badge);
       if (!def || isUnlocked(def, facts) || !isUnlocked(def, withMarks)) continue;
       await db.userBadge.delete({ where: { id: ub.id } });
-      await db.activity.deleteMany({ where: { userId, type: "BADGE", text: badgeUnlockText(def), createdAt: ub.unlockedAt } });
+      await db.activity.deleteMany({ where: { userId, type: "BADGE", createdAt: ub.unlockedAt, OR: badgeActivityText(def) } });
       revoked.push({ userId, badge: ub.badge });
     }
   }

@@ -49,6 +49,14 @@
   --radius-chip: 6px;
   --radius-tile: 10px;
   --radius-card: 14px;
+  --radius-glass: 14px;
+
+  /* glass (D9): the only glass is surface-2 at 70% over a blur. Sheets, the sticky slip, the bottom nav, a floating create card. */
+  --color-glass: rgb(23 26 30 / 0.7);
+  --color-glass-2: rgb(31 35 40 / 0.78);
+  --color-hairline: #24282e;
+  --color-solid-1: #111316;
+  --color-solid-2: #171a1e;
 
   /* motion (§2.5) */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -63,7 +71,7 @@
 
 html,
 body {
-  background: var(--color-bg);
+  background-color: var(--color-bg);
   color: var(--color-ink);
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
@@ -71,6 +79,77 @@ body {
 
 body {
   min-height: 100dvh;
+  font-variant-numeric: tabular-nums;
+}
+
+/* D9 surfaces. Solid by default: surface-1 + 1px line + one inner highlight. Glass is reserved for floating chrome. */
+@utility surface {
+  background-color: var(--color-surface-1);
+  border: 1px solid var(--color-line);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
+}
+@utility glass {
+  background-color: var(--color-glass);
+  border: 1px solid var(--color-line);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+}
+@utility glass-2 {
+  background-color: var(--color-glass-2);
+  border: 1px solid var(--color-line-strong);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+}
+/* Floating chrome (bottom nav, sticky slip, sheets). */
+@utility glass-bar {
+  background-color: var(--color-glass);
+  border: 1px solid var(--color-line);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 12px 32px -12px rgb(0 0 0 / 0.7);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+}
+@utility hairline {
+  border: 1px solid var(--color-line);
+}
+/* Small glass pill: chips, options, categories. Selected = ink on light. */
+@utility chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding-inline: 14px;
+  border-radius: 9999px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-ink-2);
+  background-color: var(--color-surface-2);
+  border: 1px solid var(--color-line);
+  white-space: nowrap;
+  transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out);
+  &:hover:not(:disabled) {
+    color: var(--color-ink);
+    background-color: var(--color-surface-3);
+  }
+  &:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  /* 36px pill, 44px tap target. */
+  &::after {
+    content: "";
+    position: absolute;
+    inset: -4px 0;
+  }
+  &[aria-pressed="true"],
+  &[aria-selected="true"],
+  &[aria-checked="true"],
+  &[data-selected] {
+    color: var(--color-bg);
+    background-color: var(--color-ink);
+    border-color: var(--color-ink);
+  }
 }
 
 :focus-visible {
@@ -96,7 +175,7 @@ body {
   font-family: var(--font-score);
   font-size: 64px;
   line-height: 0.95;
-  font-weight: 800;
+  font-weight: 600;
   font-stretch: 75%;
   font-variation-settings: "wdth" 75;
   font-variant-numeric: tabular-nums;
@@ -105,7 +184,7 @@ body {
   font-family: var(--font-score);
   font-size: 40px;
   line-height: 1;
-  font-weight: 700;
+  font-weight: 600;
   font-stretch: 75%;
   font-variation-settings: "wdth" 75;
   font-variant-numeric: tabular-nums;
@@ -114,7 +193,7 @@ body {
   font-family: var(--font-score);
   font-size: 28px;
   line-height: 1;
-  font-weight: 700;
+  font-weight: 500;
   font-stretch: 75%;
   font-variation-settings: "wdth" 75;
   font-variant-numeric: tabular-nums;
@@ -122,7 +201,7 @@ body {
 @utility num-md {
   font-size: 17px;
   line-height: 1.1;
-  font-weight: 600;
+  font-weight: 500;
   font-variant-numeric: tabular-nums slashed-zero;
   font-feature-settings: "tnum", "zero";
 }
@@ -135,20 +214,28 @@ body {
   font-feature-settings: "tnum", "zero";
 }
 @utility title-lg {
-  font-size: 26px;
-  line-height: 1.15;
-  font-weight: 700;
-  letter-spacing: -0.015em;
+  font-size: 22px;
+  line-height: 1.2;
+  font-weight: 500;
+  letter-spacing: -0.02em;
 }
 @utility title-md {
-  font-size: 19px;
-  line-height: 1.25;
-  font-weight: 600;
+  font-size: 16px;
+  line-height: 1.3;
+  font-weight: 500;
   letter-spacing: -0.01em;
 }
 @utility text-body {
   font-size: 15px;
   line-height: 1.45;
+}
+@utility text-eyebrow {
+  font-size: 11px;
+  line-height: 1.2;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-ink-3);
 }
 @utility text-label {
   font-size: 13px;
@@ -164,7 +251,7 @@ body {
 
 /* One allowed highlight on raised surfaces. */
 @utility raised {
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06);
 }
 
 /* Press feedback for every button (§2.5 Press). */

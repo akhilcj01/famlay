@@ -7,11 +7,11 @@ export const IOU_DISCLAIMER = "IOU, not real money";
  * `count`: a whole-unit stake (meals, chores...). Nobody owes 0.28 of a meal, so the odds set how many
  * whole units each side puts up (countTerms). Money, cents and points are divisible and keep decimals.
  */
-export const STAKES: Record<StakeType, { label: string; emoji: string; hint: string; defaultAmount: number; iou: boolean; count: boolean }> = {
-  POINTS: { label: "Bragging rights", emoji: "⚡", hint: "Points for the leaderboard", defaultAmount: 100, iou: false, count: false },
-  MONEY: { label: "Money", emoji: "💵", hint: `${IOU_DISCLAIMER}. Settle up off the app`, defaultAmount: 10, iou: true, count: false },
-  MEALS: { label: "Meals", emoji: "🍔", hint: `${IOU_DISCLAIMER}. Loser buys`, defaultAmount: 1, iou: true, count: true },
-  CENTS: { label: "Cents", emoji: "🪙", hint: `${IOU_DISCLAIMER}. Penny stakes`, defaultAmount: 25, iou: true, count: false },
+export const STAKES: Record<StakeType, { label: string; hint: string; defaultAmount: number; iou: boolean; count: boolean }> = {
+  POINTS: { label: "Bragging rights", hint: "Points for the leaderboard", defaultAmount: 100, iou: false, count: false },
+  MONEY: { label: "Money", hint: `${IOU_DISCLAIMER}. Settle up off the app`, defaultAmount: 10, iou: true, count: false },
+  MEALS: { label: "Meals", hint: `${IOU_DISCLAIMER}. Loser buys`, defaultAmount: 1, iou: true, count: true },
+  CENTS: { label: "Cents", hint: `${IOU_DISCLAIMER}. Penny stakes`, defaultAmount: 25, iou: true, count: false },
 };
 
 /** Bragging rights is the default everywhere a bet is created (legal-notes, DIRECTION principle 8). */

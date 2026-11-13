@@ -344,8 +344,8 @@ export async function rivalry(db: PrismaClient, meId: string, themId: string) {
         ],
       },
       include: {
-        from: { select: { id: true, username: true, emoji: true } },
-        to: { select: { id: true, username: true, emoji: true } },
+        from: { select: { id: true, username: true } },
+        to: { select: { id: true, username: true } },
         bet: { select: { title: true, slug: true } },
       },
       orderBy: { createdAt: "desc" },

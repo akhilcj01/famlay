@@ -28,8 +28,8 @@ export async function burnPasswordCheck(pw: string) {
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
-export const publicUserSelect = { id: true, username: true, emoji: true, email: true, isDemo: true, createdAt: true } as const;
-export type SessionUser = { id: string; username: string; emoji: string; email: string | null; isDemo: boolean; createdAt: Date };
+export const publicUserSelect = { id: true, username: true, email: true, isDemo: true, createdAt: true } as const;
+export type SessionUser = { id: string; username: string; email: string | null; isDemo: boolean; createdAt: Date };
 
 export async function createSession(userId: string) {
   const token = randomBytes(32).toString("base64url");

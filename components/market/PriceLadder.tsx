@@ -53,7 +53,7 @@ export function PriceLadder({
                 {r.side}
                 {r.offeredBy && <span className="text-ink-3"> · offered by {r.offeredBy}</span>}
               </span>
-              <span className="num w-[52px] text-right text-[15px] font-semibold">{fmtOdds(r.odds)}</span>
+              <span className="num w-[52px] text-right text-[15px] font-medium">{fmtOdds(r.odds)}</span>
               <span className="num-sm w-9 text-right text-ink-2">{fmtPriceDecimal(r.odds)}</span>
               <span className="flex w-11 justify-end min-[420px]:w-28" title={r.who.map((w) => w.username).join(", ")}>
                 <AvatarStack people={r.who} max={2} />
@@ -61,7 +61,7 @@ export function PriceLadder({
               </span>
               <span className="flex w-[80px] justify-end">
                 {r.current && canTake ? (
-                  <button type="button" onClick={() => onTake(r.marketId, r.outcomeId)} className="press h-8 rounded-[6px] border border-line-strong px-2 text-[12px] font-semibold hover:bg-surface-3">
+                  <button type="button" onClick={() => onTake(r.marketId, r.outcomeId)} className="press h-8 rounded-[6px] border border-line-strong px-2 text-[12px] font-medium hover:bg-surface-3">
                     Take <span className="num">{fmtOdds(r.odds)}</span>
                   </button>
                 ) : !r.current ? (
@@ -86,7 +86,7 @@ export function PriceLadder({
           <span />
         )}
         {onMake ? (
-          <button type="button" onClick={onMake} className="flex items-center gap-1 text-label font-semibold text-ink hover:text-ink-2">
+          <button type="button" onClick={onMake} className="flex items-center gap-1 text-label font-medium text-ink hover:text-ink-2">
             <PlusIcon size={14} weight="bold" aria-hidden />
             {hasExtraLines ? "Make a line" : "Think the line's wrong? Make one."}
           </button>

@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { userSlides, groupSlides } from "@/lib/wrapped-slides";
 import { computeGroupWrapped, computeWrapped, periodStart, type Person, type WrappedPick } from "@/lib/wrapped";
 
-const AJ: Person = { id: "aj", username: "AJ", emoji: "🔥" };
-const TJ: Person = { id: "tj", username: "TJ", emoji: "🐐" };
-const ME: Person = { id: "me", username: "Akhil", emoji: "🦈" };
+const AJ: Person = { id: "aj", username: "AJ" };
+const TJ: Person = { id: "tj", username: "TJ" };
+const ME: Person = { id: "me", username: "Akhil" };
 let n = 0;
 const pick = (p: Partial<WrappedPick>): WrappedPick => ({
   userId: "me",
@@ -101,6 +101,6 @@ describe("Group Wrapped", () => {
     expect(g.mostActive?.username).toBe("AJ");
     expect(g.biggestUpset).toMatchObject({ title: "Upset", odds: 450 });
     expect(g.hottestRivalry?.games).toBe(2);
-    expect(groupSlides(g, { name: "Run Club", emoji: "🏀" }, "All time").map((s) => s.id)).toContain("champ");
+    expect(groupSlides(g, { name: "Run Club" }, "All time").map((s) => s.id)).toContain("champ");
   });
 });

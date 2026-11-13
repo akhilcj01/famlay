@@ -111,7 +111,7 @@ export default async function Rivalry({ params }: { params: Promise<{ id: string
     <div>
       {moments.length > 0 && <LeadMomentGate events={moments} />}
       <div className="flex items-center justify-between gap-3">
-        <Link href="/rivals" className="-ml-2 inline-flex h-11 items-center gap-1 rounded-[10px] px-2 text-label font-semibold text-ink-2 hover:text-ink">
+        <Link href="/rivals" className="-ml-2 inline-flex h-11 items-center gap-1 rounded-[10px] px-2 text-label font-medium text-ink-2 hover:text-ink">
           <CaretLeftIcon size={16} aria-hidden />
           Rivals
         </Link>
@@ -130,7 +130,7 @@ export default async function Rivalry({ params }: { params: Promise<{ id: string
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 pb-4 pt-5" aria-hidden>
           <div className="flex flex-col items-center text-center">
             <Monogram id={me.id} name={me.username} size={40} />
-            <p className="mt-2 text-label font-semibold">You</p>
+            <p className="mt-2 text-label font-medium">You</p>
             <p className="num-sm mt-0.5 text-ink-3">{recordText(myRec)}</p>
           </div>
           <div className="flex flex-col items-center">
@@ -143,7 +143,7 @@ export default async function Rivalry({ params }: { params: Promise<{ id: string
           </div>
           <div className="flex flex-col items-center text-center">
             <Monogram id={them.id} name={them.username} size={40} />
-            <p className="mt-2 max-w-full truncate text-label font-semibold">{them.username}</p>
+            <p className="mt-2 max-w-full truncate text-label font-medium">{them.username}</p>
             <p className="num-sm mt-0.5 text-ink-3">{recordText(theirRec)}</p>
           </div>
         </div>
@@ -193,12 +193,12 @@ export default async function Rivalry({ params }: { params: Promise<{ id: string
       </section>
 
       <div className="mt-4 grid grid-cols-[1fr_auto] gap-2">
-        <Link href={rematchHref} className="press flex h-12 items-center justify-center gap-2 rounded-[10px] bg-ink text-body font-semibold text-bg">
+        <Link href={rematchHref} className="press flex h-12 items-center justify-center gap-2 rounded-[10px] bg-ink text-body font-medium text-bg">
           {last ? <ArrowsClockwiseIcon size={18} weight="bold" aria-hidden /> : <PlusIcon size={18} weight="bold" aria-hidden />}
           {last ? "Call a rematch" : `Call a bet vs ${them.username}`}
         </Link>
         {unpaid.length > 0 && (
-          <a href="#settle" className="press flex h-12 items-center justify-center gap-2 rounded-[10px] border border-line-strong px-4 text-body font-semibold hover:bg-surface-2">
+          <a href="#settle" className="press flex h-12 items-center justify-center gap-2 rounded-[10px] border border-line-strong px-4 text-body font-medium hover:bg-surface-2">
             <CheckCircleIcon size={18} aria-hidden />
             Settle up
           </a>
@@ -260,7 +260,7 @@ export default async function Rivalry({ params }: { params: Promise<{ id: string
                 <Link href={`/b/${g.slug}`} className={cn("grid grid-cols-[48px_minmax(0,1fr)_auto] items-start gap-3 px-4 py-3 hover:bg-surface-2", !g.open && g.result === "W" && "bg-yes-tint/40")}>
                   <span className="num-sm pt-0.5 text-ink-3">{shortDate(g.at)}</span>
                   <span className="min-w-0">
-                    <span className="line-clamp-2 text-body font-semibold">{g.title}</span>
+                    <span className="line-clamp-2 text-body font-medium">{g.title}</span>
                     <span className="mt-0.5 line-clamp-2 text-label text-ink-2">
                       {g.market} · you took {fmtSideLabel(g.myPick)}, {them.username} took {fmtSideLabel(g.theirPick)}
                     </span>
@@ -268,14 +268,14 @@ export default async function Rivalry({ params }: { params: Promise<{ id: string
                   <span className="flex flex-col items-end gap-1">
                     {g.open ? (
                       <>
-                        <span className="rounded-[6px] bg-surface-2 px-1.5 py-0.5 text-micro font-semibold text-ink">Open</span>
+                        <span className="rounded-[6px] bg-surface-2 px-1.5 py-0.5 text-micro font-medium text-ink">Open</span>
                         <span className="num-sm text-ink-2" title={`You locked at ${fmtOdds(g.myOdds)}`}>
                           {fmtImplied(g.myProb)}
                         </span>
                       </>
                     ) : (
                       <>
-                        <span className={cn("num-sm grid h-6 w-6 place-items-center rounded-[6px] font-semibold", CHIP[g.result])} aria-label={CHIP_NAME[g.result]}>
+                        <span className={cn("num-sm grid h-6 w-6 place-items-center rounded-[6px] font-medium", CHIP[g.result])} aria-label={CHIP_NAME[g.result]}>
                           {g.result}
                         </span>
                         {g.net != null && Math.abs(g.net) > 0.004 && g.stakeType && (
@@ -290,7 +290,7 @@ export default async function Rivalry({ params }: { params: Promise<{ id: string
           </ul>
         ) : (
           <div className="rounded-[14px] border border-line bg-surface-1 px-4 py-5">
-            <p className="text-body font-semibold">No bets with {them.username} yet</p>
+            <p className="text-body font-medium">No bets with {them.username} yet</p>
             <p className="mt-1 text-label text-ink-2">Post a line and send it. It lands here once you two take opposite sides.</p>
           </div>
         )}

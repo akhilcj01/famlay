@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { Monogram } from "@/components/market/Monogram";
 import { WrappedStory } from "@/components/WrappedStory";
 import { ButtonLink } from "@/components/ui";
 import { PERIODS } from "@/lib/wrapped";
@@ -36,8 +37,9 @@ export default async function SharedWrapped({ params, searchParams }: P) {
   if (!story) notFound();
   return (
     <div>
-      <h1 className="mb-3 text-2xl font-black tracking-tight">
-        {story.user.emoji} {story.user.username}&apos;s Wrapped
+      <h1 className="mb-3 flex min-w-0 items-center gap-3 text-2xl font-medium tracking-tight">
+        <Monogram id={story.user.id} name={story.user.username} size={40} />
+        <span className="truncate">{story.user.username}&apos;s Wrapped</span>
       </h1>
       <WrappedStory
         slides={story.slides}

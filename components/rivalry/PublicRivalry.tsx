@@ -10,7 +10,7 @@ export type PublicViewer = { kind: "guest" } | { kind: "member" } | { kind: "par
 
 function Mono({ s }: { s: ShareSide }) {
   return (
-    <span aria-hidden className="grid h-10 w-10 place-items-center rounded-[10px] text-[15px] font-semibold leading-none text-ink" style={{ backgroundColor: s.tint, boxShadow: `inset 0 0 0 1px ${s.edge}` }}>
+    <span aria-hidden className="grid h-10 w-10 place-items-center rounded-[10px] text-[15px] font-medium leading-none text-ink" style={{ backgroundColor: s.tint, boxShadow: `inset 0 0 0 1px ${s.edge}` }}>
       {s.initial}
     </span>
   );
@@ -44,7 +44,7 @@ export function PublicRivalry({ v, viewer }: { v: RivalryShareView; viewer: Publ
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 pb-4 pt-5" aria-hidden>
           <div className="flex min-w-0 flex-col items-center text-center">
             <Mono s={v.a} />
-            <p className="mt-2 max-w-full truncate text-label font-semibold">{v.a.name}</p>
+            <p className="mt-2 max-w-full truncate text-label font-medium">{v.a.name}</p>
           </div>
           <div className="flex flex-col items-center">
             <p className="num-hero flex items-baseline gap-2">
@@ -56,7 +56,7 @@ export function PublicRivalry({ v, viewer }: { v: RivalryShareView; viewer: Publ
           </div>
           <div className="flex min-w-0 flex-col items-center text-center">
             <Mono s={v.b} />
-            <p className="mt-2 max-w-full truncate text-label font-semibold">{v.b.name}</p>
+            <p className="mt-2 max-w-full truncate text-label font-medium">{v.b.name}</p>
           </div>
         </div>
         <div className="flex items-center gap-3 px-4 pb-4" aria-hidden>
@@ -75,7 +75,7 @@ export function PublicRivalry({ v, viewer }: { v: RivalryShareView; viewer: Publ
 
       {viewer.kind === "participant" && (
         <div className="mt-4 grid grid-cols-[1fr_auto] items-center gap-2">
-          <a href={viewer.rivalryHref} className="press flex h-12 items-center justify-center gap-2 rounded-[10px] bg-ink text-body font-semibold text-bg">
+          <a href={viewer.rivalryHref} className="press flex h-12 items-center justify-center gap-2 rounded-[10px] bg-ink text-body font-medium text-bg">
             Open your full rivalry
             <ArrowRightIcon size={18} weight="bold" aria-hidden />
           </a>
@@ -95,7 +95,7 @@ export function PublicRivalry({ v, viewer }: { v: RivalryShareView; viewer: Publ
                 <li key={g.key} className="grid min-h-12 grid-cols-[52px_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3">
                   <span className="num-sm text-ink-3">{g.date}</span>
                   <span className={cn("line-clamp-2 text-body", g.title.startsWith("A ") && g.title.endsWith(" bet") ? "text-ink-2" : "text-ink")}>{g.title}</span>
-                  <span className={cn("text-label font-semibold", w ? "text-ink" : "text-flat")}>{w ? `${w.name} won` : "Push"}</span>
+                  <span className={cn("text-label font-medium", w ? "text-ink" : "text-flat")}>{w ? `${w.name} won` : "Push"}</span>
                 </li>
               );
             })}
@@ -107,7 +107,7 @@ export function PublicRivalry({ v, viewer }: { v: RivalryShareView; viewer: Publ
         <section className="mt-8 rounded-[14px] border border-line bg-surface-1 px-4 py-5">
           <h2 className="title-md">Start your own rivalry on {APP.name}</h2>
           <p className="mt-1 text-label text-ink-2">Bet a friend on anything. AI sets the line, and the ledger keeps the head-to-head.</p>
-          <a href={viewer.kind === "guest" ? "/welcome" : "/new"} className="press mt-4 flex h-12 items-center justify-center rounded-[10px] bg-ink text-body font-semibold text-bg">
+          <a href={viewer.kind === "guest" ? "/welcome" : "/new"} className="press mt-4 flex h-12 items-center justify-center rounded-[10px] bg-ink text-body font-medium text-bg">
             {viewer.kind === "guest" ? `Join ${APP.name}` : "Call a bet"}
           </a>
         </section>

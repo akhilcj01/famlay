@@ -565,7 +565,7 @@ export async function settleBet(db: PrismaClient, a: { userId: string; betId: st
     const open = await lockBet(tx, a.betId, ["OPEN"], at);
     const bet = await loadBook(tx, a.betId);
     if (bet.creatorId !== a.userId) throw new BetError("Only the creator can settle");
-    if (bet.settleMode === "VOTE") throw new BetError("This bet settles by group vote — propose the result instead");
+    if (bet.settleMode === "VOTE") throw new BetError("This bet settles by group vote. Propose the result instead.");
     if (!open) {
       if (bet.status === "SETTLED" && sameResults(bet, a.results)) return null; // double submit
       throw new BetError("Already settled");
@@ -599,7 +599,7 @@ export async function proposeSettlement(db: PrismaClient, a: { userId: string; b
       data: { betId: bet.id, proposerId: a.userId, results: JSON.stringify(a.results), createdAt: at, votes: { create: { userId: a.userId, vote: "CONFIRM", createdAt: at } } },
     });
     await tx.activity.create({
-      data: { type: "PROPOSAL", text: `proposed the result for “${bet.title}” — vote to confirm`, userId: a.userId, betId: bet.id, groupId: bet.groupId, createdAt: at },
+      data: { type: "PROPOSAL", text: `proposed the result for “${bet.title}” · vote to confirm`, userId: a.userId, betId: bet.id, groupId: bet.groupId, createdAt: at },
     });
     return resolveProposalTx(tx, proposal.id, at);
   });

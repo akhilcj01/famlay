@@ -6,7 +6,7 @@ import { AnimatedNumber } from "@/components/AnimatedNumber";
 import { BetCard, BetList } from "@/components/BetCard";
 import { StakeNumber } from "@/components/StakeNumber";
 import { BadgeGrid } from "@/components/BadgeGrid";
-import { StreakFlame } from "@/components/StreakFlame";
+import { Streak } from "@/components/Streak";
 import { Avatar, ButtonLink, Card, Empty, ResultDots, SectionTitle } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { APP } from "@/lib/config";
@@ -45,13 +45,15 @@ export default async function Profile({ params }: { params: Promise<{ username: 
   return (
     <div>
       <div className="flex items-center gap-4">
-        <Avatar emoji={u.emoji} size="xl" />
+        <Avatar id={u.id} name={u.username} size={64} />
         <div className="min-w-0">
-          <h1 className="truncate text-3xl font-black tracking-tight">{u.username}</h1>
+          <h1 className="truncate text-3xl font-medium tracking-tight">{u.username}</h1>
           <p className="text-xs text-mute">Since {u.createdAt.toLocaleDateString(undefined, { month: "short", year: "numeric" })}</p>
-          <div className="mt-1">
-            <StreakFlame count={rec.streak.count} type={rec.streak.type} />
-          </div>
+          {rec.streak.type && rec.streak.count >= 2 && (
+            <div className="mt-1">
+              <Streak count={rec.streak.count} type={rec.streak.type} />
+            </div>
+          )}
         </div>
       </div>
 
@@ -84,14 +86,14 @@ export default async function Profile({ params }: { params: Promise<{ username: 
       {topStreaks.length > 0 && (
         <>
           <SectionTitle>Head-to-head streaks</SectionTitle>
-          <div className="divide-y divide-line rounded-2xl border border-line bg-panel">
+          <div className="divide-y divide-line rounded-[14px] border border-line bg-panel">
             {topStreaks.map((x) => {
               const name = nameOf.get(x.opponentId);
               if (!name) return null;
               const href = me && me.id === u.id ? `/rivals/${x.opponentId}` : `/u/${encodeURIComponent(name)}`;
               return (
                 <Link key={x.opponentId} href={href} className="flex items-center gap-3 px-3.5 py-2.5">
-                  <span className={cn("num w-9 shrink-0 text-lg font-black", x.kind === "W" ? "text-yes" : "text-no")}>
+                  <span className={cn("num w-9 shrink-0 text-lg font-medium", x.kind === "W" ? "text-yes" : "text-no")}>
                     {x.kind}
                     {x.count}
                   </span>
@@ -111,7 +113,7 @@ export default async function Profile({ params }: { params: Promise<{ username: 
       )}
 
       <div id="badges" />
-      <SectionTitle action={isMe ? <Link href="/badges" className="text-xs font-semibold text-yes">All →</Link> : undefined}>
+      <SectionTitle action={isMe ? <Link href="/badges" className="text-xs font-medium text-yes">All →</Link> : undefined}>
         Badges · {unlocked.length}
       </SectionTitle>
       {unlocked.length ? <BadgeGrid badges={unlocked.slice(0, 6)} /> : <Empty>No badges yet.</Empty>}
@@ -124,9 +126,9 @@ export default async function Profile({ params }: { params: Promise<{ username: 
               {Object.entries(netByStake).map(([t, v]) => (
                 <Card key={t} className="p-4">
                   <p className="text-[11px] text-mute">
-                    {STAKES[t as StakeType]?.emoji} {STAKES[t as StakeType]?.label}
+                    {STAKES[t as StakeType]?.label}
                   </p>
-                  <StakeNumber amount={v ?? 0} type={t} className="text-2xl font-black" />
+                  <StakeNumber amount={v ?? 0} type={t} className="text-2xl font-medium" />
                 </Card>
               ))}
             </div>
@@ -156,7 +158,7 @@ export default async function Profile({ params }: { params: Promise<{ username: 
 
       {isMe && (
         <form action={signOutAction} className="mt-8">
-          <button className="w-full rounded-xl border border-line py-3 text-sm font-semibold text-mute">Sign out</button>
+          <button className="w-full rounded-xl border border-line py-3 text-sm font-medium text-mute">Sign out</button>
         </form>
       )}
     </div>
@@ -167,7 +169,7 @@ function Stat({ label, children }: { label: string; children: React.ReactNode })
   return (
     <Card className="p-4">
       <p className="text-[11px] text-mute">{label}</p>
-      <p className="num mt-0.5 text-2xl font-black">{children}</p>
+      <p className="num mt-0.5 text-2xl font-medium">{children}</p>
     </Card>
   );
 }

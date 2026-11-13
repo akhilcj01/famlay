@@ -13,7 +13,7 @@ async function RivalRows({ userId }: { userId: string }) {
   if (!rows.length)
     return (
       <div className="rounded-[14px] border border-line bg-surface-1 px-4 py-5">
-        <p className="text-body font-semibold">No rivalries yet</p>
+        <p className="text-body font-medium">No rivalries yet</p>
         <p className="mt-1 text-label text-ink-2">Take the other side of a friend&apos;s line and your head-to-head starts here.</p>
       </div>
     );

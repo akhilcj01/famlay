@@ -72,7 +72,7 @@ export function RevokeRivalryLink({ friendId, friendName, className }: { friendI
         <LinkIcon size={20} className="shrink-0 text-ink-2" aria-hidden />
       )}
       <div className="min-w-0 flex-1 py-1">
-        <p id={titleId} className="break-words text-label font-semibold text-ink">
+        <p id={titleId} className="break-words text-label font-medium text-ink">
           {title}
         </p>
         <p id={descId} className={cn("mt-0.5 break-words text-label", error ? "text-no" : "text-ink-2")}>
@@ -84,7 +84,7 @@ export function RevokeRivalryLink({ friendId, friendName, className }: { friendI
           <button
             type="button"
             onClick={disarm}
-            className="press inline-flex h-11 items-center rounded-[10px] px-3 text-label font-semibold text-ink-2 hover:bg-surface-2 hover:text-ink"
+            className="press inline-flex h-11 items-center rounded-[10px] px-3 text-label font-medium text-ink-2 hover:bg-surface-2 hover:text-ink"
           >
             Keep
           </button>
@@ -97,7 +97,7 @@ export function RevokeRivalryLink({ friendId, friendName, className }: { friendI
           aria-busy={pending || undefined}
           aria-describedby={descId}
           className={cn(
-            "press inline-flex h-11 items-center whitespace-nowrap rounded-[10px] px-3 text-label font-semibold disabled:opacity-60",
+            "press inline-flex h-11 items-center whitespace-nowrap rounded-[10px] px-3 text-label font-medium disabled:opacity-60",
             armed || pending ? "bg-no-tint text-no" : "text-ink-2 hover:bg-surface-2 hover:text-ink",
           )}
         >

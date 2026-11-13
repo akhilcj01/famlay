@@ -121,7 +121,7 @@ export function PushControl({ publicKey }: { publicKey: string | null }) {
         )}
       </p>
       {state === "on" ? (
-        <button type="button" onClick={turnOff} className="press h-11 shrink-0 rounded-[10px] px-3 text-label font-semibold text-ink-2 hover:text-ink">
+        <button type="button" onClick={turnOff} className="press h-11 shrink-0 rounded-[10px] px-3 text-label font-medium text-ink-2 hover:text-ink">
           Turn off
         </button>
       ) : (
@@ -129,7 +129,7 @@ export function PushControl({ publicKey }: { publicKey: string | null }) {
           type="button"
           onClick={turnOn}
           disabled={state === "busy"}
-          className="press h-11 shrink-0 rounded-[10px] bg-ink px-3.5 text-label font-semibold text-bg disabled:opacity-60"
+          className="press h-11 shrink-0 rounded-[10px] bg-ink px-3.5 text-label font-medium text-bg disabled:opacity-60"
         >
           {state === "busy" ? "One sec…" : "Turn on notifications"}
         </button>

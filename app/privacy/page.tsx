@@ -9,7 +9,7 @@ export default function Privacy() {
       <section>
         <h2>What we collect</h2>
         <ul>
-          <li>Account: email, username, avatar emoji and a salted password hash (we never store your password).</li>
+          <li>Account: email, username and a salted password hash (we never store your password). Your avatar is a monogram made from your username; we don't collect a photo.</li>
           <li>Activity: bets you create, picks, settlements, votes, badges and debts you mark paid.</li>
           <li>Technical: a session cookie to keep you signed in, IP address for rate limiting, and basic server logs.</li>
           <li>The hour you lock a pick (to power features like badges and suggestions).</li>

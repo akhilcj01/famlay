@@ -4,9 +4,11 @@ import { AnimatePresence, motion } from "framer-motion";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { markBadgesSeenAction } from "@/app/actions";
+import type { Tier } from "@/lib/badges";
+import { BadgeIcon } from "./BadgeIcon";
 import { claimCelebration, winConfetti } from "./confetti";
 
-export type NewBadge = { id: string; name: string; icon: string; desc: string };
+export type NewBadge = { id: string; name: string; icon: string; tier: Tier; desc: string };
 
 /**
  * Unlock moment for badges earned since the user last looked. Marks exactly those badges seen on
@@ -44,19 +46,19 @@ export function BadgeToast({ badges, userId }: { badges: NewBadge[]; userId: str
           className="fixed inset-x-0 top-3 z-[80] mx-auto w-[min(92vw,380px)]"
           role="status"
         >
-          <Link href="/badges" className="flex items-center gap-3 rounded-2xl border border-gold/50 bg-panel-2/95 px-4 py-3 shadow-[0_0_60px_-12px_#ffc940] backdrop-blur">
+          <Link href="/badges" className="raised flex items-center gap-3 rounded-[14px] border border-gold/40 bg-surface-1/95 px-4 py-3 backdrop-blur">
             <motion.span
               initial={{ rotate: -25, scale: 0.4 }}
               animate={{ rotate: 0, scale: 1 }}
               transition={{ type: "spring", stiffness: 400, damping: 12, delay: 0.1 }}
-              className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-gold/15 text-2xl"
+              className="shrink-0"
             >
-              {b.icon}
+              <BadgeIcon icon={b.icon} tier={b.tier} unlocked />
             </motion.span>
             <span className="min-w-0">
-              <span className="block text-[10px] font-bold uppercase tracking-[0.2em] text-gold">Badge unlocked</span>
-              <span className="block truncate text-base font-black">{b.name}</span>
-              <span className="block truncate text-[11px] text-mute">{b.desc}</span>
+              <span className="block text-micro font-medium text-gold">Badge unlocked</span>
+              <span className="block truncate text-[17px] font-medium leading-6 text-ink">{b.name}</span>
+              <span className="block truncate text-label text-ink-2">{b.desc}</span>
             </span>
           </Link>
         </motion.div>

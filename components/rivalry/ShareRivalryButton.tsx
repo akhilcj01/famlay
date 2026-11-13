@@ -40,7 +40,7 @@ export function ShareRivalryButton({
         aria-busy={busy || undefined}
         aria-label={ready ? `Link ready. ${label}` : undefined}
         className={cn(
-          "press -mr-2 inline-flex h-11 min-w-11 items-center gap-1.5 whitespace-nowrap rounded-[10px] px-2 text-label font-semibold hover:bg-surface-2 hover:text-ink disabled:opacity-60",
+          "press -mr-2 inline-flex h-11 min-w-11 items-center gap-1.5 whitespace-nowrap rounded-[10px] px-2 text-label font-medium hover:bg-surface-2 hover:text-ink disabled:opacity-60",
           copied || ready ? "text-ink" : "text-ink-2",
         )}
       >

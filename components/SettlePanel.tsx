@@ -17,7 +17,7 @@ export type ProposalView = {
   results: Record<string, string>;
   tally: Tally;
   myVote: "CONFIRM" | "DISPUTE" | null;
-  votes: { username: string; emoji?: string; userId?: string; vote: string; reason: string | null }[];
+  votes: { username: string; userId?: string; vote: string; reason: string | null }[];
 };
 
 function useAct() {
@@ -37,9 +37,9 @@ function useAct() {
   return { error, pending, run };
 }
 
-const btnPrimary = "press h-[52px] rounded-[10px] bg-ink px-4 text-body font-semibold text-bg disabled:opacity-40";
-const btnSecondary = "press h-[52px] rounded-[10px] border border-line-strong px-4 text-body font-semibold hover:bg-surface-3 disabled:opacity-40";
-const btnText = "h-11 text-label font-semibold text-ink-2 hover:text-ink disabled:opacity-40";
+const btnPrimary = "press h-[52px] rounded-[10px] bg-ink px-4 text-body font-medium text-bg disabled:opacity-40";
+const btnSecondary = "press h-[52px] rounded-[10px] border border-line-strong px-4 text-body font-medium hover:bg-surface-3 disabled:opacity-40";
+const btnText = "h-11 text-label font-medium text-ink-2 hover:text-ink disabled:opacity-40";
 
 function ResultPicker({ markets, results, setResults }: { markets: SMarket[]; results: Record<string, string>; setResults: (f: (r: Record<string, string>) => Record<string, string>) => void }) {
   return (
@@ -55,7 +55,7 @@ function ResultPicker({ markets, results, setResults }: { markets: SMarket[]; re
                 role="radio"
                 aria-checked={results[m.id] === o.key}
                 onClick={() => setResults((r) => ({ ...r, [m.id]: o.key }))}
-                className={cn("press h-11 rounded-[10px] px-3.5 text-label font-semibold", results[m.id] === o.key ? "bg-surface-3 shadow-[inset_0_0_0_1.5px_var(--color-ink)]" : "bg-surface-2 text-ink-2 hover:text-ink")}
+                className={cn("press h-11 rounded-[10px] px-3.5 text-label font-medium", results[m.id] === o.key ? "bg-surface-3 shadow-[inset_0_0_0_1.5px_var(--color-ink)]" : "bg-surface-2 text-ink-2 hover:text-ink")}
               >
                 {o.label}
               </button>
@@ -152,8 +152,8 @@ export function SettlePanel({
     if (disputed)
       return (
         <div className="rounded-[14px] border border-line bg-surface-1 p-4">
-          <p className="flex items-center gap-2 text-body font-semibold">
-            <span className="text-micro font-semibold text-gold">DISPUTED</span>
+          <p className="flex items-center gap-2 text-body font-medium">
+            <span className="text-micro font-medium text-gold">DISPUTED</span>
             Someone thinks this was settled wrong
           </p>
           <p className="mt-1 text-label text-ink-2">Sort it out in the group chat.</p>
@@ -172,7 +172,7 @@ export function SettlePanel({
     if (!isParticipant) return null;
     return disputing ? (
       <div className="rounded-[14px] border border-line bg-surface-1 p-4">
-        <p className="text-body font-semibold">Dispute this result?</p>
+        <p className="text-body font-medium">Dispute this result?</p>
         <input
           value={reason}
           onChange={(e) => setReason(e.target.value)}
@@ -208,7 +208,7 @@ export function SettlePanel({
           <button type="button" onClick={() => setConfirmVoid(false)} className={cn(btnSecondary, "flex-1")}>
             Keep it
           </button>
-          <button type="button" disabled={pending} onClick={() => run(() => voidAction(betId), () => setConfirmVoid(false))} className="press h-[52px] flex-1 rounded-[10px] bg-no text-body font-semibold text-no-ink disabled:opacity-40">
+          <button type="button" disabled={pending} onClick={() => run(() => voidAction(betId), () => setConfirmVoid(false))} className="press h-[52px] flex-1 rounded-[10px] bg-no text-body font-medium text-no-ink disabled:opacity-40">
             {pending ? "Saving…" : "Void bet"}
           </button>
         </div>
@@ -226,8 +226,8 @@ export function SettlePanel({
     return (
       <div className="rounded-[14px] border border-line bg-surface-1 p-4">
         <div className="flex items-center justify-between gap-3">
-          <p className="text-body font-semibold">{proposal.proposer} says:</p>
-          {disputed && <span className="text-micro font-semibold text-gold">DISPUTED</span>}
+          <p className="text-body font-medium">{proposal.proposer} says:</p>
+          {disputed && <span className="text-micro font-medium text-gold">DISPUTED</span>}
         </div>
         <ul className="mt-2 divide-y divide-line">
           {markets.map((m) => {
@@ -236,7 +236,7 @@ export function SettlePanel({
             return (
               <li key={m.id} className="flex justify-between gap-3 py-2 text-label">
                 <span className="truncate text-ink-2">{m.label}</span>
-                <span className="shrink-0 font-semibold">{label}</span>
+                <span className="shrink-0 font-medium">{label}</span>
               </li>
             );
           })}

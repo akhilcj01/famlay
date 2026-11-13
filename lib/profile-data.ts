@@ -12,7 +12,7 @@ import { rivalStreaksFor, userRecord, type NetByStake, type Record_ } from "./st
 export type PublicRecord = Omit<Record_, "net">;
 
 export async function profileView(db: PrismaClient, username: string, viewerId: string | null) {
-  const u = await db.user.findUnique({ where: { username }, select: { id: true, username: true, emoji: true, createdAt: true } });
+  const u = await db.user.findUnique({ where: { username }, select: { id: true, username: true, createdAt: true } });
   if (!u) return null;
   const isOwner = viewerId != null && viewerId === u.id;
   const [full, created, bets, picks, badges, streaks] = await Promise.all([

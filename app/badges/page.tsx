@@ -16,10 +16,10 @@ export default async function BadgesPage() {
     <div>
       <div className="flex items-end justify-between">
         <div>
-          <h1 className="text-2xl font-black tracking-tight">Badges</h1>
+          <h1 className="text-2xl font-medium tracking-tight">Badges</h1>
           <p className="mt-1 text-sm text-mute">Earn them by calling it, creating, settling up and owning your rivals.</p>
         </div>
-        <p className="num text-3xl font-black">
+        <p className="num text-3xl font-medium">
           <span className="text-gold">{got}</span>
           <span className="text-mute">/{badges.length}</span>
         </p>

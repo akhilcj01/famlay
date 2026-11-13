@@ -24,7 +24,11 @@ import { MarketTile } from "./market/MarketTile";
 import { SwitchToPointsRow } from "./market/PickSlip";
 import { ListeningStrip, MicButton } from "./MicButton";
 import { SPEECH_ERROR_COPY, useSpeech } from "@/lib/use-speech";
-import { Monogram } from "./market/Monogram";
+import { GroupMark } from "./GroupMark";
+import { CategoryPills } from "./create/CategoryPills";
+import { CREATE_CATEGORIES } from "./create/icons";
+import { CreateMicButton } from "./create/MicButton";
+import type { CreateCategoryId } from "./create/types";
 import { SourceTag } from "./market/SourceTag";
 import type { MarketView } from "./market/types";
 
@@ -36,6 +40,24 @@ const TEMPLATES: { id: FormTemplate; title: string; blurb: string }[] = [
   { id: "H2H", title: "Head-to-head", blurb: "Won 7 of last 10" },
   { id: "CUSTOM", title: "Yes / no", blurb: "Gut-call slider" },
 ];
+
+/** D9 category pills -> the existing templates (presentational mapping, no new logic). */
+const CATEGORY_TEMPLATE: Partial<Record<CreateCategoryId, FormTemplate>> = { video_game: "VIDEO_GAME", pickup_basketball: "SHOOTING", one_v_one: "H2H", custom: "CUSTOM" };
+/** The rest start the text box with a prompt to finish. */
+const CATEGORY_STARTER: Partial<Record<CreateCategoryId, string>> = {
+  sports_game: "Who wins tonight: ",
+  golf: "Golf, 18 holes: ",
+  pool: "Pool, race to 3: ",
+  poker: "Poker night, who cashes out up: ",
+  board_game: "Board game night: ",
+  fantasy: "Fantasy this week: ",
+  eating: "Who eats it faster: ",
+  gym: "Gym: most pushups in 2 minutes, ",
+  running: "Running: ",
+  trivia: "Trivia night: ",
+  chores: "Chores: ",
+  life: "Life bet: ",
+};
 
 /** Example prompts across categories. {me} and {f} get swapped for real names. */
 export const EXAMPLES: { category: Category; text: string }[] = [
@@ -80,7 +102,7 @@ export function Wizard({
 }: {
   me: string;
   friends: string[];
-  groups: { id: string; name: string; emoji: string }[];
+  groups: { id: string; name: string; iconKey: string }[];
   aiEnabled: boolean;
   suggestions: Suggestion[];
   initialPrompt?: string;
@@ -306,7 +328,7 @@ export function Wizard({
   const aiToggle = aiEnabled && (
     <label className="mt-4 flex min-h-11 items-center justify-between gap-4 border-t border-line pt-3 text-label">
       <span>
-        <span className="font-semibold">Check real-world odds</span>
+        <span className="font-medium">Check real-world odds</span>
         <span className="block text-ink-3">For pro games and named players. Takes a few seconds longer.</span>
       </span>
       <input type="checkbox" checked={useAi} onChange={(e) => setUseAi(e.target.checked)} className="h-5 w-5 accent-[var(--color-ink)]" />
@@ -338,8 +360,16 @@ export function Wizard({
         >
           {step === 0 && !template && (
             <div>
-              <h1 className="title-lg">What&apos;s the line today?</h1>
-              <p className="mt-1 text-body text-ink-2">Say it like you&apos;d text it. Sides, lines and odds come back in seconds.</p>
+              <div className="flex flex-col items-center pt-4 text-center">
+                <h1 className="title-lg">What&apos;s the line today?</h1>
+                <p className="mt-1 text-[14px] text-ink-2">Say it like you&apos;d text it. Sides, lines and odds come back in seconds.</p>
+                {speech.supported && (
+                  <div className="mt-6">
+                    <CreateMicButton state={speech.listening ? "listening" : parsing ? "processing" : "idle"} onPress={() => speech.toggle(text)} />
+                  </div>
+                )}
+                {speech.supported && <p className="text-[12px] text-ink-3">or type it</p>}
+              </div>
               <div className="relative mt-4">
                 <textarea
                   id="bet-text"
@@ -359,9 +389,8 @@ export function Wizard({
                   maxLength={280}
                   aria-label="What's the line today?"
                   placeholder={speech.listening ? "Listening…" : "What's the line today?"}
-                  className="block w-full resize-none rounded-[10px] border border-line bg-surface-2 pb-9 pl-4 pr-14 pt-3.5 text-[17px] font-medium leading-snug outline-none placeholder:text-ink-3 focus:border-line-strong"
+                  className="block w-full resize-none rounded-[14px] border border-line bg-surface-1 pb-9 pl-4 pr-4 pt-3.5 text-[16px] leading-snug outline-none placeholder:text-ink-3 focus:border-line-strong"
                 />
-                <MicButton supported={speech.supported} listening={speech.listening} onToggle={() => speech.toggle(text)} className="absolute right-1.5 top-1.5" />
                 {/* Bottom line of the field: the listening strip (left) while capturing, the counter (right) otherwise. Fixed slot, so nothing jumps. */}
                 <span className="pointer-events-none absolute inset-x-4 bottom-2 flex h-5 items-center justify-between">
                   {speech.listening ? <ListeningStrip /> : <span />}
@@ -383,7 +412,7 @@ export function Wizard({
                         setReply(null);
                         textRef.current?.focus();
                       }}
-                      className="press h-9 shrink-0 rounded-[6px] bg-surface-2 px-3 text-label text-ink-2 hover:text-ink"
+                      className="chip shrink-0"
                     >
                       {e.text.length > 34 ? `${e.text.slice(0, 33)}…` : e.text}
                     </button>
@@ -453,7 +482,7 @@ export function Wizard({
                     onClick={() => generateFromText()}
                     disabled={text.trim().length < 3 || parsing}
                     aria-busy={parsing}
-                    className="press mt-4 h-[52px] w-full rounded-[10px] bg-ink text-body font-semibold text-bg disabled:opacity-40"
+                    className="press mt-4 h-[52px] w-full rounded-[10px] bg-ink text-body font-medium text-bg disabled:opacity-40"
                   >
                     {parsing ? "Getting the line…" : "Get the lines"}
                   </button>
@@ -471,7 +500,7 @@ export function Wizard({
                         onClick={() => applySuggestion(sg)}
                         className={cn("flex min-h-11 w-full flex-col px-4 py-3 text-left hover:bg-surface-2", text === sg.prompt && "bg-surface-2")}
                       >
-                        <span className="block truncate text-body font-semibold">{sg.title}</span>
+                        <span className="block truncate text-body font-medium">{sg.title}</span>
                         <span className="block truncate text-label text-ink-2">{sg.reason}</span>
                       </button>
                     ))}
@@ -481,24 +510,24 @@ export function Wizard({
 
               {!preview && !parsing && (
                 <>
-                  <h2 className="mb-2 mt-8 title-md">Or start from a template</h2>
-                  <div className="grid grid-cols-2 gap-2">
-                    {TEMPLATES.map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => {
-                          setTemplate(t.id);
-                          setInput(input?.template === t.id ? input : defaults(t.id, me, friend));
-                          setError(null);
-                        }}
-                        className="press rounded-[10px] border border-line bg-surface-1 p-3 text-left hover:bg-surface-2"
-                      >
-                        <span className="block text-body font-semibold">{t.title}</span>
-                        <span className="block truncate text-label text-ink-2">{t.blurb}</span>
-                      </button>
-                    ))}
-                  </div>
+                  <h2 className="mb-2 mt-8 text-[13px] font-medium text-ink-2">Or pick a type</h2>
+                  {/* D9: bet types as pills. Four map onto the existing templates; the rest start the text box with a prompt. */}
+                  <CategoryPills
+                    categories={CREATE_CATEGORIES}
+                    onSelect={(id) => {
+                      const t = CATEGORY_TEMPLATE[id];
+                      if (t) {
+                        setTemplate(t);
+                        setInput(input?.template === t ? input : defaults(t, me, friend));
+                        setError(null);
+                        return;
+                      }
+                      setText(CATEGORY_STARTER[id] ?? "");
+                      setTpl(null);
+                      setReply(null);
+                      textRef.current?.focus();
+                    }}
+                  />
                 </>
               )}
             </div>
@@ -518,10 +547,10 @@ export function Wizard({
               {input.template !== "H2H" && aiToggle}
               {error && <p className="mt-3 text-sm text-no" role="alert">{error}</p>}
               <div className="mt-6 flex gap-2">
-                <button type="button" onClick={() => setTemplate(null)} className="press h-[52px] rounded-[10px] border border-line-strong px-4 text-body font-semibold text-ink-2">
+                <button type="button" onClick={() => setTemplate(null)} className="press h-[52px] rounded-[10px] border border-line-strong px-4 text-body font-medium text-ink-2">
                   Back
                 </button>
-                <button type="button" onClick={generate} className="press h-[52px] flex-1 rounded-[10px] bg-ink text-body font-semibold text-bg">
+                <button type="button" onClick={generate} className="press h-[52px] flex-1 rounded-[10px] bg-ink text-body font-medium text-bg">
                   Get the lines
                 </button>
               </div>
@@ -537,7 +566,7 @@ export function Wizard({
               ) : error ? (
                 <div className="mt-6 flex items-center justify-between gap-3 rounded-[14px] border border-line bg-surface-1 p-4 text-body" role="alert">
                   <span>{error}</span>
-                  <button type="button" className="press h-11 shrink-0 rounded-[10px] bg-ink px-4 text-label font-semibold text-bg" onClick={generate}>
+                  <button type="button" className="press h-11 shrink-0 rounded-[10px] bg-ink px-4 text-label font-medium text-bg" onClick={generate}>
                     Retry
                   </button>
                 </div>
@@ -546,7 +575,7 @@ export function Wizard({
                   <>
                     <label className="mt-4 block">
                       <span className="text-label text-ink-2">Title</span>
-                      <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} className="mt-1.5 h-11 w-full rounded-[6px] border border-line bg-surface-2 px-3 text-body font-semibold outline-none focus:border-line-strong" />
+                      <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} className="mt-1.5 h-11 w-full rounded-[6px] border border-line bg-surface-2 px-3 text-body font-medium outline-none focus:border-line-strong" />
                     </label>
                     <div className="mt-3 space-y-3">
                       <AnimatePresence initial={false}>
@@ -582,7 +611,7 @@ export function Wizard({
                           ),
                         ])
                       }
-                      className="press mt-3 flex h-11 w-full items-center justify-center gap-1.5 rounded-[10px] border border-dashed border-line-strong text-label font-semibold text-ink-2 hover:text-ink"
+                      className="press mt-3 flex h-11 w-full items-center justify-center gap-1.5 rounded-[10px] border border-dashed border-line-strong text-label font-medium text-ink-2 hover:text-ink"
                     >
                       <PlusIcon size={16} weight="bold" aria-hidden />
                       Add a line
@@ -590,12 +619,12 @@ export function Wizard({
 
                     <div className="mt-4 flex items-center justify-between gap-3 rounded-[14px] border border-line bg-surface-1 px-4 py-3 text-label">
                       <span>
-                        <span className="font-semibold">House vig</span>
+                        <span className="font-medium">House vig</span>
                         <span className="block text-ink-3">Off = fair odds. On = sportsbook-style margin.</span>
                       </span>
                       <div className="flex gap-1 rounded-[10px] bg-surface-2 p-1">
                         {[0, 0.045].map((v) => (
-                          <button key={v} type="button" onClick={() => setVigAll(v)} className={cn("press h-9 rounded-[6px] px-3 text-[12px] font-semibold", vig === v ? "bg-ink text-bg" : "text-ink-2")}>
+                          <button key={v} type="button" onClick={() => setVigAll(v)} className={cn("press h-9 rounded-[6px] px-3 text-[12px] font-medium", vig === v ? "bg-ink text-bg" : "text-ink-2")}>
                             {v === 0 ? "Fair" : "4.5%"}
                           </button>
                         ))}
@@ -605,10 +634,10 @@ export function Wizard({
                     <WhyBox odds={odds} />
 
                     <div className="mt-6 flex gap-2">
-                      <button type="button" onClick={() => go(0)} className="press h-[52px] rounded-[10px] border border-line-strong px-4 text-body font-semibold text-ink-2">
+                      <button type="button" onClick={() => go(0)} className="press h-[52px] rounded-[10px] border border-line-strong px-4 text-body font-medium text-ink-2">
                         Back
                       </button>
-                      <button type="button" onClick={() => go(2)} className="press flex h-[52px] flex-1 items-center justify-center gap-1.5 rounded-[10px] bg-ink text-body font-semibold text-bg">
+                      <button type="button" onClick={() => go(2)} className="press flex h-[52px] flex-1 items-center justify-center gap-1.5 rounded-[10px] bg-ink text-body font-medium text-bg">
                         Next: stakes
                         <CaretRightIcon size={18} weight="bold" aria-hidden />
                       </button>
@@ -634,7 +663,7 @@ export function Wizard({
                     onClick={() => pickStakeType(t)}
                     className={cn("press rounded-[10px] p-3 text-left", stakeType === t ? "bg-surface-3 shadow-[inset_0_0_0_1.5px_var(--color-ink)]" : "bg-surface-2 hover:bg-surface-3")}
                   >
-                    <span className="block text-body font-semibold">{STAKE_NAMES[t]}</span>
+                    <span className="block text-body font-medium">{STAKE_NAMES[t]}</span>
                     <span className="block text-label text-ink-2">{STAKES[t].hint}</span>
                   </button>
                 ))}
@@ -699,10 +728,10 @@ export function Wizard({
                 </p>
               )}
               <div className="mt-6 flex gap-2">
-                <button type="button" onClick={() => go(1)} className="press h-[52px] rounded-[10px] border border-line-strong px-4 text-body font-semibold text-ink-2">
+                <button type="button" onClick={() => go(1)} className="press h-[52px] rounded-[10px] border border-line-strong px-4 text-body font-medium text-ink-2">
                   Back
                 </button>
-                <button type="button" disabled={sending || !(stakeAmount > 0)} onClick={send} className="press h-[52px] flex-1 rounded-[10px] bg-ink text-body font-semibold text-bg disabled:opacity-50">
+                <button type="button" disabled={sending || !(stakeAmount > 0)} onClick={send} className="press h-[52px] flex-1 rounded-[10px] bg-ink text-body font-medium text-bg disabled:opacity-50">
                   {sending ? "Posting…" : groupId || groups.length === 0 ? "Send to group" : "Post the line"}
                 </button>
               </div>
@@ -719,10 +748,10 @@ function Toggle<T extends string>({ label, value, onChange, options, hint }: { l
   return (
     <div className="rounded-[14px] border border-line bg-surface-1 px-4 py-3">
       <div className="flex items-center justify-between gap-3">
-        <span className="text-body font-semibold">{label}</span>
+        <span className="text-body font-medium">{label}</span>
         <div className="flex gap-1 rounded-[10px] bg-surface-2 p-1">
           {options.map(([v, l]) => (
-            <button key={v} type="button" onClick={() => onChange(v)} className={cn("press h-9 rounded-[6px] px-3 text-[12px] font-semibold", value === v ? "bg-ink text-bg" : "text-ink-2")}>
+            <button key={v} type="button" onClick={() => onChange(v)} className={cn("press h-9 rounded-[6px] px-3 text-[12px] font-medium", value === v ? "bg-ink text-bg" : "text-ink-2")}>
               {l}
             </button>
           ))}
@@ -783,7 +812,7 @@ function SkillSlider({ value, onChange, a, b }: { value: number; onChange: (v: n
     <div>
       <div className="flex items-center justify-between">
         <span className={lab}>How much better?</span>
-        <span className="num text-label font-semibold">{value === 0 ? "Even" : value > 0 ? `${a} +${value}` : `${b} +${-value}`}</span>
+        <span className="num text-label font-medium">{value === 0 ? "Even" : value > 0 ? `${a} +${value}` : `${b} +${-value}`}</span>
       </div>
       <input type="range" min={-5} max={5} step={1} value={value} onChange={(e) => onChange(Number(e.target.value))} className="mt-2 w-full" />
       <div className="flex justify-between text-micro text-ink-3">
@@ -881,7 +910,7 @@ function DetailsForm({ input, setInput }: { input: Exclude<BetInput, { template:
             <span className={lab}>Format</span>
             <div className="mt-1.5 flex gap-1.5">
               {[1, 3, 5, 7].map((n) => (
-                <button key={n} type="button" onClick={() => set({ bestOf: n })} className={cn("press h-11 flex-1 rounded-[10px] text-label font-semibold", input.bestOf === n ? "bg-surface-3 shadow-[inset_0_0_0_1.5px_var(--color-ink)]" : "bg-surface-2 text-ink-2")}>
+                <button key={n} type="button" onClick={() => set({ bestOf: n })} className={cn("press h-11 flex-1 rounded-[10px] text-label font-medium", input.bestOf === n ? "bg-surface-3 shadow-[inset_0_0_0_1.5px_var(--color-ink)]" : "bg-surface-2 text-ink-2")}>
                   {n === 1 ? "1 game" : `Bo${n}`}
                 </button>
               ))}
@@ -910,7 +939,7 @@ function DetailsForm({ input, setInput }: { input: Exclude<BetInput, { template:
           <div>
             <div className="flex items-center justify-between">
               <span className={lab}>Your gut: chance of “{input.sideA || "A"}”</span>
-              <span className="num text-label font-semibold">{input.gut}%</span>
+              <span className="num text-label font-medium">{input.gut}%</span>
             </div>
             <input type="range" min={2} max={98} value={input.gut} onChange={(e) => set({ gut: Number(e.target.value) })} className="mt-2 w-full" />
           </div>
@@ -951,7 +980,7 @@ function MarketEditor({
           value={market.label}
           onChange={(e) => onChange({ ...market, label: e.target.value })}
           aria-label="Line name"
-          className="min-w-0 flex-1 rounded-[6px] bg-transparent px-1 py-1 text-body font-semibold outline-none focus:bg-surface-2"
+          className="min-w-0 flex-1 rounded-[6px] bg-transparent px-1 py-1 text-body font-medium outline-none focus:bg-surface-2"
         />
         <SourceTag label={sourceTagLabel(market.oddsSource, market.oddsSource === "user" ? me : null)} className="shrink-0" />
         {market.dist && <LineStepper market={market} vig={vig} onChange={onChange} />}
@@ -1060,7 +1089,7 @@ function WhyBox({ odds }: { odds: OddsResult }) {
   return (
     <section className="mt-4 rounded-[14px] border border-line bg-surface-1 p-4">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-body font-semibold">Why this line</h2>
+        <h2 className="text-body font-medium">Why this line</h2>
         <SourceTag label={whySourceLabel(odds.source)} />
       </div>
       <ul className="mt-2 space-y-1.5 text-label text-ink-2">
@@ -1085,7 +1114,7 @@ function WhyBox({ odds }: { odds: OddsResult }) {
 
 const STAKE_NAMES: Record<StakeType, string> = { POINTS: "Bragging rights", MONEY: "Money", MEALS: "Meals", CENTS: "Cents" };
 
-/** "Visible to" (Venmo-style audience): a group, or anyone with the link. Monograms, no emoji. */
+/** "Visible to" (Venmo-style audience): a group, or anyone with the link. Group marks, no emoji. */
 /**
  * "Other side" on a template bet (§4.12 B): one other member in the group -> their name; otherwise
  * "A friend", and Send's share link is the invite. A chip you can tap to rename; never a question.
@@ -1118,7 +1147,7 @@ function OtherSide({ name, onChange }: { name: string; onChange: (name: string) 
                 setEditing(false);
               }
             }}
-            className="h-11 w-44 rounded-[10px] border border-line bg-surface-2 px-3 text-label font-semibold outline-none focus:border-ink"
+            className="h-11 w-44 rounded-[10px] border border-line bg-surface-2 px-3 text-label font-medium outline-none focus:border-ink"
           />
         ) : (
           <button
@@ -1128,7 +1157,7 @@ function OtherSide({ name, onChange }: { name: string; onChange: (name: string) 
               setEditing(true);
             }}
             aria-label={`Other side: ${name}. Rename`}
-            className="press flex h-11 max-w-[60%] items-center gap-2 rounded-[10px] bg-surface-2 px-3 text-label font-semibold hover:bg-surface-3"
+            className="press flex h-11 max-w-[60%] items-center gap-2 rounded-[10px] bg-surface-2 px-3 text-label font-medium hover:bg-surface-3"
           >
             <span className="truncate">{name}</span>
             <PencilSimpleIcon size={16} aria-hidden className="shrink-0 text-ink-2" />
@@ -1140,13 +1169,13 @@ function OtherSide({ name, onChange }: { name: string; onChange: (name: string) 
   );
 }
 
-function Audience({ groups, groupId, setGroupId }: { groups: { id: string; name: string }[]; groupId: string | null; setGroupId: (id: string | null) => void }) {
-  const chip = (on: boolean) => cn("press flex h-11 shrink-0 items-center gap-2 rounded-[10px] px-3 text-label font-semibold", on ? "bg-surface-3 shadow-[inset_0_0_0_1.5px_var(--color-ink)]" : "bg-surface-2 text-ink-2 hover:text-ink");
+function Audience({ groups, groupId, setGroupId }: { groups: { id: string; name: string; iconKey: string }[]; groupId: string | null; setGroupId: (id: string | null) => void }) {
+  const chip = (on: boolean) => cn("press flex h-11 shrink-0 items-center gap-2 rounded-[10px] px-3 text-label font-medium", on ? "bg-surface-3 shadow-[inset_0_0_0_1.5px_var(--color-ink)]" : "bg-surface-2 text-ink-2 hover:text-ink");
   return (
     <div role="radiogroup" aria-label="Visible to" className="no-scrollbar -mx-4 mt-2 flex gap-2 overflow-x-auto px-4 pb-1">
       {groups.map((g) => (
         <button key={g.id} type="button" role="radio" aria-checked={groupId === g.id} onClick={() => setGroupId(g.id)} className={chip(groupId === g.id)}>
-          <Monogram id={g.id} name={g.name} size={24} letters={2} />
+          <GroupMark id={g.id} iconKey={g.iconKey} size={24} />
           {g.name}
         </button>
       ))}
@@ -1220,7 +1249,7 @@ function BetPreview({
   moreStakes: boolean;
   setMoreStakes: (b: boolean) => void;
   pickStake: (t: StakeType) => void;
-  groups: { id: string; name: string }[];
+  groups: { id: string; name: string; iconKey: string }[];
   groupId: string | null;
   setGroupId: (id: string | null) => void;
   /** template bets only: who takes the other side (an editable chip), else null */
@@ -1237,7 +1266,7 @@ function BetPreview({
     <section className="mt-5" aria-live="polite" aria-label="Your line">
       <button type="button" onClick={onEditText} className="flex w-full items-start gap-2 text-left text-label text-ink-3 hover:text-ink-2">
         <span className="min-w-0 flex-1 truncate">&ldquo;{caption}&rdquo;</span>
-        <span className="shrink-0 font-semibold text-ink-2">Edit text</span>
+        <span className="shrink-0 font-medium text-ink-2">Edit text</span>
       </button>
       <textarea
         value={title}
@@ -1267,7 +1296,7 @@ function BetPreview({
         ))}
       </div>
       <div className="mt-2 flex items-center justify-end gap-3">
-        <button type="button" onClick={onEditLines} className="flex h-11 items-center gap-1 text-label font-semibold text-ink-2 hover:text-ink">
+        <button type="button" onClick={onEditLines} className="flex h-11 items-center gap-1 text-label font-medium text-ink-2 hover:text-ink">
           Edit lines and stakes
           <CaretRightIcon size={14} weight="bold" aria-hidden />
         </button>
@@ -1276,7 +1305,7 @@ function BetPreview({
       <div className="mt-3 border-t border-line pt-4">
         <div className="flex items-center justify-between gap-3">
           <span className="text-label">{stakeSummary(stakeType, stakeAmount)}</span>
-          <button type="button" onClick={() => setMoreStakes(!moreStakes)} aria-expanded={moreStakes} className="h-11 text-label font-semibold text-ink-2 hover:text-ink">
+          <button type="button" onClick={() => setMoreStakes(!moreStakes)} aria-expanded={moreStakes} className="h-11 text-label font-medium text-ink-2 hover:text-ink">
             {moreStakes ? "Done" : "More stakes"}
           </button>
         </div>
@@ -1291,7 +1320,7 @@ function BetPreview({
                     role="radio"
                     aria-checked={stakeType === t}
                     onClick={() => pickStake(t)}
-                    className={cn("press h-9 rounded-[6px] px-3 text-label font-semibold", stakeType === t ? "bg-surface-3 shadow-[inset_0_0_0_1.5px_var(--color-ink)]" : "bg-surface-2 text-ink-2")}
+                    className={cn("press h-9 rounded-[6px] px-3 text-label font-medium", stakeType === t ? "bg-surface-3 shadow-[inset_0_0_0_1.5px_var(--color-ink)]" : "bg-surface-2 text-ink-2")}
                   >
                     {STAKE_NAMES[t]}
                   </button>
@@ -1316,7 +1345,7 @@ function BetPreview({
           {error}
         </p>
       )}
-      <button type="button" onClick={onSend} disabled={sending || !(stakeAmount > 0)} aria-busy={sending} className="press mt-4 h-[52px] w-full rounded-[10px] bg-ink text-body font-semibold text-bg disabled:opacity-50">
+      <button type="button" onClick={onSend} disabled={sending || !(stakeAmount > 0)} aria-busy={sending} className="press mt-4 h-[52px] w-full rounded-[10px] bg-ink text-body font-medium text-bg disabled:opacity-50">
         {sending ? "Posting…" : groupId || groups.length === 0 ? "Send to group" : "Post the line"}
       </button>
     </section>
@@ -1380,7 +1409,7 @@ function ComposerReply({
   useEffect(() => {
     if (typing) answerRef.current?.focus();
   }, [typing]);
-  const chip = "press flex h-11 items-center gap-1.5 rounded-[10px] bg-surface-2 px-3.5 text-label font-semibold text-ink hover:bg-surface-3 disabled:opacity-50";
+  const chip = "press flex h-11 items-center gap-1.5 rounded-[10px] bg-surface-2 px-3.5 text-label font-medium text-ink hover:bg-surface-3 disabled:opacity-50";
   const enter = { initial: reduce ? { opacity: 0 } : { opacity: 0, y: 6 }, animate: { opacity: 1, y: 0 }, transition: { duration: DUR[3], ease: EASE_OUT } };
 
   switch (reply.behavior) {
@@ -1421,7 +1450,7 @@ function ComposerReply({
                 aria-label={reply.question}
                 className="h-11 min-w-0 flex-1 rounded-[6px] border border-line bg-surface-2 px-3 text-body outline-none placeholder:text-ink-3 focus:border-line-strong"
               />
-              <button type="submit" disabled={busy || !answerText.trim()} className="press h-11 rounded-[10px] bg-ink px-4 text-label font-semibold text-bg disabled:opacity-40">
+              <button type="submit" disabled={busy || !answerText.trim()} className="press h-11 rounded-[10px] bg-ink px-4 text-label font-medium text-bg disabled:opacity-40">
                 Answer
               </button>
             </form>
@@ -1436,7 +1465,7 @@ function ComposerReply({
           <p>{reply.reason}</p>
           {help ? (
             <p className="mt-2">
-              <a href={help.url} target="_blank" rel="noreferrer" className="font-semibold underline underline-offset-2">
+              <a href={help.url} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2">
                 {help.label}
               </a>
               <span className="text-ink-2"> · {help.detail}</span>
@@ -1468,7 +1497,7 @@ function ComposerReply({
             {PARSE_ERROR_COPY}
             {reply.error && reply.error !== PARSE_ERROR_COPY && <span className="mt-1 block text-label text-ink-2">{reply.error}</span>}
           </span>
-          <button type="button" disabled={busy} onClick={onRetry} className="press flex h-11 shrink-0 items-center gap-1.5 rounded-[10px] bg-ink px-4 text-label font-semibold text-bg disabled:opacity-50">
+          <button type="button" disabled={busy} onClick={onRetry} className="press flex h-11 shrink-0 items-center gap-1.5 rounded-[10px] bg-ink px-4 text-label font-medium text-bg disabled:opacity-50">
             <ArrowCounterClockwiseIcon size={16} weight="bold" aria-hidden />
             Retry
           </button>

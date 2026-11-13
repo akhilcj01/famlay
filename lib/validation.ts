@@ -4,17 +4,14 @@
  */
 import { z } from "zod";
 import { MARKET_ODDS_SOURCES } from "./odds/types";
+import { DEFAULT_GROUP_ICON, GROUP_ICON_KEYS } from "./group-icons";
 import { DEFAULT_STAKE_TYPE, STAKES, STAKE_TYPES } from "./stakes";
 
 export const zId = z.string().min(1).max(64).regex(/^[a-zA-Z0-9_-]+$/, "Bad id");
 const zText = (max: number) => z.string().trim().max(max);
 const zLabel = z.string().trim().min(1, "Label can't be empty").max(80);
-export const zEmoji = z
-  .string()
-  .trim()
-  .min(1)
-  .max(16)
-  .refine((s) => [...s].length <= 8, "Pick one emoji");
+/** A group mark from the curated set (lib/group-icons.ts); anything else falls back to the default. */
+export const zIconKey = z.enum(GROUP_ICON_KEYS).catch(DEFAULT_GROUP_ICON);
 
 export const zEmail = z.string().trim().toLowerCase().pipe(z.email("Enter a valid email").max(200));
 export const zPassword = z.string().min(8, "Password needs at least 8 characters").max(128, "Password is too long");
@@ -45,7 +42,7 @@ const inviteFields = {
   inviter: z.string().trim().max(40).optional().catch(undefined),
   localHour: z.coerce.number().int().min(0).max(23).optional().catch(undefined),
 };
-export const signUpSchema = z.object({ email: zEmail, password: zPassword, username: zUsername, emoji: zEmoji.catch("😎"), next: zNext, ...inviteFields });
+export const signUpSchema = z.object({ email: zEmail, password: zPassword, username: zUsername, next: zNext, ...inviteFields });
 export const signInSchema = z.object({ email: zEmail, password: z.string().min(1, "Enter your password").max(128), next: zNext, ...inviteFields });
 
 /** Tap a side on an invite link (logged out: a 24h hold; signed in: the pick). */
@@ -151,7 +148,8 @@ export const voteSchema = z.object({ proposalId: zId, vote: z.enum(["CONFIRM", "
 export const disputeSchema = z.object({ betId: zId, reason: zText(200).optional() });
 export const paidSchema = z.object({ transferIds: z.array(zId).min(1).max(200) });
 
-export const groupSchema = z.object({ name: zText(40).min(2, "Name needs at least 2 characters"), emoji: zEmoji.catch("🏆") });
+export const groupSchema = z.object({ name: zText(40).min(2, "Name needs at least 2 characters"), iconKey: zIconKey });
+export const groupUpdateSchema = z.object({ groupId: zId, iconKey: zIconKey });
 export const inviteCodeSchema = z.string().trim().min(3).max(32).regex(/^[a-z0-9]+$/i);
 
 // ---------- API ----------

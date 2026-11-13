@@ -156,7 +156,7 @@ export function LineSheet({
             </p>
           )}
           <div className="flex gap-2">
-            <button type="button" onClick={onClose} className="press h-[52px] rounded-[10px] border border-line-strong px-4 text-body font-semibold text-ink-2 hover:text-ink">
+            <button type="button" onClick={onClose} className="press h-[52px] rounded-[10px] border border-line-strong px-4 text-body font-medium text-ink-2 hover:text-ink">
               Cancel
             </button>
             <button
@@ -164,7 +164,7 @@ export function LineSheet({
               onClick={submit}
               disabled={busy}
               aria-busy={busy}
-              className="press relative h-[52px] flex-1 overflow-hidden rounded-[10px] bg-ink text-body font-semibold text-bg disabled:opacity-40"
+              className="press relative h-[52px] flex-1 overflow-hidden rounded-[10px] bg-ink text-body font-medium text-bg disabled:opacity-40"
             >
               {busy ? "Posting…" : error ? "Retry" : primary}
               {busy && <span className="absolute inset-x-0 bottom-0 h-0.5 origin-left animate-pulse bg-bg/40" aria-hidden />}
@@ -175,7 +175,7 @@ export function LineSheet({
     >
       <div role="radiogroup" aria-label="Line type" className="grid grid-cols-4 gap-1 rounded-[10px] bg-surface-2 p-1">
         {TYPES.map(([t, l]) => (
-          <button key={t} type="button" role="radio" aria-checked={d.type === t} onClick={() => pickType(t)} className={cn("press h-9 rounded-[6px] text-[12px] font-semibold", d.type === t ? "bg-ink text-bg" : "text-ink-2 hover:text-ink")}>
+          <button key={t} type="button" role="radio" aria-checked={d.type === t} onClick={() => pickType(t)} className={cn("press h-9 rounded-[6px] text-[12px] font-medium", d.type === t ? "bg-ink text-bg" : "text-ink-2 hover:text-ink")}>
             {l}
           </button>
         ))}
@@ -210,12 +210,12 @@ export function LineSheet({
 
       <div className="mt-5 divide-y divide-line rounded-[10px] bg-surface-2">
         <div className="flex items-center gap-3 px-3 py-3">
-          <span className="min-w-0 flex-1 truncate text-body font-semibold">{sides[0] || "Side A"}</span>
+          <span className="min-w-0 flex-1 truncate text-body font-medium">{sides[0] || "Side A"}</span>
           <span className="num-lg w-14 text-right">{fmtImplied(pA)}</span>
           <Stepper value={fmtOdds(d.oddsA)} onDown={() => set({ oddsA: stepAmerican(d.oddsA, -10) })} onUp={() => set({ oddsA: stepAmerican(d.oddsA, 10) })} label={`${sides[0] || "side A"} odds`} />
         </div>
         <div className="flex items-center gap-3 px-3 py-3 text-ink-2">
-          <span className="min-w-0 flex-1 truncate text-body font-semibold">{sides[1] || "Side B"}</span>
+          <span className="min-w-0 flex-1 truncate text-body font-medium">{sides[1] || "Side B"}</span>
           <span className="num-lg w-14 text-right">{fmtImplied(1 - pA)}</span>
           <span className="num-md w-[148px] text-center" aria-label={`${sides[1] || "side B"} odds, mirrored to a fair price`}>
             {fmtOdds(oddsB)}
@@ -226,7 +226,7 @@ export function LineSheet({
       {far && d.modelProb != null && (
         <p className="mt-2 flex items-center justify-between gap-3 text-label text-ink-2">
           <span>Model has this near {fmtImplied(d.modelProb)}.</span>
-          <button type="button" onClick={() => set({ oddsA: probToAmerican(clampP(d.modelProb!)) })} className="font-semibold text-ink hover:text-ink-2">
+          <button type="button" onClick={() => set({ oddsA: probToAmerican(clampP(d.modelProb!)) })} className="font-medium text-ink hover:text-ink-2">
             Use model price
           </button>
         </p>
@@ -314,13 +314,13 @@ export function PendingLines({
               <p className="flex items-center gap-1.5 text-micro text-ink-2">
                 <Monogram id={l.proposerId ?? l.proposer} name={l.proposer} size={20} />
                 {l.mine ? "Your line" : `Proposed by ${l.proposer}`}
-                {!open && <span className="ml-auto rounded-[4px] border border-line-strong px-1.5 font-semibold text-flat">EXPIRED</span>}
+                {!open && <span className="ml-auto rounded-[4px] border border-line-strong px-1.5 font-medium text-flat">EXPIRED</span>}
               </p>
               <p className="mt-2 title-md">{l.label}</p>
               <ul className="mt-2 divide-y divide-line">
                 {l.outcomes.map((o) => (
                   <li key={o.label} className="flex items-center gap-3 py-2">
-                    <span className="min-w-0 flex-1 truncate text-body font-semibold">{o.label}</span>
+                    <span className="min-w-0 flex-1 truncate text-body font-medium">{o.label}</span>
                     <span className="num text-[15px] text-ink-2">{fmtImplied(o.prob)}</span>
                     <span className="num-md w-16 text-right">{fmtOdds(o.odds)}</span>
                   </li>
@@ -328,13 +328,13 @@ export function PendingLines({
               </ul>
               {open && isCreator && (
                 <div className="mt-3 flex gap-2">
-                  <button type="button" disabled={busy} onClick={() => run(() => reviewLineAction(l.id, true), "Line's live.")} className="press h-11 flex-1 rounded-[10px] bg-ink text-label font-semibold text-bg disabled:opacity-50">
+                  <button type="button" disabled={busy} onClick={() => run(() => reviewLineAction(l.id, true), "Line's live.")} className="press h-11 flex-1 rounded-[10px] bg-ink text-label font-medium text-bg disabled:opacity-50">
                     Accept
                   </button>
-                  <button type="button" disabled={busy} onClick={() => onCounter(l)} className="press h-11 flex-1 rounded-[10px] border border-line-strong text-label font-semibold hover:bg-surface-3 disabled:opacity-50">
+                  <button type="button" disabled={busy} onClick={() => onCounter(l)} className="press h-11 flex-1 rounded-[10px] border border-line-strong text-label font-medium hover:bg-surface-3 disabled:opacity-50">
                     Counter
                   </button>
-                  <button type="button" disabled={busy} onClick={() => setConfirm({ kind: "decline", line: l })} className="press h-11 rounded-[10px] px-3 text-label font-semibold text-ink-2 hover:text-ink disabled:opacity-50">
+                  <button type="button" disabled={busy} onClick={() => setConfirm({ kind: "decline", line: l })} className="press h-11 rounded-[10px] px-3 text-label font-medium text-ink-2 hover:text-ink disabled:opacity-50">
                     Decline
                   </button>
                 </div>
@@ -342,7 +342,7 @@ export function PendingLines({
               {open && !isCreator && l.mine && (
                 <div className="mt-3 flex items-center justify-between gap-3 text-label">
                   <span className="text-ink-2">Waiting on {creatorName}</span>
-                  <button type="button" disabled={busy} onClick={() => setConfirm({ kind: "withdraw", line: l })} className="h-11 px-1 font-semibold text-ink hover:text-ink-2 disabled:opacity-50">
+                  <button type="button" disabled={busy} onClick={() => setConfirm({ kind: "withdraw", line: l })} className="h-11 px-1 font-medium text-ink hover:text-ink-2 disabled:opacity-50">
                     Withdraw
                   </button>
                 </div>
@@ -367,7 +367,7 @@ export function PendingLines({
         title={confirm?.kind === "withdraw" ? "Withdraw your line?" : `Decline ${confirm?.line.proposer ?? ""}'s line?`}
         footer={
           <div className="flex gap-2">
-            <button type="button" onClick={() => setConfirm(null)} className="press h-[52px] flex-1 rounded-[10px] border border-line-strong text-body font-semibold">
+            <button type="button" onClick={() => setConfirm(null)} className="press h-[52px] flex-1 rounded-[10px] border border-line-strong text-body font-medium">
               Keep it
             </button>
             <button
@@ -376,7 +376,7 @@ export function PendingLines({
               onClick={() =>
                 confirm && (confirm.kind === "withdraw" ? run(() => withdrawLineAction(confirm.line.id), "Line withdrawn.") : run(() => reviewLineAction(confirm.line.id, false), "Line declined."))
               }
-              className="press h-[52px] flex-1 rounded-[10px] bg-no text-body font-semibold text-no-ink disabled:opacity-50"
+              className="press h-[52px] flex-1 rounded-[10px] bg-no text-body font-medium text-no-ink disabled:opacity-50"
             >
               {busy ? "Saving…" : confirm?.kind === "withdraw" ? "Withdraw" : "Decline"}
             </button>

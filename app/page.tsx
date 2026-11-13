@@ -98,7 +98,7 @@ export default async function Home() {
                   <li key={b.id} className="border-l-2 border-l-gold">
                     <Link href={`/b/${b.slug}`} className="flex min-h-12 items-center gap-3 px-4 py-2.5 hover:bg-surface-2">
                       <span className="min-w-0 flex-1 truncate text-body">{b.title}</span>
-                      <span className="flex shrink-0 items-center gap-1.5 text-label font-semibold text-ink">
+                      <span className="flex shrink-0 items-center gap-1.5 text-label font-medium text-ink">
                         <ScalesIcon size={16} aria-hidden />
                         Settle
                       </span>

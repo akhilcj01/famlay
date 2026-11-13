@@ -1,5 +1,6 @@
 import { ArrowClockwiseIcon, CaretRightIcon, CheckCircleIcon, LinkIcon } from "@phosphor-icons/react/ssr";
 import Link from "next/link";
+import { GroupMark } from "@/components/GroupMark";
 import { Monogram } from "@/components/market/Monogram";
 import { StakeNumber } from "@/components/StakeNumber";
 import { templateHref } from "@/lib/catalog-bet";
@@ -53,10 +54,10 @@ export function LedgerRowView({ row: r, index = 0 }: { row: LedgerRow; index?: n
   return (
     <li data-ledger-row={r.kind}>
       <Link href={r.href} aria-label={label} className="flex gap-3 px-4 py-3.5 transition-colors duration-[var(--dur-1)] hover:bg-surface-2 focus-visible:bg-surface-2">
-        <Monogram id={r.id} name={r.name} size={40} letters={r.kind === "group" ? 2 : 1} />
+        {r.kind === "group" ? <GroupMark id={r.id} iconKey={r.iconKey} size={40} /> : <Monogram id={r.id} name={r.name} size={40} />}
         <span className="min-w-0 flex-1" aria-hidden>
           <span className="flex items-baseline justify-between gap-3">
-            <span className="truncate text-body font-semibold">{r.title}</span>
+            <span className="truncate text-body font-medium">{r.title}</span>
             {lead ? (
               <StakeNumber amount={lead.amount} type={lead.stakeType} duration={0.6} className="num-md shrink-0" />
             ) : (
@@ -94,7 +95,7 @@ export function LedgerRowView({ row: r, index = 0 }: { row: LedgerRow; index?: n
           <p className="min-w-0 text-label text-ink-2">{owedText(r)}</p>
           <Link
             href={`${r.href}#settle`}
-            className="press flex h-11 shrink-0 items-center gap-1.5 rounded-[10px] border border-line-strong px-3 text-label font-semibold text-ink hover:bg-surface-3"
+            className="press flex h-11 shrink-0 items-center gap-1.5 rounded-[10px] border border-line-strong px-3 text-label font-medium text-ink hover:bg-surface-3"
             aria-label={`Settle up with ${r.name}`}
           >
             <CheckCircleIcon size={16} aria-hidden />
@@ -115,7 +116,7 @@ export async function LedgerStack({ userId }: { userId: string }) {
     return (
       <div className="flex items-center justify-between gap-3 rounded-[14px] border border-line bg-surface-1 px-4 py-3" role="alert">
         <p className="text-body text-ink-2">Couldn&apos;t load your ledgers.</p>
-        <a href="/" className="press flex h-11 items-center gap-1.5 rounded-[10px] border border-line-strong px-3 text-label font-semibold hover:bg-surface-3">
+        <a href="/" className="press flex h-11 items-center gap-1.5 rounded-[10px] border border-line-strong px-3 text-label font-medium hover:bg-surface-3">
           <ArrowClockwiseIcon size={16} aria-hidden />
           Retry
         </a>
@@ -141,7 +142,7 @@ function LedgerStackEmpty() {
   return (
     <div className="raised overflow-hidden rounded-[14px] border border-line bg-surface-1">
       <div className="px-4 py-3.5">
-        <p className="text-body font-semibold">No ledgers yet</p>
+        <p className="text-body font-medium">No ledgers yet</p>
         <p className="mt-0.5 text-label text-ink-2">A ledger starts when a friend takes the other side of your line. Post one and send it.</p>
       </div>
       <ul className="divide-y divide-line border-t border-line" aria-label="Ideas">
@@ -149,7 +150,7 @@ function LedgerStackEmpty() {
           <li key={idea.id}>
             <Link href={templateHref(idea.id)} className="press flex min-h-11 items-center gap-3 px-4 py-3 hover:bg-surface-2" aria-label={`${idea.title}. ${idea.reason}`}>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-body font-semibold">{idea.title}</span>
+                <span className="block truncate text-body font-medium">{idea.title}</span>
                 <span className="block text-label text-ink-2">{idea.reason}</span>
               </span>
               <CaretRightIcon size={16} className="shrink-0 text-ink-3" aria-hidden />
@@ -157,7 +158,7 @@ function LedgerStackEmpty() {
           </li>
         ))}
       </ul>
-      <Link href="/new" className="press flex h-12 items-center justify-center gap-2 border-t border-line text-label font-semibold hover:bg-surface-2">
+      <Link href="/new" className="press flex h-12 items-center justify-center gap-2 border-t border-line text-label font-medium hover:bg-surface-2">
         <LinkIcon size={16} aria-hidden />
         Bet a friend by link
       </Link>

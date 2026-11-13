@@ -65,7 +65,7 @@ export function BetCard({ bet, myNet }: { bet: BetCardData; template?: string; m
         </span>
       </div>
 
-      <p className="mt-2 line-clamp-2 text-[15px] font-semibold leading-snug text-ink">{stripEmoji(bet.title)}</p>
+      <p className="mt-2 line-clamp-2 text-[15px] font-medium leading-snug text-ink">{stripEmoji(bet.title)}</p>
 
       {lead && (
         <div className={cn("mt-2.5 flex items-center gap-3", bet.status === "VOID" && "opacity-40")}>
