@@ -251,14 +251,20 @@ class Runner {
     });
   }
 
-  async newContext(sizeName = this.primarySize) {
+  async newContext(sizeName = this.primarySize, extras = {}) {
+    if (sizeName && typeof sizeName === "object") {
+      extras = sizeName;
+      sizeName = extras.sizeName || this.primarySize;
+    }
     const vp = VIEWPORTS[sizeName] || VIEWPORTS["390x844"];
-    const context = await this.browser.newContext({
+    const ctxOpts = {
       viewport: vp,
       locale: "en-US",
       colorScheme: "dark",
       baseURL: BASE_URL,
-    });
+    };
+    if (extras.reducedMotion) ctxOpts.reducedMotion = extras.reducedMotion;
+    const context = await this.browser.newContext(ctxOpts);
     const page = await context.newPage();
     page.setDefaultTimeout(Math.min(this.opts.timeout, 30_000));
     const bucket = { console: [], pageErrors: [], failedRequests: [], size: sizeName };
@@ -636,6 +642,154 @@ function payloadHasStake(body, extraNeedles = []) {
   for (const n of extraNeedles) if (n && text.includes(n)) hits.push(n);
   return hits;
 }
+
+function escapeRe(s) {
+  return String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+async function dismissLeadMoment(page) {
+  const dialog = page.locator("[data-lead-moment]");
+  if (!(await dialog.isVisible().catch(() => false))) return false;
+  const done = page.getByRole("button", { name: /^done$/i });
+  if (await done.count()) await done.click().catch(() => {});
+  await dialog.waitFor({ state: "hidden", timeout: 8_000 }).catch(() => {});
+  return true;
+}
+
+async function pickNamedSide(page, slug, name) {
+  await page.goto(`/b/${slug}`, { waitUntil: "domcontentloaded" });
+  await dismissShareSheet(page);
+  await dismissLeadMoment(page);
+  const re = new RegExp(escapeRe(name), "i");
+  const tiles = page.getByRole("button", { name: /(\d+ percent| at [+\-−]?\d+| at even|take )/i });
+  await tiles.first().waitFor({ timeout: 15_000 }).catch(() => {});
+  const n = await tiles.count();
+  let clicked = false;
+  for (let i = 0; i < n; i++) {
+    const t = await tiles.nth(i).innerText().catch(() => "");
+    if (re.test(t)) {
+      await tiles.nth(i).click({ force: true, timeout: 8_000 });
+      clicked = true;
+      break;
+    }
+  }
+  if (!clicked) {
+    const byName = page.getByRole("button", { name: re }).first();
+    if (await byName.count()) {
+      await byName.click({ force: true, timeout: 8_000 });
+      clicked = true;
+    }
+  }
+  const lock = page.getByRole("button", { name: /lock it in/i });
+  if (await lock.count()) {
+    await lock.click();
+    await page.getByText(/you.?re in|locked/i).first().waitFor({ timeout: 15_000 }).catch(() => {});
+  }
+  return clicked;
+}
+
+async function settleNamedWinner(page, winnerLabel) {
+  const open = page.getByRole("button", { name: /propose( the)? result|settle( this)? bet/i });
+  await open.first().waitFor({ state: "visible", timeout: 12_000 });
+  await open.first().click();
+  const markets = page.locator("[data-settle-market]");
+  await markets.first().waitFor({ state: "visible", timeout: 8_000 });
+  const n = await markets.count();
+  const exact = new RegExp(`^${escapeRe(winnerLabel)}$`, "i");
+  const loose = new RegExp(escapeRe(winnerLabel), "i");
+  for (let i = 0; i < n; i++) {
+    const box = markets.nth(i);
+    const radio = (await box.getByRole("radio", { name: exact }).count())
+      ? box.getByRole("radio", { name: exact }).first()
+      : (await box.getByRole("radio", { name: loose }).count())
+        ? box.getByRole("radio", { name: loose }).first()
+        : box.getByRole("radio").first();
+    await radio.click();
+  }
+  const put = page.getByRole("button", { name: /put it to a vote|settle & pay out|confirm result|^propose$/i });
+  await put.waitFor({ state: "visible", timeout: 8_000 });
+  await put.click({ force: true, timeout: 8_000 });
+  await page.waitForTimeout(900);
+  const confirm = page.getByRole("button", { name: /^(confirm|confirm result)$/i });
+  if (await confirm.count()) {
+    await confirm.click();
+    await page.waitForTimeout(800);
+  }
+  await page.getByText(/settled|you called it|tough one|push/i).first().waitFor({ timeout: 15_000 }).catch(() => {});
+}
+
+async function openRivalryVs(page, otherName) {
+  await page.goto("/rivals", { waitUntil: "domcontentloaded" });
+  const re = new RegExp(escapeRe(otherName), "i");
+  const named = page.locator("a[href^='/rivals/']").filter({ hasText: re });
+  if (await named.count()) await named.first().click();
+  else {
+    const any = page.locator("a[href^='/rivals/']").first();
+    if (!(await any.count())) return false;
+    await any.click();
+  }
+  await page.waitForURL(/\/rivals\//, { timeout: 10_000 });
+  await page.locator('[aria-label="Loading rivalry"]').waitFor({ state: "hidden", timeout: 15_000 }).catch(() => {});
+  await page.getByRole("heading", { name: /history/i }).or(page.getByRole("link", { name: /call a rematch|call a bet vs/i })).first().waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
+  return true;
+}
+
+function scoreFromText(text) {
+  const m = String(text || "").match(/(\d+)\s*[–-]\s*(\d+)/);
+  return m ? `${m[1]}-${m[2]}` : "";
+}
+
+async function playNamedH2H(runner, fx, { creatorKey, picks, winnerLabel, prompt }) {
+  const creator = fx.users[creatorKey];
+  if (!creator) throw new Error(`missing user ${creatorKey}`);
+  let slug = null;
+  {
+    const { context, page, bucket } = await runner.newContext();
+    try {
+      await context.addCookies(await cookiesFromStorage(creator.storage));
+      await composeAndParse(page, prompt);
+      slug = await sendPreview(page);
+      await dismissShareSheet(page);
+      const own = picks.find((p) => p.key === creatorKey);
+      if (own) await pickNamedSide(page, slug, own.side);
+      fx.users[creatorKey].storage = await context.storageState();
+      runner.absorb({ console: [], pageErrors: [], failedRequests: [] }, bucket);
+    } finally {
+      await context.close();
+    }
+  }
+  for (const p of picks) {
+    if (p.key === creatorKey) continue;
+    const u = fx.users[p.key];
+    if (!u) throw new Error(`missing user ${p.key}`);
+    const { context, page, bucket } = await runner.newContext();
+    try {
+      await context.addCookies(await cookiesFromStorage(u.storage));
+      const ok = await pickNamedSide(page, slug, p.side);
+      if (!ok) throw new Error(`${p.key} could not pick side ${p.side} on ${slug}`);
+      fx.users[p.key].storage = await context.storageState();
+      runner.absorb({ console: [], pageErrors: [], failedRequests: [] }, bucket);
+    } finally {
+      await context.close();
+    }
+  }
+  {
+    const { context, page, bucket } = await runner.newContext();
+    try {
+      await context.addCookies(await cookiesFromStorage(creator.storage));
+      await page.goto(`/b/${slug}`, { waitUntil: "domcontentloaded" });
+      await dismissShareSheet(page);
+      await dismissLeadMoment(page);
+      await settleNamedWinner(page, winnerLabel);
+      fx.users[creatorKey].storage = await context.storageState();
+      runner.absorb({ console: [], pageErrors: [], failedRequests: [] }, bucket);
+    } finally {
+      await context.close();
+    }
+  }
+  return slug;
+}
+
 
 
   add("cold-start", "Fresh user sees 3-5 catalog tiles and taps through to Send (target 3, max 5)", async (rec) => {
@@ -2044,6 +2198,8 @@ function payloadHasStake(body, extraNeedles = []) {
         await page.reload({ waitUntil: "domcontentloaded" });
         shots.push(await runner.shot(page, "settled", runner.primarySize));
         const text = await visibleText(page);
+        // Leave before LeadMomentGate's 1400ms delay can mark the event seen.
+        await page.goto("/", { waitUntil: "domcontentloaded" }).catch(() => {});
         fx.users.a.storage = await context.storageState();
         runner.absorb(rec, bucket);
         if (!/settled/i.test(text)) return { fail: "Bet did not show as Settled after majority confirm", screenshots: shots };
@@ -2054,6 +2210,579 @@ function payloadHasStake(body, extraNeedles = []) {
     return { detail: "group vote settled the bet", screenshots: shots };
   });
 
+
+  add("lead-moment", "Winner gets a lead moment ~1.4s after the result, with Share and Done", async (rec) => {
+    if (!fx.users.a || !fx.users.b) return { skip: "need A and B" };
+    const shots = [];
+    const problems = [];
+    const aName = fx.users.a.username;
+    const bName = fx.users.b.username;
+    // Fresh 2-way, settled with B winning, so settle-vote cannot have marked this event seen.
+    // Creator A settles a loss, which is not a celebration, then we visit B first.
+    let slug = fx.bet?.slug;
+    try {
+      slug = await playNamedH2H(runner, fx, {
+        creatorKey: "a",
+        picks: [{ key: "a", side: aName }, { key: "b", side: bName }],
+        winnerLabel: bName,
+        prompt: `${aName} vs ${bName}, who wins the opening lead moment`,
+      });
+    } catch (err) {
+      return { fail: `could not create a fresh lead-moment bet: ${err?.message || err}`, screenshots: shots };
+    }
+    fx.lead = { ...(fx.lead || {}), slug, winner: "b", loser: "a" };
+    const inspect = async (key) => {
+      const { context, page, bucket } = await runner.newContext();
+      try {
+        await context.addCookies(await cookiesFromStorage(fx.users[key].storage));
+        const t0 = Date.now();
+        await page.goto(`/b/${slug}`, { waitUntil: "domcontentloaded" });
+        const cele = page.getByText(/you called it|tough one|^push$/i).first();
+        await cele.waitFor({ state: "visible", timeout: 12_000 }).catch(() => {});
+        const celeAt = Date.now();
+        const celeText = (await cele.textContent().catch(() => "")) || "";
+        const won = /you called it/i.test(celeText);
+        const dialog = page.locator("[data-lead-moment]");
+        const appeared = await dialog.waitFor({ state: "visible", timeout: 5_000 }).then(() => true).catch(() => false);
+        const delayMs = appeared ? Date.now() - (celeAt || t0) : null;
+        const fromNav = appeared ? Date.now() - t0 : null;
+        if (appeared) {
+          shots.push(...await shotSizes(runner, page, `lead-moment-first-${key}`));
+          const body = await dialog.innerText();
+          const hasShare = (await dialog.getByRole("button", { name: /^share$/i }).count()) > 0;
+          const hasDone = (await dialog.getByRole("button", { name: /^done$/i }).count()) > 0;
+          const copyOk = /you.?re up on|you took the lead over|you.?re level|three straight/i.test(body);
+          if (!copyOk) problems.push(`${key} moment copy unexpected: ${body.slice(0, 200)}`);
+          if (!hasShare || !hasDone) problems.push(`${key} moment missing Share/Done (share=${hasShare} done=${hasDone})`);
+          if (delayMs != null && (delayMs < 700 || delayMs > 2500)) problems.push(`${key} moment delay ${delayMs}ms (expected ~1400 after celebration)`);
+          fx.lead = { winner: key, delayMs, fromNav, copy: body.slice(0, 240) };
+          await dismissLeadMoment(page);
+        }
+        fx.users[key].storage = await context.storageState();
+        runner.absorb(rec, bucket);
+        return { won, appeared, delayMs, fromNav, celeText };
+      } finally {
+        await context.close();
+      }
+    };
+    // B is the settled winner of the fresh bet; visit B first so A cannot consume it.
+    const b = await inspect("b");
+    let a = { won: false, appeared: false, celeText: "" };
+    if (!b.appeared) a = await inspect("a");
+    const winner = b.appeared ? "b" : a.appeared ? "a" : null;
+    if (winner) fx.lead = { ...(fx.lead || {}), winner, loser: winner === "a" ? "b" : "a", first: b.appeared ? b : a };
+    else fx.lead = { ...(fx.lead || {}), winner: null, loser: "a", first: null };
+    if (!a.appeared && !b.appeared) {
+      return { fail: `No lead moment on the settled bet page for A or B (A cele=${a.celeText || "?"} B cele=${b.celeText || "n/a"})`, screenshots: shots };
+    }
+    if (problems.length) return { fail: problems.join("; "), screenshots: shots, detail: JSON.stringify(fx.lead) };
+    return { detail: `winner=${fx.lead.winner} delayMs=${fx.lead.delayMs} copy=${(fx.lead.copy || "").slice(0, 160)}`, screenshots: shots };
+  });
+
+  add("lead-moment-replay", "Lead moment plays once; reload and a new context as the same user do not replay", async (rec) => {
+    if (!fx.lead?.slug || !fx.lead?.winner || !fx.lead?.first) return { skip: "no first lead moment" };
+    const key = fx.lead.winner;
+    const shots = [];
+    const problems = [];
+    {
+      const { context, page, bucket } = await runner.newContext();
+      try {
+        await context.addCookies(await cookiesFromStorage(fx.users[key].storage));
+        await page.goto(`/b/${fx.lead.slug}`, { waitUntil: "domcontentloaded" });
+        await page.waitForTimeout(2200);
+        shots.push(await runner.shot(page, "lead-moment-reload", runner.primarySize));
+        if (await page.locator("[data-lead-moment]").isVisible().catch(() => false)) problems.push("moment replayed after same-context reload");
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.waitForTimeout(2200);
+        if (await page.locator("[data-lead-moment]").isVisible().catch(() => false)) problems.push("moment replayed after explicit reload");
+        fx.users[key].storage = await context.storageState();
+        runner.absorb(rec, bucket);
+      } finally {
+        await context.close();
+      }
+    }
+    {
+      const { context, page, bucket } = await runner.newContext();
+      try {
+        await context.addCookies(await cookiesFromStorage(fx.users[key].storage));
+        await page.goto(`/b/${fx.lead.slug}`, { waitUntil: "domcontentloaded" });
+        await page.waitForTimeout(2200);
+        shots.push(await runner.shot(page, "lead-moment-new-context", runner.primarySize));
+        if (await page.locator("[data-lead-moment]").isVisible().catch(() => false)) problems.push("moment replayed in a new browser context (server seen flag missing?)");
+        runner.absorb(rec, bucket);
+      } finally {
+        await context.close();
+      }
+    }
+    if (problems.length) return { fail: problems.join("; "), screenshots: shots };
+    return { detail: "no replay on reload or new context", screenshots: shots };
+  });
+
+  add("lead-moment-loser", "The losing side gets no full-screen moment, only a quiet line on the rivalry page", async (rec) => {
+    if (!fx.users.a || !fx.users.b) return { skip: "need A and B" };
+    const loser = fx.lead?.loser || (fx.lead?.winner === "a" ? "b" : "a");
+    const winner = fx.lead?.winner || (loser === "a" ? "b" : "a");
+    const shots = [];
+    const problems = [];
+    {
+      const { context, page, bucket } = await runner.newContext();
+      try {
+        await context.addCookies(await cookiesFromStorage(fx.users[loser].storage));
+        await page.goto(`/b/${fx.lead?.slug || fx.bet?.slug}`, { waitUntil: "domcontentloaded" });
+        await page.waitForTimeout(2200);
+        shots.push(...await shotSizes(runner, page, "lead-moment-loser-bet"));
+        if (await page.locator("[data-lead-moment]").isVisible().catch(() => false)) problems.push("loser saw a full-screen lead moment on the bet page");
+        const opened = await openRivalryVs(page, fx.users[winner].username);
+        await page.waitForTimeout(800);
+        shots.push(...await shotSizes(runner, page, "lead-moment-loser-rivalry"));
+        if (await page.locator("[data-lead-moment]").isVisible().catch(() => false)) problems.push("loser saw a full-screen lead moment on the rivalry page");
+        const text = await visibleText(page);
+        const quiet = /is up|took the lead|you.?re level|caught up|three straight|up \d/i.test(text);
+        if (!opened) problems.push("could not open rivalry page as the loser");
+        if (!quiet) problems.push(`rivalry page had no quiet lead line. text=${text.slice(0, 280)}`);
+        fx.users[loser].storage = await context.storageState();
+        runner.absorb(rec, bucket);
+      } finally {
+        await context.close();
+      }
+    }
+    if (problems.length) return { fail: problems.join("; "), screenshots: shots };
+    return { detail: `loser=${loser} quiet line only`, screenshots: shots };
+  });
+
+  add("lead-moment-series", "Comeback takes the lead (rolling score, Share/Done); 3-streak with reduced motion is a fade", async (rec) => {
+    if (!fx.users.a || !fx.users.b || !fx.lead?.winner) return { skip: "need first lead winner" };
+    const leader = fx.lead.winner;
+    const trailer = leader === "a" ? "b" : "a";
+    const aName = fx.users.a.username;
+    const bName = fx.users.b.username;
+    const trailerName = fx.users[trailer].username;
+    const leaderName = fx.users[leader].username;
+    const shots = [];
+    const problems = [];
+    const picks = [
+      { key: "a", side: aName },
+      { key: "b", side: bName },
+    ];
+    try {
+      const slugTie = await playNamedH2H(runner, fx, {
+        creatorKey: "a",
+        picks,
+        winnerLabel: trailerName,
+        prompt: `${aName} vs ${bName}, who wins the lead-series tiebreaker`,
+      });
+      fx.lead.slugTie = slugTie;
+      const slugLead = await playNamedH2H(runner, fx, {
+        creatorKey: "a",
+        picks,
+        winnerLabel: trailerName,
+        prompt: `${aName} vs ${bName}, who wins the lead-series comeback`,
+      });
+      fx.lead.slugLead = slugLead;
+      {
+        const { context, page, bucket } = await runner.newContext();
+        try {
+          await context.addCookies(await cookiesFromStorage(fx.users[trailer].storage));
+          await page.goto(`/b/${slugLead}`, { waitUntil: "domcontentloaded" });
+          const cele = page.getByText(/you called it/i).first();
+          await cele.waitFor({ state: "visible", timeout: 12_000 }).catch(() => {});
+          const dialog = page.locator("[data-lead-moment]");
+          const appeared = await dialog.waitFor({ state: "visible", timeout: 5_000 }).then(() => true).catch(() => false);
+          if (!appeared) problems.push("took-the-lead moment did not appear for the comeback winner");
+          else {
+            shots.push(...await shotSizes(runner, page, "lead-moment-took-lead"));
+            const body = await dialog.innerText();
+            if (!/you took the lead over/i.test(body)) problems.push(`expected "You took the lead over …", got: ${body.slice(0, 200)}`);
+            if (!new RegExp(escapeRe(leaderName), "i").test(body)) problems.push(`moment did not name ${leaderName}`);
+            if (!/(\d+)\s*[–-]\s*(\d+)/.test(body)) problems.push("moment did not show a–b score");
+            const hasShare = (await dialog.getByRole("button", { name: /^share$/i }).count()) > 0;
+            const hasDone = (await dialog.getByRole("button", { name: /^done$/i }).count()) > 0;
+            if (!hasShare || !hasDone) problems.push("took-the-lead moment missing Share/Done");
+            fx.lead.tookCopy = body.slice(0, 240);
+            await dismissLeadMoment(page);
+          }
+          fx.users[trailer].storage = await context.storageState();
+          runner.absorb(rec, bucket);
+        } finally {
+          await context.close();
+        }
+      }
+      const slugStreak = await playNamedH2H(runner, fx, {
+        creatorKey: "a",
+        picks,
+        winnerLabel: trailerName,
+        prompt: `${aName} vs ${bName}, who wins the lead-series streak`,
+      });
+      fx.lead.slugStreak = slugStreak;
+      {
+        const { context, page, bucket } = await runner.newContext({ reducedMotion: "reduce" });
+        try {
+          await context.addCookies(await cookiesFromStorage(fx.users[trailer].storage));
+          await page.goto(`/b/${slugStreak}`, { waitUntil: "domcontentloaded" });
+          const dialog = page.locator("[data-lead-moment]");
+          const appeared = await dialog.waitFor({ state: "visible", timeout: 6_000 }).then(() => true).catch(() => false);
+          if (!appeared) problems.push("3-streak moment did not appear under reduced motion");
+          else {
+            shots.push(...await shotSizes(runner, page, "lead-moment-streak-reduced"));
+            const body = await dialog.innerText();
+            if (!/three straight/i.test(body)) problems.push(`expected "Three straight vs …", got: ${body.slice(0, 200)}`);
+            // Reduced motion should land on the final score immediately (no mid-roll digits).
+            const score = body.match(/(\d+)\s*[–-]\s*(\d+)/);
+            if (score && score[1] === "0" && score[2] === "0") problems.push("reduced-motion moment still showed a 0–0 roll start");
+            fx.lead.streakCopy = body.slice(0, 240);
+            await dismissLeadMoment(page);
+          }
+          runner.absorb(rec, bucket);
+        } finally {
+          await context.close();
+        }
+      }
+    } catch (err) {
+      problems.push(String(err?.message || err));
+    }
+    if (problems.length) return { fail: problems.join("; "), screenshots: shots, detail: JSON.stringify(fx.lead || {}) };
+    return { detail: `took="${fx.lead.tookCopy || ""}" streak="${fx.lead.streakCopy || ""}"`, screenshots: shots };
+  });
+
+  add("h2h-multiway", "A third person winning a multi-way bet does not change the A-vs-B record; a 2-way A win does, on both sides", async (rec) => {
+    if (!fx.users.a || !fx.users.b || !fx.users.c) return { skip: "need A, B and C" };
+    const aName = fx.users.a.username;
+    const bName = fx.users.b.username;
+    const cName = fx.users.c.username;
+    const shots = [];
+    const problems = [];
+    const readRecord = async (asKey, otherName) => {
+      const { context, page, bucket } = await runner.newContext();
+      try {
+        await context.addCookies(await cookiesFromStorage(fx.users[asKey].storage));
+        const opened = await openRivalryVs(page, otherName);
+        await dismissLeadMoment(page);
+        const board = page.locator('section[aria-label^="You vs"]');
+        await board.first().waitFor({ state: "visible", timeout: 8_000 }).catch(() => {});
+        const boardAria = (await board.first().getAttribute("aria-label").catch(() => "")) || "";
+        const boardMatch = boardAria.match(/:\s*(\d+)\s+to\s+(\d+)/);
+        const recScore = boardMatch ? `${boardMatch[1]}-${boardMatch[2]}` : scoreFromText(boardAria);
+        const text = await visibleText(page);
+        await page.goto("/", { waitUntil: "domcontentloaded" });
+        await dismissLeadMoment(page);
+        const otherRe = new RegExp(escapeRe(otherName), "i");
+        const ledgerLink = page.locator("[data-ledger-row] a[aria-label]").filter({ hasText: otherRe });
+        const ledgerAria = (await ledgerLink.first().getAttribute("aria-label").catch(() => "")) || "";
+        const ledgerMatch = ledgerAria.match(/record\s+(\d+)\s*[–-]\s*(\d+)/i);
+        const ledgerScore = ledgerMatch ? `${ledgerMatch[1]}-${ledgerMatch[2]}` : "";
+        fx.users[asKey].storage = await context.storageState();
+        runner.absorb(rec, bucket);
+        return { opened, rivalry: recScore, ledger: ledgerScore, text: (boardAria || text).slice(0, 240), home: ledgerAria.slice(0, 200) };
+      } finally {
+        await context.close();
+      }
+    };
+    const beforeA = await readRecord("a", bName);
+    const beforeB = await readRecord("b", aName);
+    fx.h2h = { beforeA, beforeB };
+    try {
+      const slug3 = await playNamedH2H(runner, fx, {
+        creatorKey: "a",
+        picks: [
+          { key: "a", side: aName },
+          { key: "b", side: bName },
+          { key: "c", side: cName },
+        ],
+        winnerLabel: cName,
+        prompt: `who wins the h2h table, ${aName}, ${bName}, or ${cName}`,
+      });
+      fx.h2h.slug3 = slug3;
+    } catch (err) {
+      problems.push(`multi-way play failed: ${err?.message || err}`);
+    }
+    const midA = await readRecord("a", bName);
+    const midB = await readRecord("b", aName);
+    if (beforeA.rivalry && midA.rivalry && beforeA.rivalry !== midA.rivalry) problems.push(`A rivalry record changed after C won a 3-way (${beforeA.rivalry} -> ${midA.rivalry})`);
+    if (beforeB.rivalry && midB.rivalry && beforeB.rivalry !== midB.rivalry) problems.push(`B rivalry record changed after C won a 3-way (${beforeB.rivalry} -> ${midB.rivalry})`);
+    try {
+      const slug2 = await playNamedH2H(runner, fx, {
+        creatorKey: "a",
+        picks: [
+          { key: "a", side: aName },
+          { key: "b", side: bName },
+        ],
+        winnerLabel: aName,
+        prompt: `${aName} vs ${bName}, who wins the h2h two-way`,
+      });
+      fx.h2h.slug2 = slug2;
+    } catch (err) {
+      problems.push(`2-way play failed: ${err?.message || err}`);
+    }
+    const afterA = await readRecord("a", bName);
+    const afterB = await readRecord("b", aName);
+    shots.push(...await (async () => {
+      const { context, page, bucket } = await runner.newContext();
+      try {
+        await context.addCookies(await cookiesFromStorage(fx.users.a.storage));
+        await openRivalryVs(page, bName);
+        await dismissLeadMoment(page);
+        const s = await shotSizes(runner, page, "h2h-rivalry-a");
+        await page.goto("/", { waitUntil: "domcontentloaded" });
+        await dismissLeadMoment(page);
+        s.push(...await shotSizes(runner, page, "h2h-home-a"));
+        runner.absorb(rec, bucket);
+        return s;
+      } finally {
+        await context.close();
+      }
+    })());
+    shots.push(...await (async () => {
+      const { context, page, bucket } = await runner.newContext();
+      try {
+        await context.addCookies(await cookiesFromStorage(fx.users.b.storage));
+        await openRivalryVs(page, aName);
+        await dismissLeadMoment(page);
+        const s = await shotSizes(runner, page, "h2h-rivalry-b");
+        await page.goto("/", { waitUntil: "domcontentloaded" });
+        await dismissLeadMoment(page);
+        s.push(...await shotSizes(runner, page, "h2h-home-b"));
+        runner.absorb(rec, bucket);
+        return s;
+      } finally {
+        await context.close();
+      }
+    })());
+    const parsePair = (s) => {
+      const m = String(s || "").match(/(\d+)\s*-\s*(\d+)/);
+      return m ? [Number(m[1]), Number(m[2])] : null;
+    };
+    const aPair = parsePair(afterA.rivalry);
+    const bPair = parsePair(afterB.rivalry);
+    if (!aPair || !bPair) problems.push(`could not read both rivalry records (A=${afterA.rivalry || "?"} B=${afterB.rivalry || "?"})`);
+    else if (aPair[0] !== bPair[1] || aPair[1] !== bPair[0]) problems.push(`A and B rivalry pages disagree: A ${afterA.rivalry} vs B ${afterB.rivalry}`);
+    const midPair = parsePair(midA.rivalry);
+    if (aPair && midPair && !(aPair[0] === midPair[0] + 1 && aPair[1] === midPair[1])) {
+      problems.push(`2-way A win did not increment A's record (${midA.rivalry} -> ${afterA.rivalry})`);
+    }
+    if (afterA.ledger && afterA.rivalry && scoreFromText(afterA.ledger) && scoreFromText(afterA.ledger) !== afterA.rivalry) {
+      problems.push(`A home ledger ${afterA.ledger} != rivalry ${afterA.rivalry}`);
+    }
+    if (afterB.ledger && afterB.rivalry && scoreFromText(afterB.ledger) && scoreFromText(afterB.ledger) !== afterB.rivalry) {
+      problems.push(`B home ledger ${afterB.ledger} != rivalry ${afterB.rivalry}`);
+    }
+    fx.h2h = { ...fx.h2h, midA, midB, afterA, afterB };
+    if (problems.length) return { fail: problems.join("; "), screenshots: shots, detail: JSON.stringify(fx.h2h) };
+    return { detail: `before A ${beforeA.rivalry} B ${beforeB.rivalry}; after C-win unchanged ${midA.rivalry}; after 2-way A ${afterA.rivalry} B ${afterB.rivalry}`, screenshots: shots };
+  });
+
+  add("rivalry-share-link", "Share mints a long /r token; logged-out page and cards are record-only; revoke 404s all three sizes", async (rec) => {
+    if (!fx.users.a || !fx.users.b) return { skip: "need A and B" };
+    const shots = [];
+    const problems = [];
+    const aName = fx.users.a.username;
+    const bName = fx.users.b.username;
+    let token = null;
+    let beforeHtml = "";
+    try {
+    {
+      const { context, page, bucket } = await runner.newContext();
+      try {
+        await context.addCookies(await cookiesFromStorage(fx.users.a.storage));
+        const opened = await openRivalryVs(page, bName);
+        if (!opened) {
+          runner.absorb(rec, bucket);
+          return { fail: "could not open A vs B rivalry to share", screenshots: shots };
+        }
+        await dismissLeadMoment(page);
+        beforeHtml = await page.content();
+        const existing = beforeHtml.match(/\/r\/[A-Za-z0-9_-]{22}/g) || [];
+        if (existing.length) problems.push(`rivalry page already had a /r link before Share: ${existing.slice(0, 3).join(", ")}`);
+        const vsPaths = [
+          `/vs/${encodeURIComponent(aName)}/${encodeURIComponent(bName)}`,
+          `/vs/${encodeURIComponent(aName.replace(/\s+/g, "-"))}/${encodeURIComponent(bName.replace(/\s+/g, "-"))}`,
+        ];
+        const idMatch = page.url().match(/\/rivals\/([^/?#]+)/);
+        if (idMatch) {
+          // Old public record URL used usernames; also probe a vs-id form just in case.
+          vsPaths.push(`/vs/${idMatch[1]}`);
+        }
+        for (const pth of vsPaths) {
+          const res = await page.request.get(pth, { maxRedirects: 0 });
+          if (res.status() !== 404) problems.push(`old path ${pth} returned ${res.status()} (expected 404)`);
+        }
+        await grantClipboard(context);
+        await page.addInitScript(() => {
+          try { delete navigator.share; } catch {}
+        });
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.locator('[aria-label="Loading rivalry"]').waitFor({ state: "hidden", timeout: 15_000 }).catch(() => {});
+        await dismissLeadMoment(page);
+        const shareBtn = page.getByRole("button", { name: /share rivalry/i });
+        await shareBtn.waitFor({ state: "visible", timeout: 10_000 });
+        await shareBtn.click();
+        const copied = page.getByText(/link copied|link ready/i);
+        await copied.waitFor({ state: "visible", timeout: 12_000 }).catch(() => {});
+        if (await page.getByRole("button", { name: /link ready/i }).count()) {
+          await page.getByRole("button", { name: /link ready|share rivalry/i }).click();
+          await page.getByText(/link copied/i).waitFor({ state: "visible", timeout: 8_000 }).catch(() => {});
+        }
+        let url = "";
+        try { url = await page.evaluate(async () => navigator.clipboard.readText()); } catch {}
+        const htmlAfter = await page.content();
+        const found = (url && url.match(/\/r\/([A-Za-z0-9_-]+)/)) || htmlAfter.match(/\/r\/([A-Za-z0-9_-]{22})/);
+        token = found ? found[1] : null;
+        if (!token) problems.push(`Share did not mint a /r token (clipboard=${url || "empty"})`);
+        else if (!/^[A-Za-z0-9_-]{22}$/.test(token)) problems.push(`token length/charset unexpected: ${token} (len=${token.length})`);
+        fx.rivalToken = token;
+        shots.push(...await shotSizes(runner, page, "rivalry-share-minted"));
+        fx.users.a.storage = await context.storageState();
+        runner.absorb(rec, bucket);
+      } finally {
+        await context.close();
+      }
+    }
+    if (token) {
+      const { context, page, bucket } = await runner.newContext();
+      try {
+        const res = await page.goto(`/r/${token}`, { waitUntil: "domcontentloaded" });
+        const status = res?.status();
+        shots.push(...await shotSizes(runner, page, "r-share-logged-out"));
+        const html = await page.content();
+        const text = await visibleText(page);
+        const rsc = await page.request.get(`/r/${token}`, { headers: { RSC: "1", Accept: "text/x-component" }, maxRedirects: 5 });
+        const rscBody = await rsc.text();
+        const stakeHits = [
+          ...payloadHasStake(html),
+          ...payloadHasStake(text),
+          ...payloadHasStake(rscBody),
+        ];
+        if (status !== 200) problems.push(`logged-out /r/${token} returned ${status}`);
+        if (stakeHits.length) problems.push(`logged-out share leaked stake/amounts: ${stakeHits.slice(0, 8).join(", ")}`);
+        if (!scoreFromText(text) && !/\d+\s*[–-]\s*\d+/.test(html)) problems.push("logged-out /r page did not show the record");
+        const sizes = ["og", "square", "story"];
+        for (const size of sizes) {
+          const card = await page.request.get(`/r/${token}/card?size=${size}`);
+          const st = card.status();
+          const ctype = card.headers()["content-type"] || "";
+          if (st !== 200) problems.push(`card size=${size} returned ${st}`);
+          else if (!/image\//i.test(ctype)) problems.push(`card size=${size} content-type ${ctype}`);
+          const buf = Buffer.from(await card.body());
+          const dest = path.join(SHOTS, `qa-r-card-${size}.png`);
+          fs.writeFileSync(dest, buf);
+          shots.push(`team/shots/qa-r-card-${size}.png`);
+        }
+        runner.absorb(rec, bucket);
+      } finally {
+        await context.close();
+      }
+    }
+    {
+      const { context, page, bucket } = await runner.newContext();
+      try {
+        await context.addCookies(await cookiesFromStorage(fx.users.b.storage));
+        const opened = await openRivalryVs(page, aName);
+        await dismissLeadMoment(page);
+        const revoke = page.getByRole("button", { name: /^revoke link$/i });
+        if (!(await revoke.count()) || !opened) problems.push("B did not see Revoke link on the rivalry page");
+        else {
+          await revoke.click();
+          // Second tap: the same control relabels to "Revoke". The heading "Revoke for both of you?" is not a button.
+          const confirm = page.getByRole("button", { name: /^revoke$/i });
+          await confirm.waitFor({ state: "visible", timeout: 8_000 });
+          await confirm.click();
+          await page.getByText(/link revoked|revoked/i).first().waitFor({ timeout: 8_000 }).catch(() => {});
+          await page.waitForTimeout(800);
+        }
+        shots.push(...await shotSizes(runner, page, "rivalry-share-revoked"));
+        fx.users.b.storage = await context.storageState();
+        runner.absorb(rec, bucket);
+      } finally {
+        await context.close();
+      }
+    }
+    if (token) {
+      const { context, page, bucket } = await runner.newContext();
+      try {
+        const pageRes = await page.goto(`/r/${token}`, { waitUntil: "domcontentloaded" });
+        shots.push(await runner.shot(page, "r-share-revoked-page", runner.primarySize));
+        if (pageRes?.status() !== 404) problems.push(`revoked /r/${token} page returned ${pageRes?.status()} (expected 404)`);
+        for (const size of ["og", "square", "story"]) {
+          const card = await page.request.get(`/r/${token}/card?size=${size}`);
+          if (card.status() !== 404) problems.push(`revoked card size=${size} returned ${card.status()} (expected 404)`);
+        }
+        runner.absorb(rec, bucket);
+      } finally {
+        await context.close();
+      }
+    }
+    } catch (err) {
+      problems.push(String(err?.message || err).split("\n")[0]);
+    }
+    if (problems.length) return { fail: problems.join("; "), screenshots: shots, detail: `token=${token || "none"}` };
+    return { detail: `token=${token} minted, logged-out ok, revoked 404`, screenshots: shots };
+  });
+
+  add("p3-settings-rivalry", "Settings footer spacing and wrapping at 390; rivalry History clears the tab bar", async (rec) => {
+    if (!fx.users.a) return { skip: "no user A" };
+    const shots = [];
+    const problems = [];
+    {
+      const { context, page, bucket } = await runner.newContext("390x844");
+      try {
+        await context.addCookies(await cookiesFromStorage(fx.users.a.storage));
+        await page.goto("/settings", { waitUntil: "domcontentloaded" });
+        shots.push(await runner.shot(page, "p3-settings-390", "390x844"));
+        const footer = page.getByText(/at most two pushes a day/i).first();
+        await footer.waitFor({ state: "visible", timeout: 8_000 });
+        const footerText = (await footer.innerText()).replace(/\s+/g, " ").trim();
+        if (/08:00\.Anything/.test(footerText) || /day,and none/.test(footerText) || /22:00and/.test(footerText)) {
+          problems.push(`settings footer spacing is tight: ${footerText}`);
+        }
+        if (!/08:00\.\s+Anything held back waits in your Inbox/i.test(footerText)) {
+          problems.push(`settings footer copy/spacing off: ${footerText}`);
+        }
+        const descs = page.locator("p.text-pretty, p.line-clamp-2, [class*='line-clamp-2']");
+        const n = await descs.count();
+        let wrapped = 0;
+        for (let i = 0; i < n; i++) {
+          const box = await descs.nth(i).boundingBox();
+          if (box && box.height > 22) wrapped += 1;
+        }
+        // Even if computed height is single-line, fail only when a description overflows the 390 canvas horizontally.
+        const overflow = await page.evaluate(() => {
+          const nodes = [...document.querySelectorAll("p, span, label")].filter((el) => /line-clamp|text-pretty/.test(el.className) || (el.textContent || "").length > 40);
+          return nodes.filter((el) => el.scrollWidth > el.clientWidth + 2).slice(0, 5).map((el) => (el.textContent || "").slice(0, 80));
+        });
+        if (overflow.length) problems.push(`settings descriptions overflow at 390: ${overflow.join(" | ")}`);
+        runner.absorb(rec, bucket);
+      } finally {
+        await context.close();
+      }
+    }
+    {
+      const { context, page, bucket } = await runner.newContext("390x844");
+      try {
+        await context.addCookies(await cookiesFromStorage(fx.users.a.storage));
+        const opened = await openRivalryVs(page, fx.users.b?.username || "");
+        if (!opened) problems.push("could not open rivalry to check History clearance");
+        else {
+          await dismissLeadMoment(page);
+          const heading = page.locator("#history-h").or(page.getByRole("heading", { name: /^history$/i })).first();
+          await heading.waitFor({ state: "visible", timeout: 8_000 });
+          await heading.scrollIntoViewIfNeeded();
+          await page.waitForTimeout(300);
+          shots.push(await runner.shot(page, "p3-rivalry-history-390", "390x844"));
+          const hBox = await heading.boundingBox();
+          const nav = page.locator("[data-bottom-nav]");
+          const navBox = (await nav.count()) ? await nav.boundingBox() : null;
+          if (hBox && navBox && hBox.y + hBox.height > navBox.y + 2) {
+            problems.push(`History heading overlaps the tab bar (heading bottom ${Math.round(hBox.y + hBox.height)} vs nav top ${Math.round(navBox.y)})`);
+          }
+          // Also confirm it isn't tucked under a top bar; the bug is the bottom tab bar.
+        }
+        runner.absorb(rec, bucket);
+      } finally {
+        await context.close();
+      }
+    }
+    if (problems.length) return { fail: problems.join("; "), screenshots: shots };
+    return { detail: "settings footer spaced; descriptions wrap; History clears the tab bar", screenshots: shots };
+  });
 
 
   add("profile-privacy", "Another user's profile does not show settled totals to a visitor", async (rec) => {

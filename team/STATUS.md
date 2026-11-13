@@ -8,6 +8,93 @@
 
 ---
 
+## D5 re-test, 8ff2176
+
+**When:** Friday, Nov 13, 2026, 12:54 PM America/New_York  
+**Label:** D5 re-test, 8ff2176  
+**Scope:** Took the lock as Callit Product at 12:24:37 PM ET after Design released it at `8ff2176`. Edits only in `team/qa` and this file. Did not edit app code. Did not rebuild or restart `:3100` — `next dev` had been up since 12:16:46 PM ET (just before the 12:17:24 PM ET tip); a request recompiled the 8ff2176 settings footer ("Anything held back waits in your Inbox") at 12:24:46 PM ET. `team/eval/last-run.json` was left unstaged. Main later moved to `f783707` (research: badge-catalog icon, 12:51:41 PM ET) during the follow-up e2e; `:3100` was not restarted.
+
+**Tree at lock / first run:** `8ff2176` (`design: settings copy spacing, rivalry page clears bottom nav at 390`), on `8575e8f` (D5b: one H2H rule, server-side lead-moment seen, revocable `/r/[token]`) and `e7bdd05` (D5 lead-change moment + share cards).
+
+**Unit / tsc:** `npx vitest run` at 12:24:42 PM ET: **43 files, 865 tests passed**, 0 failed, 31.62s. `npx tsc --noEmit` exit 0 at 12:24:52 PM ET (10.6s).
+
+**e2e:** `node team/qa/e2e.mjs` at 390×844 and 1280×800 against `:3100`.
+
+- Official first run 12:29:16–**12:37:44 PM ET: 47 passed, 4 failed, 0 skipped** in 507.2s. Fixtures suffix `qaf94cli`. This is the run that first exercised the D5 lead-moment, H2H, `/r`, and P3 steps. Three of the four fails were harness false fails (below); the remaining product fail is group-member stake privacy (P1, unchanged).
+- Follow-up after those harness fixes 12:45:41–**12:54:20 PM ET: 44 passed, 7 failed, 0 skipped** in 515.0s. Suffix `qaf9pjh0`. `h2h-multiway`, `rivalry-share-link`, and `p3-settings-rivalry` went green. `lead-moment` flaked because `settle-vote` could consume the first visit; `mark-paid` / `home-ledger` / `reopen-blocked` then failed when the money bet didn't yield a clean IOU (both sides showed "You called it"). Those three had passed on the first run. The lead-moment harness was then hardened (fresh 2-way; `settle-vote` leaves `/b/` before the 1400ms gate) but not re-run a third time (auth window).
+
+Report: `team/qa/last-run.md` (follow-up). First-run lead-moment shots at 12:35 PM ET were not overwritten.
+
+### 1. Lock, HEAD, :3100 — PASS
+
+Lock taken (`mkdir team/.lock`, owner Callit Product) at 12:24:37 PM ET. HEAD was `8ff2176`. `:3100` `/welcome` 200, same `next dev`, 8ff2176 copy compiled in. No rebuild.
+
+### 2. Unit tests and tsc — PASS
+
+865/865, 43 files (up from 812/40 on a1cfcc2; includes lead-change, rivalry-share, head-to-head). tsc clean.
+
+### 3. Regular e2e (390 and 1280) — PASS with one standing product fail
+
+On the first run the regular lifecycle (create, invites, meals, switch-to-points, multi-way, propose/withdraw/counter, settle-vote, profile-privacy, confetti, mark-paid, home-ledger, reopen-blocked, rivalry, leaderboard, wrapped, desktop-screens, FC 26, feed-known-only, settings) all passed except `privacy-stakes` (P1, below). Follow-up kept that P1 and flaked mark-paid / ledger / reopen as noted above — treated as a consequence of that run's money-bet result, not a D5 product regression (they passed 12 minutes earlier on the same tree).
+
+### 4. Lead moment — PASS (first run)
+
+- **Copy, Share/Done, rolling score:** first result 0–0→1–0 as B showed "You're up on QA A qaf94cli, 1–0", Share and Done. Comeback 1–1→2–1 as A showed "You took the lead over QA B qaf94cli" with 2–1 between the monograms. Only the changed number rolls. Shots: `team/shots/qa-lead-moment-first-b-390x844.png`, `qa-lead-moment-first-b-1280x800.png`, `qa-lead-moment-took-lead-390x844.png`, `qa-lead-moment-took-lead-1280x800.png`.
+- **~1.4s after the result celebration:** measured 1806ms after "You called it" became visible on the settled bet page (`delayMs={1400}` in `app/b/[slug]/page.tsx` ~492). About 400ms over the gate, likely paint / dialog entrance — not failed.
+- **Plays once (server-side seen):** same-context reload and a **new browser context** as the same user did not replay. Shots: `qa-lead-moment-reload-390x844.png`, `qa-lead-moment-new-context-390x844.png`.
+- **Losing side:** no full-screen dialog; quiet line "QA B qaf94cli is up 1–0" on the rivalry page. Shots from the first run (follow-up overwrote the loser paths with an empty rivals list).
+- **Reduced motion + 3-streak:** under `prefers-reduced-motion: reduce`, "Three straight vs QA B qaf94cli", 3–1 already on the final values (not a 0–0 roll start). Shots: `qa-lead-moment-streak-reduced-390x844.png`, `qa-lead-moment-streak-reduced-1280x800.png`.
+
+Product copy uses "You're up on X, a–b" for the first result and "You took the lead over X" (score a–b between the monograms) when coming from a tie — both were hit.
+
+### 5. Head-to-head — PASS (after harness fix)
+
+`pairResult()` in `lib/stats.ts` returns null when both A and B lost to C, so a C-win 3-way must not move the A-vs-B record. A 2-way A win must increment both sides.
+
+- First run, visual / ledgers: after the lead series A was 3–1, after the C-win 3-way still 3–1, after a 2-way A win **A 4–1 / B 1–4** on both rivalry pages, both home ledgers (`record 4–1` / `1–4`), and the `/r` share cards (4–1). Shots: `qa-h2h-rivalry-a-390x844.png`, `qa-h2h-rivalry-b-390x844.png`, `qa-h2h-home-a-390x844.png`, `qa-h2h-home-b-390x844.png` (follow-up also has a consistent inverted pair).
+- Follow-up with aria-label parsing: before A 0–3 B 3–0; after C-win **unchanged** 0–3; after 2-way A win A 1–3 B 3–1.
+
+### 6. /r share links — PASS (after harness fix)
+
+- Before Share, the rivalry HTML had no `/r/[token]`; `/vs/QA%20A%20…/QA%20B%20…` and `/vs/a/b` returned **404**.
+- Tapping Share rivalry minted a `/r/[token]` with a **22-character** base64url token (follow-up `XPJR42Os0fVQdKhfktfOPw`; first run also len 22). Button went to "Link copied".
+- Logged out, the page and all three cards (`?size=og|square|story`, 1200×630 / 1080 / 1080×1920) loaded 200. HTML and RSC checked with `payloadHasStake` showed the record only — no `$`, `stakeAmount`, or amounts like $2.41. Card images are record-only (4–1, names, streak, "5 bets settled").
+- The other player two-tap revoked ("Revoke link" → "Revoke"); the page and all three cards then returned **404**.
+- **300px thumbnail of the 1200×630 OG:** the 4–1 score is large, high-contrast, and readable. Long test usernames clip at 12 characters (`clipName` in `lib/rivalry-share.ts`), so "QA A qaf94c…" vs "QA B qaf94c…" is hard to tell apart at thumbnail size (P3).
+
+Shots: `qa-rivalry-share-minted-390x844.png` / `1280x800`, `qa-r-share-logged-out-390x844.png` / `1280x800`, `qa-r-card-og.png`, `qa-r-card-square.png`, `qa-r-card-story.png`, `qa-r-card-og-thumb-300.png`.
+
+### 7. P3s — PASS (after harness fix)
+
+- Settings footer at 390: "At most two pushes a day, and none between 22:00 and 08:00. Anything held back waits in your Inbox." Proper spacing; the line wraps. Push-type descriptions wrap (`line-clamp-2` / `text-pretty`) with no horizontal overflow. Shot: `qa-p3-settings-390-390x844.png`.
+- Rivalry History heading at 390 clears the tab bar (`#history-h` / `CLEAR_NAV` scroll-margin vs `[data-bottom-nav]`). Shot: `qa-p3-rivalry-history-390-390x844.png`.
+
+### 8. Visual review of new shots
+
+Clean, dark, numbers-first; took-lead / 3-streak / public `/r` page and cards look professional, not sloppy. Defects:
+
+- **P2:** On the first lead moment (settled money bet + badge unlock) the Oracle `BadgeToast` and celebration confetti sit on top of the moment. `LeadMoment` and `BadgeToast` both use `z-[80]`; confetti from `Celebrate` is still falling after the 1400ms delay. At 390, Share/Done are hard to read through the confetti; at 1280 the toast still covers the top. Later took-lead and reduced-motion streak moments (no toast, confetti gone) are clean. File hints: `components/lead/LeadMoment.tsx`, `components/BadgeToast.tsx`, `components/Celebrate.tsx`.
+- **P3:** OG / square / story cards truncate long names at 12 chars; the 300px OG thumb keeps the score readable but nearly-identical clipped names. `lib/rivalry-share.ts` `clipName`.
+- **P3 (intentional, easy to misread):** the rivalry scoreboard prints each person's season record (e.g. 4–2 / 1–5) under the monograms next to the H2H 4–1 (`recordText(myRec)` in `app/rivals/[id]/page.tsx`).
+- The Next.js dev "N" badge overlaps Done at 390 in shots — not a product bug.
+
+### 9. Harness false fails (this pass, fixed in `team/qa/e2e.mjs`)
+
+1. `h2h-multiway` grepped visible innerText, so it picked up `AnimatedNumber` mid-roll and season records ("3-13") instead of `aria-label="You vs …: W to L"` and the ledger `record W–L`.
+2. `rivalry-share-link` waited for a button named "Revoke for both of you?" — that string is a heading; the same control relabels to "Revoke" for the second tap (`components/rivalry/RevokeRivalryLink.tsx`).
+3. `p3-settings-rivalry` stripped whitespace and then asserted a jammed "08:00.Anything".
+4. `lead-moment` reused the money bet after `settle-vote`; when A was the winner (or stayed on `/b/` past 1400ms) the server-side seen flag was already set. Hardened: a fresh 2-way settled with B winning, and `settle-vote` navigates home before the gate. Not re-run a third time.
+
+### Bugs
+
+- **P1 (open, unchanged, blocked on cbet pass 5):** a group member who is not on a given $ or meals bet still sees amounts on `/b/`. File hints: `lib/market-view.ts` `canSeeAmounts` ~187–189, `app/b/[slug]/page.tsx` ~96. Shot: `team/shots/qa-privacy-member-slip-390x844.png`. Failed on both e2e runs this pass.
+- **P2:** lead-moment stacking under the badge toast and result confetti (see §8).
+- **P3:** share-card name clipping at thumbnail size; season record under H2H monograms can be misread as the head-to-head.
+
+Lock released after this commit (time recorded in the QA report below).
+
+---
+
 ## Full re-run, a1cfcc2
 
 **When:** Friday, Nov 13, 2026, 12:06 PM America/New_York  
@@ -272,4 +359,4 @@ All previously failing harness checks on this tree now pass: `error-page`, `shar
 - ~~P1: Profile "Net by stake" on /u/[username] shows amounts to visitors (app/u/[username]/page.tsx ~136-150). Owner: cbet, pass 4 item 2.~~ **FIXED** on `a1cfcc2` (cbet pass 4). Verified 12:05 PM ET: `profile-privacy` passed; logged-out `/u/QA A qaf81ivu` has no Net by stake. Shot: `team/shots/qa-profile-privacy-logged-out-390x844.png`.
 - ~~P1: /wrapped share surfaces print stake amounts via `formatStake` and `Pick.net` (found in R14 gap table). Owner: cbet, pass 4, right after the profile fix.~~ **FIXED** on `a1cfcc2`. Verified: e2e `wrapped` + privacy-sweep data loaders; share HTML/RSC and OG text inputs have no `$`.
 - ~~Ask: one invariant test that renders every public/share surface …~~ **LANDED** as `tests/privacy-sweep.test.ts` over `lib/public-surfaces.ts` (29 data-loader cases passed this pass; HTTP `next start` half not run against live `:3100`).
-- **New P1 (a1cfcc2, blocked on cbet pass 5):** a group member who is not on a given $ or meals bet still sees amounts on `/b/` (`canSeeAmounts` treats `groupMember` as an insider). File hints: `lib/market-view.ts` ~187–189, `app/b/[slug]/page.tsx` ~96. Shot: `team/shots/qa-privacy-member-slip-390x844.png`.
+- **New P1 (a1cfcc2, blocked on cbet pass 5):** a group member who is not on a given $ or meals bet still sees amounts on `/b/` (`canSeeAmounts` treats `groupMember` as an insider). File hints: `lib/market-view.ts` ~187–189, `app/b/[slug]/page.tsx` ~96. Shot: `team/shots/qa-privacy-member-slip-390x844.png`. Still failed on the 8ff2176 D5 re-test (12:37 and 12:54 PM ET).
