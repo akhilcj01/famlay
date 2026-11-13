@@ -8,7 +8,7 @@ import { CLOSED_LINE_STATUSES } from "./bets";
  * Share-surface privacy: these loaders never read an amount column. `loadBetPage` omits the bet's
  * stakeAmount, every pick's stake and net, and every transfer's amount, so nothing amount-shaped can
  * reach the HTML or RSC payload of a viewer who isn't on the bet. `betAmounts` is the one place the
- * page reads them, and the page calls it only for insiders (creator, pickers, the bet's group, §4.6).
+ * page reads them, and the page calls it only for insiders (creator and pickers, §4.6; not the rest of the bet's group).
  */
 const person = { select: { id: true, username: true } } as const;
 

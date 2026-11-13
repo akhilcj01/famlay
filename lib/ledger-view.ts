@@ -18,7 +18,7 @@ const AMOUNT = /[+\-\u2212]?(?:\$\d[\d,]*(?:\.\d+)?|\d[\d,]*(?:\.\d+)?\s?(?:pts|
 
 /**
  * Remove stake amounts from a row for viewers outside the bet (§4.6, §3.4: "Amounts show only to
- * participants and the group"). "opened “X” · $10 a pick" -> "opened “X”"; "paid TJ $4.56 · settled up"
+ * participants"; group members who aren't on the bet see no amounts either). "opened “X” · $10 a pick" -> "opened “X”"; "paid TJ $4.56 · settled up"
  * -> "paid TJ · settled up". Odds (+148, −362) and lines (O/U 15.5) are prices, not amounts, and stay.
  */
 export function hideAmounts(s: string): string {

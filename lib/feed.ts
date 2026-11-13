@@ -1,5 +1,7 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { hideAmounts } from "@/lib/ledger-view";
+import { canSeeAmounts } from "@/lib/market-view";
 
 /** Row shape every activity list renders (components/ActivityList re-exports this). */
 export const activityInclude = {
@@ -55,20 +57,49 @@ export async function feedScope(db: PrismaClient, viewerId: string): Promise<Pri
   return feedWhere(viewerId, await knownPeople(db, viewerId));
 }
 
+type BetRef = { slug: string; creatorId: string };
+
+/**
+ * Slugs of the bets in `items` whose amounts `viewerId` may see (§4.6, canSeeAmounts): the ones they
+ * created or picked on. Being in the bet's group is not enough. One indexed read.
+ */
+export async function amountBetSlugs(db: PrismaClient, viewerId: string | null | undefined, items: { bet?: BetRef | null }[]): Promise<Set<string>> {
+  const bets = new Map<string, BetRef>();
+  for (const a of items) if (a.bet) bets.set(a.bet.slug, a.bet);
+  if (!viewerId || !bets.size) return new Set();
+  const picked = await db.pick.findMany({ where: { userId: viewerId, bet: { slug: { in: [...bets.keys()] } } }, select: { bet: { select: { slug: true } } } });
+  const pickedSlugs = new Set(picked.map((p) => p.bet.slug));
+  return new Set(
+    [...bets.values()].filter((b) => canSeeAmounts({ viewerId, creatorId: b.creatorId, pickerIds: pickedSlugs.has(b.slug) ? [viewerId] : [] })).map((b) => b.slug),
+  );
+}
+
+/**
+ * Activity rows as `viewerId` may read them: stored text keeps its amounts ("· $10 changed hands"),
+ * so rows about a bet the viewer isn't in get them removed here, in the data layer (hideAmounts),
+ * before anything renders. Rows without a bet are untouched.
+ */
+export async function redactActivity<T extends { text: string; bet?: BetRef | null }>(db: PrismaClient, viewerId: string | null | undefined, items: T[]): Promise<T[]> {
+  const ok = await amountBetSlugs(db, viewerId, items);
+  return items.map((a) => (a.bet && !ok.has(a.bet.slug) ? { ...a, text: hideAmounts(a.text) } : a));
+}
+
 /**
  * The viewer's activity feed: rows matching feedScope, newest first, with the activityInclude
- * shape. `cursor` is the id of the last row already shown (keyset-style "load more").
+ * shape, amounts redacted on bets the viewer isn't in. `cursor` is the id of the last row already
+ * shown (keyset-style "load more").
  */
 export async function getFeedForViewer(
   viewerId: string,
   opts: { take?: number; cursor?: string; db?: PrismaClient } = {},
 ) {
   const db = opts.db ?? prisma;
-  return db.activity.findMany({
+  const rows = await db.activity.findMany({
     where: await feedScope(db, viewerId),
     include: activityInclude,
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: opts.take ?? 60,
     ...(opts.cursor ? { cursor: { id: opts.cursor }, skip: 1 } : {}),
   });
+  return redactActivity(db, viewerId, rows);
 }

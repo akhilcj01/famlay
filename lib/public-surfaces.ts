@@ -86,7 +86,8 @@ export const PUBLIC_SURFACES: PublicSurface[] = [
     route: "/b/[slug]",
     kind: "page",
     urls: (f) => allBets(f).map((b) => `/b/${b.slug}`),
-    viewers: ["anon", "visitor"],
+    // The member sees the group bets (sides, prices) but none of their amounts: they're not in them.
+    viewers: ["anon", "visitor", "member"],
     data: async (f) => Promise.all(allBets(f).map((b) => loadBetPage(prisma, b.slug))),
     marker: () => TITLE,
   },
@@ -96,7 +97,8 @@ export const PUBLIC_SURFACES: PublicSurface[] = [
     kind: "page",
     // Settled -> "locked before you joined"; open -> the invite landing with the pick board.
     urls: (f) => allBets(f).map((b) => `/b/${b.slug}?s=${b.shareToken}&i=${encodeURIComponent(f.owner.username)}`),
-    viewers: ["anon", "visitor"],
+    // The member sees the group bets (sides, prices) but none of their amounts: they're not in them.
+    viewers: ["anon", "visitor", "member"],
     data: async (f) => Promise.all(allBets(f).map((b) => loadBetPage(prisma, b.slug))),
     marker: () => TITLE,
   },
@@ -121,7 +123,7 @@ export const PUBLIC_SURFACES: PublicSurface[] = [
     route: "/u/[username]",
     kind: "page",
     urls: (f) => [`/u/${encodeURIComponent(f.owner.username)}`],
-    viewers: ["anon", "visitor"],
+    viewers: ["anon", "visitor", "member"],
     data: async (f, v) => profileView(prisma, f.owner.username, viewerId(f, v)),
     marker: (f) => f.owner.username,
   },
@@ -130,7 +132,7 @@ export const PUBLIC_SURFACES: PublicSurface[] = [
     route: "/wrapped/u/[username]",
     kind: "page",
     urls: (f) => [`/wrapped/u/${encodeURIComponent(f.owner.username)}?period=all`, `/wrapped/u/${encodeURIComponent(f.owner.username)}?period=all&slide=3`],
-    viewers: ["anon", "visitor", "owner"],
+    viewers: ["anon", "visitor", "member", "owner"],
     data: async (f) => userStory(f.owner.username, "all"),
     marker: (f) => f.owner.username,
   },
@@ -139,7 +141,7 @@ export const PUBLIC_SURFACES: PublicSurface[] = [
     route: "/wrapped/g/[id]",
     kind: "page",
     urls: (f) => [`/wrapped/g/${f.group.id}?period=all`],
-    viewers: ["anon", "visitor", "owner"],
+    viewers: ["anon", "visitor", "member", "owner"],
     data: async (f) => groupStory(f.group.id, "all"),
     marker: () => "Sweep crew",
   },
@@ -149,18 +151,18 @@ export const PUBLIC_SURFACES: PublicSurface[] = [
     kind: "page",
     // The in-app story has a share button on every slide (and gets screenshotted): same rule.
     urls: () => ["/wrapped?period=all"],
-    viewers: ["anon", "owner"],
-    data: async (f) => userStory(f.owner.username, "all"),
-    marker: (_f, v) => (v === "owner" ? "Callit Wrapped" : null),
+    viewers: ["anon", "member", "owner"],
+    data: async (f, v) => userStory((v === "member" ? f.member : f.owner).username, "all"),
+    marker: (_f, v) => (v === "anon" ? null : "Callit Wrapped"),
   },
   {
     id: "group-wrapped-in-app",
     route: "/groups/[id]/wrapped",
     kind: "page",
     urls: (f) => [`/groups/${f.group.id}/wrapped?period=all`],
-    viewers: ["anon", "visitor", "owner"],
+    viewers: ["anon", "visitor", "member", "owner"],
     data: async (f) => groupStory(f.group.id, "all"),
-    marker: (_f, v) => (v === "owner" ? "Group Wrapped" : null),
+    marker: (_f, v) => (v === "owner" || v === "member" ? "Group Wrapped" : null),
   },
   {
     id: "wrapped-og",
@@ -183,46 +185,50 @@ export const PUBLIC_SURFACES: PublicSurface[] = [
     route: "/feed",
     kind: "page",
     urls: () => ["/feed"],
-    viewers: ["anon", "visitor"],
-    data: async (f, v) => (v === "anon" ? null : getFeedForViewer(f.visitor.id, { take: 60 })),
-    marker: (_f, v) => (v === "visitor" ? "Activity" : null),
+    // The member's feed holds every group bet's rows, amounts stripped (getFeedForViewer redacts).
+    viewers: ["anon", "visitor", "member"],
+    data: async (f, v) => (v === "anon" ? null : getFeedForViewer(viewerId(f, v)!, { take: 60 })),
+    marker: (_f, v) => (v === "anon" ? null : "Activity"),
   },
   {
     id: "home-activity",
     route: "/",
     kind: "page",
     urls: () => ["/"],
-    viewers: ["anon", "visitor"],
-    data: async (f, v) => (v === "anon" ? null : getFeedForViewer(f.visitor.id, { take: 6 })),
-    marker: (_f, v) => (v === "visitor" ? "Live activity" : null),
+    // Home for the member: their ledgers (group row: their own picks only), rail and live activity.
+    viewers: ["anon", "visitor", "member"],
+    data: async (f, v) => (v === "anon" ? null : { feed: await getFeedForViewer(viewerId(f, v)!, { take: 6 }), ledgers: await loadHomeLedgers(prisma, viewerId(f, v)!) }),
+    marker: (_f, v) => (v === "anon" ? null : "Live activity"),
   },
   {
     id: "group-invite",
     route: "/join/[code]",
     kind: "page",
     urls: (f) => [`/join/${f.group.inviteCode}`],
-    viewers: ["anon", "visitor"],
+    viewers: ["anon", "visitor", "member"],
     marker: () => "Sweep crew",
   },
   {
     id: "group-page",
     route: "/groups/[id]",
     kind: "page",
-    // Non-members bounce to the invite; the bounce must not carry the board.
+    // Non-members bounce to the invite; the bounce must not carry the board. The member gets the
+    // whole page (board, open bets, history, group activity) with no amount from any bet.
     urls: (f) => [`/groups/${f.group.id}`],
-    viewers: ["anon", "visitor"],
+    viewers: ["anon", "visitor", "member"],
+    marker: (_f, v) => (v === "member" ? "Sweep crew" : null),
   },
   {
     id: "group-leaderboard",
     route: "/groups/[id]",
     kind: "page",
-    // Standings show records and points only, to everyone. Members (owner on every bet, member on
-    // none of the money ones) get the real board; the rest of their page is other surfaces' business.
+    // Standings show records and points only, to everyone. The owner (on every bet) is scanned on the
+    // board alone: the rest of their page may rightly show their own amounts.
     urls: (f) => [`/groups/${f.group.id}`],
     viewers: ["anon", "visitor", "member", "owner"],
     data: async (f) => groupLeaderboard(prisma, f.group.id),
     marker: (_f, v) => (v === "member" || v === "owner" ? "Leaderboard" : null),
-    region: { viewers: ["member", "owner"], html: 'data-surface="leaderboard"', rsc: "rows" },
+    region: { viewers: ["owner"], html: 'data-surface="leaderboard"', rsc: "rows" },
   },
   {
     id: "home-standings",
@@ -235,16 +241,16 @@ export const PUBLIC_SURFACES: PublicSurface[] = [
       const rows = await loadHomeLedgers(prisma, viewerId(f, v)!);
       return { rivals: rivalBoard(rows), groups: rows.filter((r) => r.kind === "group").map((r) => ({ name: r.name, record: r.recordText, place: r.place, of: r.of, standing: r.standing })) };
     },
-    region: { viewers: ["member", "owner"], html: 'data-surface="rival-standings"' },
+    region: { viewers: ["owner"], html: 'data-surface="rival-standings"' },
   },
   {
     id: "rivalry",
     route: "/rivals/[id]",
     kind: "page",
-    // A visitor opening the owner's rivalry sees only their own head-to-head (none with money).
+    // A visitor or group member opening the owner's rivalry sees only their own head-to-head (none with money).
     urls: (f) => [`/rivals/${f.owner.id}`],
-    viewers: ["anon", "visitor"],
-    data: async (f, v) => (v === "visitor" ? rivalry(prisma, f.visitor.id, f.owner.id) : null),
+    viewers: ["anon", "visitor", "member"],
+    data: async (f, v) => (v === "anon" ? null : rivalry(prisma, viewerId(f, v)!, f.owner.id)),
   },
   {
     id: "rivalry-link",
@@ -269,14 +275,14 @@ export const PUBLIC_SURFACES: PublicSurface[] = [
     route: "/api/live",
     kind: "sse",
     urls: (f) => [...allBets(f).map((b) => `/api/live?topic=bet:${b.slug}`), "/api/live?topic=feed", `/api/live?topic=group:${f.group.id}`],
-    viewers: ["anon", "visitor"],
+    viewers: ["anon", "visitor", "member"],
   },
   {
     id: "suggestions-api",
     route: "/api/suggestions",
     kind: "json",
     urls: () => ["/api/suggestions"],
-    viewers: ["anon", "visitor"],
-    data: async (f, v) => (v === "visitor" ? loadSuggestions(prisma, f.visitor, 4) : null),
+    viewers: ["anon", "visitor", "member"],
+    data: async (f, v) => (v === "anon" ? null : loadSuggestions(prisma, v === "member" ? f.member : f.visitor, 4)),
   },
 ];

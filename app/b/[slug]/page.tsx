@@ -94,16 +94,17 @@ export default async function BetPage({ params, searchParams }: { params: Promis
 
   const participantIds = participantsOf(bet);
   const groupMember = me && bet.groupId ? await prisma.groupMember.findUnique({ where: { userId_groupId: { userId: me.id, groupId: bet.groupId } }, select: { userId: true } }) : null;
-  /** §4.6: creator, pickers and the bet's group see amounts; public-link visitors don't. */
-  const insider = canSeeAmounts({ viewerId: me?.id, creatorId: bet.creatorId, pickerIds: participantIds, groupMember: !!groupMember });
+  /** §4.6: only people IN the bet (creator, pickers) see amounts. The bet's group sees the bet and its sides, not amounts. */
+  const insider = canSeeAmounts({ viewerId: me?.id, creatorId: bet.creatorId, pickerIds: participantIds });
   const isParticipant = !!me && participantIds.includes(me.id);
   // Stake, nets and transfer amounts are read only for insiders; everyone else's page never has them.
   const amounts = insider ? await betAmounts(prisma, bet.id) : null;
 
-  // Share links carry the invite token (+ who shared it) for people on the bet; a visitor who came
-  // in on a valid token can forward it, but without an inviter.
-  const shareToken = insider ? await ensureShareToken(prisma, bet.id) : invite ? token : null;
-  const shareUrl = await absoluteUrl(shareToken ? `/b/${slug}?s=${shareToken}${insider && me ? `&i=${encodeURIComponent(me.username)}` : ""}` : `/b/${slug}`);
+  // Share links carry the invite token (+ who shared it) for people on the bet and the bet's group; a
+  // visitor who came in on a valid token can forward it, but without an inviter.
+  const canInvite = insider || !!groupMember;
+  const shareToken = canInvite ? await ensureShareToken(prisma, bet.id) : invite ? token : null;
+  const shareUrl = await absoluteUrl(shareToken ? `/b/${slug}?s=${shareToken}${canInvite && me ? `&i=${encodeURIComponent(me.username)}` : ""}` : `/b/${slug}`);
 
   const active = bet.markets.filter((m) => m.status === "ACTIVE");
   const offeredById: Record<string, string> = {};

@@ -240,11 +240,11 @@ async function seed(): Promise<SurfaceFixtures> {
   const rivalryLink = { token: await ensureRivalryLink(db, owner.id, rival.id), revokedToken: newRivalryToken() };
   await db.rivalryShare.create({ data: { token: rivalryLink.revokedToken, ownerId: rival.id, friendId: owner.id, revokedAt: new Date(), revokedById: rival.id } });
 
-  // The member's only bet: a settled bragging-rights bet in the group against the owner (points on the board).
+  // The member's only bet: an open bragging-rights bet in the group against the rival. They're in the
+  // group's feed, board and pages, and on none of its money / meals bets.
   const gp = await createBet(db, { creatorId: member.id, title: "Group points bet", input, groupId: group.id, markets: [market()], why: [], stakeType: "POINTS", stakeAmount: 100 });
-  await placePick(db, { userId: owner.id, outcomeId: gp.markets[0].outcomes[0].id });
+  await placePick(db, { userId: rival.id, outcomeId: gp.markets[0].outcomes[0].id });
   await placePick(db, { userId: member.id, outcomeId: gp.markets[0].outcomes[1].id });
-  await settleBet(db, { userId: member.id, betId: gp.id, results: { [gp.markets[0].id]: "a" } });
 
   return {
     rivalryLink,
@@ -351,6 +351,14 @@ afterAll(async () => {
 });
 
 describe("privacy sweep: fixtures", () => {
+  it("the member is in the group but on none of its money / meals bets", async () => {
+    const ids = [f.groupMoney.id, f.groupMeals.id];
+    expect(await db.groupMember.count({ where: { groupId: f.group.id, userId: f.member.id } })).toBe(1);
+    expect(await db.bet.count({ where: { id: { in: ids }, groupId: f.group.id } })).toBe(2);
+    expect(await db.bet.count({ where: { id: { in: ids }, creatorId: f.member.id } })).toBe(0);
+    expect(await db.pick.count({ where: { betId: { in: ids }, userId: f.member.id } })).toBe(0);
+  });
+
   it("seeded real money and meals amounts to leak", () => {
     expect(needles.strings).toEqual(expect.arrayContaining(["$37.13", "37.13", "4 meals"]));
     expect(needles.strings.some((s) => s.startsWith("+$"))).toBe(true); // a settled Pick.net

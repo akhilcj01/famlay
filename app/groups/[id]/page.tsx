@@ -8,6 +8,7 @@ import { ShareBar } from "@/components/ShareBar";
 import { ButtonLink, Empty, SectionTitle } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { redactActivity } from "@/lib/feed";
 import { groupLeaderboard } from "@/lib/stats";
 import { absoluteUrl } from "@/lib/url";
 
@@ -27,7 +28,8 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
     groupLeaderboard(prisma, id),
     prisma.bet.findMany({ where: { groupId: id, status: "OPEN" }, include: betCardInclude, orderBy: { createdAt: "desc" } }),
     prisma.bet.findMany({ where: { groupId: id, status: { not: "OPEN" } }, include: betCardInclude, orderBy: { settledAt: "desc" }, take: 10 }),
-    prisma.activity.findMany({ where: { groupId: id }, include: activityInclude, orderBy: { createdAt: "desc" }, take: 8 }),
+    // Amounts only on bets the viewer is in: being in the group isn't enough (§4.6).
+    prisma.activity.findMany({ where: { groupId: id }, include: activityInclude, orderBy: { createdAt: "desc" }, take: 8 }).then((rows) => redactActivity(prisma, user.id, rows)),
   ]);
 
   return (

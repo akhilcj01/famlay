@@ -213,14 +213,13 @@ describe("friends price ladder", () => {
 
 describe("amount visibility (§4.6, pick slip)", () => {
   const bet = { creatorId: "c", pickerIds: ["c", "p1"] };
-  it("lets the creator, pickers and group members see amounts, nobody else", async () => {
+  it("lets the creator and pickers see amounts, nobody else (not even the bet's group)", async () => {
     const { canSeeAmounts } = await import("@/lib/market-view");
     expect(canSeeAmounts({ viewerId: "c", ...bet })).toBe(true);
     expect(canSeeAmounts({ viewerId: "p1", ...bet })).toBe(true);
-    expect(canSeeAmounts({ viewerId: "g", ...bet, groupMember: true })).toBe(true);
     expect(canSeeAmounts({ viewerId: "x", ...bet })).toBe(false);
     expect(canSeeAmounts({ viewerId: null, ...bet })).toBe(false);
-    expect(canSeeAmounts({ viewerId: undefined, ...bet, groupMember: true })).toBe(false);
+    expect(canSeeAmounts({ viewerId: undefined, ...bet })).toBe(false);
   });
 
   it("gives outsiders a private slip: no amounts, units, win/lose or switch nudge", async () => {

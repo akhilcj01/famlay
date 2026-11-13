@@ -180,13 +180,14 @@ export function slipOutcome(stakeAmount: number, odds: number, stakeType: string
 // ---------- Amount visibility (§4.6) ----------
 
 /**
- * Who may see stake amounts, nets and win/lose numbers on a bet (§4.6): the creator, anyone with a
- * pick on it, and members of the bet's group. Public-link visitors and signed-out viewers don't.
+ * Who may see stake amounts, nets and win/lose numbers on a bet (§4.6): the people IN the bet, i.e.
+ * its creator and anyone with a pick on it. Members of the bet's group who aren't on it still see
+ * the bet, its sides and prices, but no amounts; so do public-link visitors and signed-out viewers.
  * The bet page decides once with this and passes amounts to client components only when true.
  */
-export function canSeeAmounts(a: { viewerId: string | null | undefined; creatorId: string; pickerIds: readonly string[]; groupMember?: boolean }): boolean {
+export function canSeeAmounts(a: { viewerId: string | null | undefined; creatorId: string; pickerIds: readonly string[] }): boolean {
   if (!a.viewerId) return false;
-  return a.viewerId === a.creatorId || a.pickerIds.includes(a.viewerId) || !!a.groupMember;
+  return a.viewerId === a.creatorId || a.pickerIds.includes(a.viewerId);
 }
 
 /** The line a pick slip shows in place of amounts for viewers who can't see them. */

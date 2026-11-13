@@ -19,7 +19,7 @@ import { Fragment } from "react";
 import { Monogram } from "@/components/market/Monogram";
 import { prisma } from "@/lib/db";
 import { collapseJoins, stripEmoji, joinedCount, joinedNames, ledgerText, ODDS_TOKEN, type LedgerRow } from "@/lib/ledger-view";
-import { canSeeAmounts } from "@/lib/market-view";
+import { amountBetSlugs } from "@/lib/feed";
 import { timeAgo } from "@/lib/util";
 
 export type ActivityItem = {
@@ -51,26 +51,6 @@ const GLYPH: Record<string, Icon> = {
   UNPAID: ArrowCounterClockwiseIcon,
   BADGE: MedalIcon,
 };
-
-/** Bets on which `viewerId` may see amounts (§4.6): creator, picker, or a member of the bet's group. */
-async function insiderBets(viewerId: string | null | undefined, items: ActivityItem[]): Promise<Set<string>> {
-  const bets = new Map<string, NonNullable<ActivityItem["bet"]>>();
-  for (const a of items) if (a.bet) bets.set(a.bet.slug, a.bet);
-  if (!viewerId || !bets.size) return new Set();
-  const slugs = [...bets.keys()];
-  const groupIds = [...new Set([...bets.values()].map((b) => b.groupId).filter((g): g is string => !!g))];
-  const [picked, member] = await Promise.all([
-    prisma.pick.findMany({ where: { userId: viewerId, bet: { slug: { in: slugs } } }, select: { bet: { select: { slug: true } } } }),
-    groupIds.length ? prisma.groupMember.findMany({ where: { userId: viewerId, groupId: { in: groupIds } }, select: { groupId: true } }) : Promise.resolve([]),
-  ]);
-  const pickedSlugs = new Set(picked.map((p) => p.bet.slug));
-  const groups = new Set(member.map((m) => m.groupId));
-  return new Set(
-    [...bets.values()]
-      .filter((b) => canSeeAmounts({ viewerId, creatorId: b.creatorId, pickerIds: pickedSlugs.has(b.slug) ? [viewerId] : [], groupMember: !!b.groupId && groups.has(b.groupId) }))
-      .map((b) => b.slug),
-  );
-}
 
 /** Odds inside a sentence set in tabular mono (§4.13), the rest as text. */
 function Verb({ text }: { text: string }) {
@@ -125,7 +105,8 @@ export async function ActivityList({ items, viewerId, empty = "Nothing on the le
         </Link>
       </div>
     );
-  const insiders = await insiderBets(viewerId, items);
+  // Callers pass rows already redacted (getFeedForViewer, redactActivity); this is the second lock.
+  const insiders = await amountBetSlugs(prisma, viewerId, items);
   const rows = collapseJoins(items);
   return (
     <ul className="raised divide-y divide-line overflow-hidden rounded-[14px] border border-line bg-surface-1">
