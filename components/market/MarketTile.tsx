@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { fmtOdds, outcomeTone } from "@/lib/market-view";
+import { fmtOdds, fmtSideLabel, outcomeTone } from "@/lib/market-view";
 import { cn } from "@/lib/util";
 import { AvatarStack, Monogram } from "./Monogram";
 import { OutcomeRow } from "./OutcomeRow";
@@ -67,7 +67,7 @@ export function MarketTile({
       {mine && market.myOdds != null && (
         <p className="mt-2 text-label text-ink-2">
           <span className="text-ink">
-            You&apos;re in: {mine.label} at <span className="num">{fmtOdds(market.myOdds)}</span>
+            You&apos;re in: {fmtSideLabel(mine.label)} at <span className="num">{fmtOdds(market.myOdds)}</span>
           </span>
           {!settled && (
             <>

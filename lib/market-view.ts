@@ -27,6 +27,35 @@ export function fmtPriceDecimal(odds: number): string {
   return americanToProb(odds).toFixed(2);
 }
 
+// ---------- Spreads ----------
+//
+// Sign convention (everywhere a spread is parsed, stored or shown): the side GIVING points is
+// negative. "TJ -2, Akhil +2" means TJ gives 2: TJ's side wins only if TJ wins by more than 2.
+// A spread market is a two-way moneyline whose `line` is the FIRST outcome's signed number and
+// whose outcome labels carry each side's own sign ("TJ -2" / "Akhil +2").
+
+/** Display a side label with a real minus on its signed number: "TJ -2" -> "TJ −2". Names keep their hyphens. */
+export function fmtSideLabel(label: string): string {
+  return label.replace(/(^|[\s(])-(?=\d)/g, `$1${MINUS}`);
+}
+
+/** Signed spread for display: -2 -> "−2", 2 -> "+2". */
+export function fmtSpread(line: number): string {
+  return line > 0 ? `+${line}` : line < 0 ? `${MINUS}${Math.abs(line)}` : "0";
+}
+
+const sideName = (label: string) => label.replace(/\s*\(?[-+\u2212]\s?\d+(?:\.\d+)?\)?\s*$/, "").trim();
+
+/**
+ * Who gives points on a spread market, or null when it isn't one. `line` is the first outcome's
+ * signed number, so a negative line means outcome 0 gives and outcome 1 gets.
+ */
+export function spreadSides(m: { kind: string; line?: number | null; outcomes: { label: string }[] }): { giver: string; getter: string; points: number } | null {
+  if (m.kind !== "moneyline" || m.line == null || m.line === 0 || m.outcomes.length !== 2) return null;
+  const [a, b] = m.outcomes.map((o) => sideName(o.label));
+  return m.line < 0 ? { giver: a, getter: b, points: -m.line } : { giver: b, getter: a, points: m.line };
+}
+
 // ---------- Source tag ----------
 
 /** Short provenance tag under the odds (§4 brief): Live, AI line, Model line, Set by {name}. */
@@ -113,6 +142,10 @@ export function settleRuleText(m: RuleMarket, settleMode: string, creator?: stri
   let what: string;
   if (m.kind === "total" || (keys.includes("over") && keys.includes("under"))) {
     what = m.line != null ? `the final ${m.unit || "count"}, over or under ${m.line}` : `the final ${m.unit || "count"}`;
+  } else if (spreadSides(m)) {
+    const sp = spreadSides(m)!;
+    const unit = m.unit && m.unit !== "winner" ? m.unit : "points";
+    what = `the final margin, ${sp.giver} giving ${sp.points} ${sp.points === 1 ? unit.replace(/s$/, "") : unit} (${sp.giver} ${fmtSpread(-sp.points)}, ${sp.getter} ${fmtSpread(sp.points)})`;
   } else if (keys.length === 2 && keys.includes("yes") && keys.includes("no")) {
     what = "whether it happens, yes or no";
   } else if (keys.includes("draw")) {

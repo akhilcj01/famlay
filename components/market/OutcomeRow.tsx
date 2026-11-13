@@ -1,6 +1,6 @@
 "use client";
 
-import { fmtImplied, moveFromHistory } from "@/lib/market-view";
+import { fmtImplied, fmtSideLabel, moveFromHistory } from "@/lib/market-view";
 import { cn } from "@/lib/util";
 import { Delta } from "./Delta";
 import { AvatarStack } from "./Monogram";
@@ -38,7 +38,7 @@ export function OutcomeRow({
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <span className="truncate text-body font-semibold">{outcome.label}</span>
+            <span className="truncate text-body font-semibold">{fmtSideLabel(outcome.label)}</span>
             {state === "won" && <span className="shrink-0 rounded-[4px] border border-yes/60 px-1 text-micro font-semibold text-yes">WON</span>}
           </div>
           <div className="mt-1 flex h-5 items-center gap-2">

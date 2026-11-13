@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
 import { pickAction } from "@/app/actions";
-import { fmtOdds, slipOutcome, stakeSummary } from "@/lib/market-view";
+import { fmtOdds, fmtSideLabel, slipOutcome, stakeSummary } from "@/lib/market-view";
 import { DUR, EASE_IN, SPRING_SHEET } from "@/lib/motion";
 import { IOU_DISCLAIMER, isIouStake } from "@/lib/stakes";
 import { cn } from "@/lib/util";
@@ -81,7 +81,7 @@ function SlipBody({ leg, stakeType, stakeAmount, loggedIn, slug, onCancel, onLoc
         return;
       }
       if (typeof navigator !== "undefined" && navigator.vibrate) navigator.vibrate(10);
-      onLocked(`${outcome.label} at ${fmtOdds(outcome.odds)}`);
+      onLocked(`${fmtSideLabel(outcome.label)} at ${fmtOdds(outcome.odds)}`);
       router.refresh();
     });
   }
@@ -90,13 +90,13 @@ function SlipBody({ leg, stakeType, stakeAmount, loggedIn, slug, onCancel, onLoc
     <div>
       <p className="text-label text-ink-2">{market.label}</p>
       <p className="mt-0.5 flex items-baseline justify-between gap-3">
-        <span className="truncate text-body font-semibold">{outcome.label}</span>
+        <span className="truncate text-body font-semibold">{fmtSideLabel(outcome.label)}</span>
         <span className="num-md shrink-0">{fmtOdds(outcome.odds)}</span>
       </p>
 
       {already && market.myOdds != null ? (
         <p className="mt-4 rounded-[10px] bg-surface-2 px-3 py-3 text-label">
-          You&apos;re in: {already.label} at <span className="num">{fmtOdds(market.myOdds)}</span>
+          You&apos;re in: {fmtSideLabel(already.label)} at <span className="num">{fmtOdds(market.myOdds)}</span>
         </p>
       ) : (
         <>

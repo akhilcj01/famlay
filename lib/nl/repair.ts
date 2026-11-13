@@ -63,6 +63,39 @@ const H2H_SIGNAL =
 const PAIR_WITH_ME = /\b(me|i)\s+(n|and|&)\s+[\p{L}]|\b[\p{L}][\p{L}\p{N}'.-]*\s+(n|and|&)\s+me\b/iu;
 const H2H_PROP = /\b(first|wins?|beats?|faster|more|most|before|outlasts?|longer)\b/i;
 
+const SIGNED_TAIL = /\s*\(?([-+\u2212\u2013])\s?(\d+(?:\.\d+)?)\)?\s*$/;
+/** The signed number a side label ends with ("TJ -2" -> -2, "Akhil (+2)" -> 2), else null. */
+export function signedTail(label: string): number | null {
+  const m = SIGNED_TAIL.exec(label);
+  return m ? (m[1] === "+" ? 1 : -1) * Number(m[2]) : null;
+}
+
+/**
+ * Spread sign convention: the side GIVING points is negative ("TJ -2, Akhil +2": TJ gives 2), the
+ * market's `line` is the first outcome's signed number, and the two labels carry opposite signs.
+ * Aligns a two-way head-to-head market from the model onto that: the first label's own sign wins
+ * over a contradicting `line`; a second label that repeats (or lacks) the sign gets the opposite
+ * one. With no signed label the market is a plain head-to-head and `line` is dropped.
+ */
+export function alignSpread<O extends { label: string }>(line: number | null, outcomes: O[]): { line: number | null; outcomes: O[] } {
+  if (outcomes.length !== 2) return { line, outcomes };
+  const a = signedTail(outcomes[0].label);
+  const b = signedTail(outcomes[1].label);
+  // No signed label: a bare `line` on a head-to-head is a stray number, not a spread (stated
+  // spreads are put back by repairBet from the user's own text).
+  if (a == null && b == null) return { line: null, outcomes };
+  const signed = a ?? -b!;
+  if (signed === 0 || !Number.isFinite(signed)) return { line: null, outcomes };
+  const name = (l: string) => l.replace(SIGNED_TAIL, "").trim();
+  return {
+    line: signed,
+    outcomes: [
+      { ...outcomes[0], label: `${name(outcomes[0].label)} ${fmtSigned(signed)}` },
+      { ...outcomes[1], label: `${name(outcomes[1].label)} ${fmtSigned(-signed)}` },
+    ],
+  };
+}
+
 /** Canonical participant list: the user for me/I, known names in their own case, no junk, no dupes. */
 export function cleanParticipants(list: string[], text: string, ctx: RepairCtx, markets: Market[] = []): string[] {
   const known = [ctx.me, ...(ctx.friends ?? [])].filter((n): n is string => !!n);

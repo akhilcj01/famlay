@@ -1,4 +1,4 @@
-import { fmtImplied, leadingIndex, moveFromHistory } from "@/lib/market-view";
+import { fmtImplied, fmtSideLabel, leadingIndex, moveFromHistory } from "@/lib/market-view";
 import { Delta } from "./Delta";
 import { Sparkline } from "./Sparkline";
 import type { MarketView } from "./types";
@@ -21,7 +21,7 @@ export function LeadMarket({ market }: { market: MarketView }) {
             <span className="num-xl">{fmtImplied(lead.prob)}</span>
             <Delta move={move} />
           </p>
-          <p className="mt-1 truncate text-body font-semibold">{lead.label}</p>
+          <p className="mt-1 truncate text-body font-semibold">{fmtSideLabel(lead.label)}</p>
         </div>
         {!move && <span className="shrink-0 text-micro text-ink-3">Opening line</span>}
       </div>

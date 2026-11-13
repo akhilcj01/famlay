@@ -7,7 +7,7 @@ import { videoGameOdds } from "../odds/models";
 import type { Market, ParsedBet } from "../odds/types";
 import { REFUSE_CATEGORIES } from "../validation";
 import { extractStatedLines } from "../nl/lines";
-import { repairBet } from "../nl/repair";
+import { alignSpread, repairBet } from "../nl/repair";
 import { asBet, type BehaviorCtx, cleanOptions, contentWords, PARSE_ERROR_COPY, precheckClarify, precheckRefusal, refusal, type ParseResult } from "./behavior";
 import { env } from "../env";
 import { webSearchAllowed } from "./models";
@@ -216,7 +216,7 @@ For a bet:
 - markets (1 to 4), kind by shape:
   - When two or more sides compete ("vs", a race, "who wins/finishes first", "4 of us"), the FIRST market is always the head-to-head: "moneyline" for two sides or "winner" for 3+ (one outcome per person, just the name), even when a total is also stated.
   - Over/under: kind "total", line = the stated number (hook a whole number to .5: "ou 4" -> 4.5), outcomes "Over X" then "Under X".
-  - Spread or handicap ("boston -3.5", "eagles +3.5", "I should get 2 points"): kind "moneyline", line = the signed number for the first outcome, outcomes like "Celtics -3.5" and "Lakers +3.5". Never a yes/no prop.
+  - Spread or handicap ("boston -3.5", "eagles +3.5", "TJ -2, Akhil +2", "I should get 2 points"): kind "moneyline". Sign convention: the side GIVING points is negative, the side getting them positive ("TJ -2, Akhil +2" = TJ gives 2; "I should get 2" = me +2). line = the first outcome's signed number; outcomes carry opposite signs, like "Celtics -3.5" and "Lakers +3.5". Never a yes/no prop.
   - Yes/no claims: kind "prop", outcomes "Yes" then "No".
   - Every number the user stated (15.5, -3.5, +2, 4.5 min) must appear exactly as that market's line. Do not invent a line the user did not give, and only add markets the user asked for.
 - prob: FAIR probabilities (no vig) summing to 1 per market. Use only what the text says (records, stats, "X is better") plus base rates. With no info between friends, keep it even. A user-stated line is close to fair.
@@ -239,7 +239,9 @@ export function dedupeAiMarkets(ms: AiParsed["markets"]): AiParsed["markets"] {
 }
 
 export function marketsFromAi(ai: AiParsed, vig: number): Market[] {
-  return dedupeAiMarkets(ai.markets).slice(0, 5).map((m, i) => {
+  return dedupeAiMarkets(ai.markets).slice(0, 5).map((m0, i) => {
+    // Spreads: the giver is negative and `line` is the first outcome's signed number (alignSpread).
+    const m = m0.kind === "moneyline" ? { ...m0, ...alignSpread(m0.line, m0.outcomes) } : m0;
     const outs = m.outcomes.slice(0, 8);
     const key = i === 0 ? (m.kind === "total" ? "total" : m.kind === "winner" ? "winner" : "ml") : `m${i}`;
     const okey = (label: string, j: number) => {

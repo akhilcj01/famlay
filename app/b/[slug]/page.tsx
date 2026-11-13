@@ -17,7 +17,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { APP } from "@/lib/config";
 import { CLOSED_LINE_STATUSES, canUnmarkPaid, participantsOf } from "@/lib/bets";
 import { prisma } from "@/lib/db";
-import { categoryText, fmtOdds, minus, settleRuleText, shortDate, sourceTagLabel, stakeSummary, streakText, whySourceLabel } from "@/lib/market-view";
+import { categoryText, fmtOdds, fmtSideLabel, minus, settleRuleText, shortDate, sourceTagLabel, stakeSummary, streakText, whySourceLabel } from "@/lib/market-view";
 import { sparkPoints } from "@/lib/odds/live";
 import { storedOddsSource } from "@/lib/odds/source";
 import type { Research } from "@/lib/odds/types";
@@ -166,7 +166,7 @@ export default async function BetPage({ params, searchParams }: { params: Promis
       const e = people.get(p.userId) ?? { username: p.user.username, net: 0, picks: [] };
       e.net += p.net;
       const o = m.outcomes.find((x) => x.id === p.outcomeId);
-      if (o) e.picks.push(`${o.label} at ${fmtOdds(p.odds)}`);
+      if (o) e.picks.push(`${fmtSideLabel(o.label)} at ${fmtOdds(p.odds)}`);
       people.set(p.userId, e);
     }
 
