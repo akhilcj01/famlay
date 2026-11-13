@@ -12,14 +12,15 @@ import { repriceTotal } from "@/lib/odds/models";
 import { TEAMS } from "@/lib/odds/teams";
 import { defaultTitle } from "@/lib/odds";
 import { CRISIS_HELP, PARSE_ERROR_COPY, type ParseResult } from "@/lib/ai/behavior";
-import { fmtImplied, fmtOdds, outcomeTone, settleRuleText, sourceTagLabel, stakeSummary, whySourceLabel } from "@/lib/market-view";
+import { anySuggestPoints, fmtImplied, fmtOdds, fmtSideLabel, outcomeTone, settleRuleText, slipOutcome, sourceTagLabel, stakeSummary, whySourceLabel } from "@/lib/market-view";
 import { DUR, EASE_OUT } from "@/lib/motion";
 import type { BetInput, Market, OddsResult, Template } from "@/lib/odds/types";
 import type { Suggestion } from "@/lib/personalize";
-import { IOU_DISCLAIMER, STAKES, STAKE_TYPES, defaultStake, isStakeType, type StakeType } from "@/lib/stakes";
+import { IOU_DISCLAIMER, STAKES, STAKE_TYPES, countBase, defaultStake, isCountStake, isStakeType, type StakeType } from "@/lib/stakes";
 import { parseResultSchema } from "@/lib/validation";
 import { cn } from "@/lib/util";
 import { MarketTile } from "./market/MarketTile";
+import { SwitchToPointsRow } from "./market/PickSlip";
 import { Monogram } from "./market/Monogram";
 import { SourceTag } from "./market/SourceTag";
 import type { MarketView } from "./market/types";
@@ -107,6 +108,10 @@ export function Wizard({
   /** The parsed bet is showing as an editable preview tile (§4.11 "Bet"). */
   const [preview, setPreview] = useState(false);
   const [moreStakes, setMoreStakes] = useState(false);
+  function pickStakeType(t: StakeType) {
+    setStakeType(t);
+    setStakeAmount(STAKES[t].defaultAmount);
+  }
   const textRef = useRef<HTMLTextAreaElement>(null);
 
   const examples = useMemo(() => EXAMPLES.map((e) => ({ ...e, text: e.text.replaceAll("{me}", me).replaceAll("{f}", friend) })), [me, friend]);
@@ -350,10 +355,7 @@ export function Wizard({
                   stakeAmount={stakeAmount}
                   moreStakes={moreStakes}
                   setMoreStakes={setMoreStakes}
-                  pickStake={(t) => {
-                    setStakeType(t);
-                    setStakeAmount(STAKES[t].defaultAmount);
-                  }}
+                  pickStake={pickStakeType}
                   groups={groups}
                   groupId={groupId}
                   setGroupId={setGroupId}
@@ -559,10 +561,7 @@ export function Wizard({
                     type="button"
                     role="radio"
                     aria-checked={stakeType === t}
-                    onClick={() => {
-                      setStakeType(t);
-                      setStakeAmount(STAKES[t].defaultAmount);
-                    }}
+                    onClick={() => pickStakeType(t)}
                     className={cn("press rounded-[10px] p-3 text-left", stakeType === t ? "bg-surface-3 shadow-[inset_0_0_0_1.5px_var(--color-ink)]" : "bg-surface-2 hover:bg-surface-3")}
                   >
                     <span className="block text-body font-semibold">{STAKE_NAMES[t]}</span>
@@ -578,11 +577,15 @@ export function Wizard({
                   </button>
                   <input
                     type="number"
-                    inputMode="decimal"
+                    inputMode={isCountStake(stakeType) ? "numeric" : "decimal"}
                     min={1}
                     max={100000}
                     value={stakeAmount}
-                    onChange={(e) => setStakeAmount(Math.min(100000, Math.max(0, Number(e.target.value))))}
+                    step={isCountStake(stakeType) ? 1 : "any"}
+                    onChange={(e) => {
+                      const v = Math.min(100000, Math.max(0, Number(e.target.value)));
+                      setStakeAmount(isCountStake(stakeType) && v > 0 ? countBase(v) : v);
+                    }}
                     className="num-md h-12 min-w-0 flex-1 rounded-[10px] border border-line bg-surface-2 text-center outline-none focus:border-line-strong"
                   />
                   <button type="button" aria-label="More" onClick={() => setStakeAmount((a) => a + (stakeType === "MEALS" ? 1 : stakeType === "MONEY" ? 5 : 25))} className="press grid h-12 w-12 place-items-center rounded-[10px] border border-line-strong">
@@ -591,6 +594,7 @@ export function Wizard({
                 </div>
                 {STAKES[stakeType].iou && <span className="mt-1.5 block text-label text-ink-3">{IOU_DISCLAIMER}. Callit never holds or moves money.</span>}
               </label>
+              <CountStakeSlip markets={markets} stakeType={stakeType} stakeAmount={stakeAmount} onSwitchToPoints={() => pickStakeType("POINTS")} />
 
               <h2 className="mt-5 text-label text-ink-2">Visible to</h2>
               <Audience groups={groups} groupId={groupId} setGroupId={setGroupId} />
@@ -1168,6 +1172,7 @@ function BetPreview({
             </motion.div>
           )}
         </AnimatePresence>
+        <CountStakeSlip markets={markets} stakeType={stakeType} stakeAmount={stakeAmount} onSwitchToPoints={() => pickStake("POINTS")} />
       </div>
 
       <div className="mt-3">
@@ -1184,6 +1189,32 @@ function BetPreview({
         {sending ? "Posting…" : groupId ? "Send to group" : "Post the line"}
       </button>
     </section>
+  );
+}
+
+/**
+ * Create-flow slip for count stakes (§4.3): whole units each side of the main line puts up, from the
+ * same stake math settlement uses, plus the quiet "Switch to points" row (which switches the stake here)
+ * when rounding can't match any line's odds within 25%.
+ */
+function CountStakeSlip({ markets, stakeType, stakeAmount, onSwitchToPoints }: { markets: Market[]; stakeType: StakeType; stakeAmount: number; onSwitchToPoints: () => void }) {
+  if (!isCountStake(stakeType) || !markets.length) return null;
+  const main = markets[0];
+  const suggest = anySuggestPoints(stakeAmount, markets.flatMap((m) => m.outcomes.map((o) => o.odds)), stakeType);
+  return (
+    <div className="mt-3">
+      <dl className="divide-y divide-line rounded-[10px] bg-surface-2 text-label">
+        {main.outcomes.map((o) => (
+          <div key={o.key} className="flex items-baseline justify-between gap-3 px-3 py-2.5">
+            <dt className="min-w-0 truncate text-ink-2">
+              {fmtSideLabel(o.label)} <span className="num">{fmtOdds(o.odds)}</span>
+            </dt>
+            <dd className="num-md shrink-0 text-right">{slipOutcome(stakeAmount, o.odds, stakeType).units?.replace(/^You put up/, "Puts up")}</dd>
+          </div>
+        ))}
+      </dl>
+      {suggest && <SwitchToPointsRow stakeType={stakeType} onSwitch={onSwitchToPoints} />}
+    </div>
   );
 }
 

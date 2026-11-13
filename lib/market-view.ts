@@ -2,9 +2,9 @@
  * Pure view helpers for the market UI (bet page, composer preview, pick slip, settle up).
  * No React, no DB. Formatting rules follow team/design/DIRECTION.md §2.1 and §4.
  */
-import { americanToProb, formatAmerican, profitMultiplier } from "./odds/american";
+import { americanToProb, formatAmerican } from "./odds/american";
 import { CATEGORIES, isCategory } from "./categories";
-import { formatStake } from "./stakes";
+import { formatStake, isCountStake, stakeTerms } from "./stakes";
 
 const MINUS = "−";
 
@@ -162,12 +162,30 @@ export const SETTLE_RULE_DETAIL =
 
 // ---------- Pick slip ----------
 
-/** "If you win: +14.80 pts · If you lose: −10 pts", from the bet's stake and the price you lock. */
-export function slipOutcome(stakeAmount: number, odds: number, stakeType: string): { win: string; lose: string } {
+/**
+ * "If you win: +14.80 pts · If you lose: −10 pts", from the bet's stake and the price you lock
+ * (lib/stakes.ts stakeTerms, the same math settlement uses). Count stakes also get
+ * `units` ("You put up 4 meals to win 1") and `suggestPoints` when whole units can't match the odds.
+ */
+export function slipOutcome(stakeAmount: number, odds: number, stakeType: string): { win: string; lose: string; units?: string; suggestPoints: boolean } {
+  const t = stakeTerms(stakeAmount, odds, stakeType);
   return {
-    win: minus(formatStake(stakeAmount * profitMultiplier(odds), stakeType, true)),
-    lose: minus(formatStake(-stakeAmount, stakeType, true)),
+    win: minus(formatStake(t.win, stakeType, true)),
+    lose: minus(formatStake(-t.risk, stakeType, true)),
+    ...(t.whole ? { units: `You put up ${formatStake(t.risk, stakeType)} to win ${t.win}` } : {}),
+    suggestPoints: t.suggestPoints,
   };
+}
+
+/** The quiet row under a count stake when rounding drifts >25% from fair (§4.3). */
+export function countStakeMismatch(stakeType: string): string | null {
+  if (!isCountStake(stakeType)) return null;
+  return `Whole ${(STAKE_NAME[stakeType] ?? "unit").toLowerCase()} can't match these odds closely.`;
+}
+
+/** True when any of these prices would trip the "Switch to points" row for this stake. */
+export function anySuggestPoints(stakeAmount: number, odds: number[], stakeType: string): boolean {
+  return isCountStake(stakeType) && odds.some((o) => stakeTerms(stakeAmount, o, stakeType).suggestPoints);
 }
 
 // ---------- Make a line: price stepper ----------

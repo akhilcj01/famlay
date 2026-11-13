@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
 import { pickAction } from "@/app/actions";
-import { fmtOdds, fmtSideLabel, slipOutcome, stakeSummary } from "@/lib/market-view";
+import { countStakeMismatch, fmtOdds, fmtSideLabel, slipOutcome, stakeSummary } from "@/lib/market-view";
 import { DUR, EASE_IN, SPRING_SHEET } from "@/lib/motion";
 import { IOU_DISCLAIMER, isIouStake } from "@/lib/stakes";
 import { cn } from "@/lib/util";
@@ -18,6 +18,9 @@ export type SlipLeg = { market: MarketView; outcome: OutcomeView; /** price when
  * Novig-style pick slip (§4.3). One leg at a time (one pick per market is the backend rule).
  * `variant="sheet"` is the phone bottom sheet; `variant="rail"` sits in the sticky desktop rail.
  * The slip never closes silently on an error.
+ * Count stakes (meals) show whole units; if they can't match the odds, a quiet row suggests points.
+ * `onSwitchToPoints` is only passed where the stake is still editable (the create flow); the bet page
+ * shows the row without the action.
  */
 export function PickSlip({
   leg,
@@ -28,6 +31,7 @@ export function PickSlip({
   slug,
   onCancel,
   onLocked,
+  onSwitchToPoints,
 }: {
   leg: SlipLeg | null;
   variant: "sheet" | "rail";
@@ -37,9 +41,10 @@ export function PickSlip({
   slug: string;
   onCancel: () => void;
   onLocked: (text: string) => void;
+  onSwitchToPoints?: () => void;
 }) {
   const reduce = useReducedMotion();
-  const body = leg && <SlipBody key={leg.outcome.id} leg={leg} stakeType={stakeType} stakeAmount={stakeAmount} loggedIn={loggedIn} slug={slug} onCancel={onCancel} onLocked={onLocked} />;
+  const body = leg && <SlipBody key={leg.outcome.id} leg={leg} stakeType={stakeType} stakeAmount={stakeAmount} loggedIn={loggedIn} slug={slug} onCancel={onCancel} onLocked={onLocked} onSwitchToPoints={onSwitchToPoints} />;
   if (variant === "rail") return body;
   return (
     <AnimatePresence>
@@ -62,13 +67,31 @@ export function PickSlip({
   );
 }
 
-function SlipBody({ leg, stakeType, stakeAmount, loggedIn, slug, onCancel, onLocked }: { leg: SlipLeg; stakeType: string; stakeAmount: number; loggedIn: boolean; slug: string; onCancel: () => void; onLocked: (text: string) => void }) {
+function SlipBody({
+  leg,
+  stakeType,
+  stakeAmount,
+  loggedIn,
+  slug,
+  onCancel,
+  onLocked,
+  onSwitchToPoints,
+}: {
+  leg: SlipLeg;
+  stakeType: string;
+  stakeAmount: number;
+  loggedIn: boolean;
+  slug: string;
+  onCancel: () => void;
+  onLocked: (text: string) => void;
+  onSwitchToPoints?: () => void;
+}) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, start] = useTransition();
   const { market, outcome } = leg;
   const moved = outcome.odds !== leg.seenOdds;
-  const { win, lose } = slipOutcome(stakeAmount, outcome.odds, stakeType);
+  const { win, lose, units, suggestPoints } = slipOutcome(stakeAmount, outcome.odds, stakeType);
   const already = market.myOutcomeId ? market.outcomes.find((o) => o.id === market.myOutcomeId) : null;
   const next = `/b/${slug}?pick=${outcome.id}`;
 
@@ -105,6 +128,12 @@ function SlipBody({ leg, stakeType, stakeAmount, loggedIn, slug, onCancel, onLoc
               <dt className="text-ink-2">Stake</dt>
               <dd className="text-right">{stakeSummary(stakeType, stakeAmount)}</dd>
             </div>
+            {units && (
+              <div className="px-3 py-2.5">
+                <dt className="sr-only">Your side</dt>
+                <dd className="num-md">{units}</dd>
+              </div>
+            )}
             <div className="flex items-center justify-between gap-3 px-3 py-2.5">
               <dt className="text-ink-2">If you win</dt>
               <dd className="num font-semibold text-yes">{win}</dd>
@@ -114,6 +143,7 @@ function SlipBody({ leg, stakeType, stakeAmount, loggedIn, slug, onCancel, onLoc
               <dd className="num font-semibold text-no">{lose}</dd>
             </div>
           </dl>
+          {suggestPoints && <SwitchToPointsRow stakeType={stakeType} onSwitch={onSwitchToPoints} />}
           <p className="mt-2 text-micro text-ink-3">
             Odds lock at the current price.{isIouStake(stakeType) ? ` ${IOU_DISCLAIMER}.` : ""}
           </p>
@@ -151,6 +181,25 @@ function SlipBody({ leg, stakeType, stakeAmount, loggedIn, slug, onCancel, onLoc
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * Quiet row (§4.3): "Whole meals can't match these odds closely. Switch to points". The text button
+ * only renders where the stake can still change; otherwise the row is information only.
+ */
+export function SwitchToPointsRow({ stakeType, onSwitch, className }: { stakeType: string; onSwitch?: () => void; className?: string }) {
+  const copy = countStakeMismatch(stakeType);
+  if (!copy) return null;
+  return (
+    <p className={cn("mt-2 flex flex-wrap items-baseline gap-x-1 text-label text-ink-2", className)}>
+      <span>{copy}</span>
+      {onSwitch && (
+        <button type="button" onClick={onSwitch} className="min-h-11 font-semibold text-ink underline-offset-2 hover:underline">
+          Switch to points
+        </button>
+      )}
+    </p>
   );
 }
 

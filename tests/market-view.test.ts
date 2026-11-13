@@ -74,8 +74,13 @@ describe("odds and implied % formatting", () => {
     expect(snapHalf(0)).toBe(0.5);
   });
   it("prices the pick slip from the stake and the locked odds", () => {
-    expect(slipOutcome(10, 148, "POINTS")).toEqual({ win: "+15 pts", lose: "−10 pts" });
-    expect(slipOutcome(1, -200, "MEALS")).toEqual({ win: "+0.5 meals", lose: "−1 meal" });
+    expect(slipOutcome(10, 148, "POINTS")).toEqual({ win: "+15 pts", lose: "−10 pts", suggestPoints: false });
+    expect(slipOutcome(10, -362, "MONEY")).toMatchObject({ win: "+$2.76", lose: "−$10" });
+    // Count stakes: whole meals, the odds set how many each side puts up.
+    expect(slipOutcome(1, -200, "MEALS")).toEqual({ win: "+1 meal", lose: "−2 meals", units: "You put up 2 meals to win 1", suggestPoints: false });
+    expect(slipOutcome(1, -362, "MEALS")).toEqual({ win: "+1 meal", lose: "−4 meals", units: "You put up 4 meals to win 1", suggestPoints: false });
+    expect(slipOutcome(1, 362, "MEALS")).toEqual({ win: "+4 meals", lose: "−1 meal", units: "You put up 1 meal to win 4", suggestPoints: false });
+    expect(slipOutcome(1, 150, "MEALS")).toMatchObject({ units: "You put up 1 meal to win 2", suggestPoints: true });
   });
 });
 

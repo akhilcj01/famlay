@@ -10,7 +10,7 @@ import { formatAmerican, priceOutcomes } from "./odds/american";
 import { liveMarket } from "./odds/live";
 import { MARKET_ODDS_SOURCES, type BetInput, type Market, type MarketOddsSource, type Research } from "./odds/types";
 import { settleMarket } from "./settle";
-import { formatStake, isStakeType } from "./stakes";
+import { countBase, formatStake, isCountStake, isStakeType, stakeTerms } from "./stakes";
 import { randomCode, safeJson } from "./util";
 import { tallyVotes, type VoteChoice } from "./votes";
 
@@ -56,6 +56,8 @@ const touch = (db: Db, betId: string) => db.bet.update({ where: { id: betId }, d
 export async function createBet(db: PrismaClient, a: CreateBetArgs) {
   if (!isStakeType(a.stakeType)) throw new BetError("Unknown stake type");
   if (!(a.stakeAmount > 0)) throw new BetError("Stake must be positive");
+  // Count stakes (meals) are whole units; the odds set each side's count at pick time.
+  if (isCountStake(a.stakeType)) a = { ...a, stakeAmount: countBase(a.stakeAmount) };
   const markets = a.markets.filter((m) => m.outcomes.length >= 2).slice(0, MAX_MARKETS);
   if (markets.length === 0) throw new BetError("Add at least one market with two sides");
   for (const m of markets) {
@@ -185,7 +187,8 @@ export async function placePick(db: PrismaClient, a: { userId: string; outcomeId
         marketId: market.id,
         outcomeId: outcome.id,
         userId: a.userId,
-        stake: bet.stakeAmount,
+        // What you put up at the locked price: the stake, or for count stakes the whole units the odds set.
+        stake: stakeTerms(bet.stakeAmount, outcome.odds, bet.stakeType).risk,
         odds: outcome.odds, // locked at the live price you saw
         localHour: a.localHour ?? at.getHours(),
         createdAt: at,
@@ -401,9 +404,17 @@ async function applySettlement(db: PrismaClient, bet: BetWithBook, results: Reco
       continue;
     }
     const r = results[m.id];
+    const whole = isCountStake(bet.stakeType);
     const s = settleMarket(
-      m.picks.map((p) => ({ pickId: p.id, userId: p.userId, outcomeKey: p.outcome.key, stake: p.stake, odds: p.odds })),
+      m.picks.map((p) => {
+        const base = { pickId: p.id, userId: p.userId, outcomeKey: p.outcome.key, stake: p.stake, odds: p.odds };
+        if (!whole) return base;
+        // Whole units from the locked odds (also fixes picks locked before count stakes were whole).
+        const t = stakeTerms(bet.stakeAmount, p.odds, bet.stakeType);
+        return { ...base, stake: t.risk, toWin: t.win };
+      }),
       r === "PUSH" ? null : r,
+      { whole },
     );
     ops.push(db.market.update({ where: { id: m.id }, data: { result: r } }));
     for (const res of s.results)
