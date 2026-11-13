@@ -9,6 +9,7 @@ import { ButtonLink, Empty, SectionTitle } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { groupLeaderboard } from "@/lib/stats";
+import { absoluteUrl } from "@/lib/url";
 
 export const dynamic = "force-dynamic";
 
@@ -44,7 +45,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
       </div>
 
       <SectionTitle>Invite link</SectionTitle>
-      <ShareBar path={`/join/${group.inviteCode}`} title={`Join ${group.name}`} highlight={isNew === "1"} />
+      <ShareBar url={await absoluteUrl(`/join/${group.inviteCode}`)} title={`Join ${group.name}`} highlight={isNew === "1"} />
 
       <SectionTitle action={<Link href={`/groups/${id}/wrapped`} className="text-xs font-semibold text-yes">Wrapped →</Link>}>Leaderboard</SectionTitle>
       <Leaderboard rows={board} meId={user.id} />

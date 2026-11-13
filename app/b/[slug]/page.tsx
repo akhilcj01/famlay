@@ -19,6 +19,7 @@ import { sparkPoints } from "@/lib/odds/live";
 import type { Research } from "@/lib/odds/types";
 import { tallyVotes, type VoteChoice } from "@/lib/votes";
 import { STAKES, formatStake, type StakeType } from "@/lib/stakes";
+import { absoluteUrl } from "@/lib/url";
 import { safeJson, timeAgo } from "@/lib/util";
 
 export const dynamic = "force-dynamic";
@@ -71,7 +72,7 @@ const SOURCE_LABEL: Record<string, string> = {
 export default async function BetPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ new?: string }> }) {
   const { slug } = await params;
   const { new: isNew } = await searchParams;
-  const [bet, me] = await Promise.all([load(slug), getCurrentUser()]);
+  const [bet, me, shareUrl] = await Promise.all([load(slug), getCurrentUser(), absoluteUrl(`/b/${slug}`)]);
   if (!bet) notFound();
 
   const why = safeJson<string[]>(bet.why, []);
@@ -133,7 +134,7 @@ export default async function BetPage({ params, searchParams }: { params: Promis
   return (
     <div>
       <Live topic={`bet:${bet.slug}`} />
-      <Celebrate betId={bet.id} won={iWon} net={myNet} stakeType={bet.stakeType} />
+      <Celebrate betId={bet.id} userId={me?.id ?? null} settledAt={bet.settledAt?.toISOString() ?? null} won={iWon} net={myNet} stakeType={bet.stakeType} />
 
       <div className="flex flex-wrap items-center gap-1.5">
         <Pill>{categoryLabel(bet.category)}</Pill>
@@ -180,7 +181,7 @@ export default async function BetPage({ params, searchParams }: { params: Promis
       )}
 
       <div className="mt-4">
-        <ShareBar path={`/b/${bet.slug}`} title={bet.title} highlight={isNew === "1"} />
+        <ShareBar url={shareUrl} title={bet.title} highlight={isNew === "1"} />
       </div>
 
       <SectionTitle>{open ? "Tap a side, then lock it in" : "Markets"}</SectionTitle>

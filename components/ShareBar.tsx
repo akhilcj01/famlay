@@ -1,12 +1,12 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
-export function ShareBar({ path, title, highlight = false }: { path: string; title: string; highlight?: boolean }) {
-  const [url, setUrl] = useState(path);
+/** Copy / native-share for an absolute public URL (built server-side with lib/url.ts absoluteUrl). */
+export function ShareBar({ url, title, highlight = false }: { url: string; title: string; highlight?: boolean }) {
   const [copied, setCopied] = useState(false);
-  useEffect(() => setUrl(window.location.origin + path), [path]);
+  const display = url.replace(/^https?:\/\//, "");
 
   async function copy() {
     try {
@@ -42,7 +42,7 @@ export function ShareBar({ path, title, highlight = false }: { path: string; tit
     >
       {highlight && <p className="mb-2 text-sm font-semibold text-yes">Bet's live. Send it to the group chat 👇</p>}
       <div className="flex items-center gap-2">
-        <div className="num min-w-0 flex-1 truncate rounded-lg bg-black/40 px-3 py-2 text-xs text-mute">{url}</div>
+        <div className="num min-w-0 flex-1 truncate rounded-lg bg-black/40 px-3 py-2 text-xs text-mute">{display}</div>
         <button onClick={copy} className="relative w-20 rounded-lg bg-ink px-3 py-2 text-xs font-bold text-black active:scale-95">
           <AnimatePresence mode="wait" initial={false}>
             <motion.span key={copied ? "y" : "n"} initial={{ y: 6, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -6, opacity: 0 }} className="block">

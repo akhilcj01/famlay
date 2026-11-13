@@ -9,20 +9,21 @@ import { getCurrentUser } from "@/lib/auth";
 import { BADGE_BY_ID } from "@/lib/badges";
 import { APP } from "@/lib/config";
 import { prisma } from "@/lib/db";
+import { appUrl } from "@/lib/url";
 
-const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
-
-export const metadata: Metadata = {
-  metadataBase: new URL(appUrl),
-  title: { default: `${APP.name} · ${APP.tagline}`, template: `%s · ${APP.name}` },
-  description: APP.description,
-  applicationName: APP.name,
-  keywords: ["friendly bets", "bet with friends", "IOU tracker", "rivalry ledger", "group leaderboard", "odds"],
-  openGraph: { type: "website", siteName: APP.name, title: `${APP.name} · ${APP.tagline}`, description: APP.description },
-  twitter: { card: "summary_large_image", title: APP.name, description: APP.description },
-  appleWebApp: { capable: true, title: APP.name, statusBarStyle: "black-translucent" },
-  formatDetection: { telephone: false },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return {
+    metadataBase: new URL(await appUrl()),
+    title: { default: `${APP.name} · ${APP.tagline}`, template: `%s · ${APP.name}` },
+    description: APP.description,
+    applicationName: APP.name,
+    keywords: ["friendly bets", "bet with friends", "IOU tracker", "rivalry ledger", "group leaderboard", "odds"],
+    openGraph: { type: "website", siteName: APP.name, title: `${APP.name} · ${APP.tagline}`, description: APP.description },
+    twitter: { card: "summary_large_image", title: APP.name, description: APP.description },
+    appleWebApp: { capable: true, title: APP.name, statusBarStyle: "black-translucent" },
+    formatDetection: { telephone: false },
+  };
+}
 
 export const viewport: Viewport = {
   themeColor: "#07080a",
@@ -88,7 +89,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             </Link>
           </p>
         </footer>
-        {user && <BadgeToast badges={newBadges} />}
+        {user && <BadgeToast badges={newBadges} userId={user.id} />}
         <BottomNav />
         <ServiceWorker />
       </body>

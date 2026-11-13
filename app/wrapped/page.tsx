@@ -5,6 +5,7 @@ import { SectionTitle } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { PERIOD_OPTIONS, parsePeriod, userStory } from "@/lib/wrapped-data";
+import { absoluteUrl } from "@/lib/url";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Wrapped" };
@@ -21,7 +22,7 @@ export default async function MyWrapped({ searchParams }: { searchParams: Promis
   return (
     <div>
       <h1 className="mb-3 text-2xl font-black tracking-tight">Callit Wrapped</h1>
-      <WrappedStory slides={story.slides} sharePath={`/wrapped/u/${encodeURIComponent(user.username)}`} periods={PERIOD_OPTIONS} period={period} basePath="/wrapped" />
+      <WrappedStory slides={story.slides} shareUrl={await absoluteUrl(`/wrapped/u/${encodeURIComponent(user.username)}`)} periods={PERIOD_OPTIONS} period={period} basePath="/wrapped" />
       {groups.length > 0 && (
         <>
           <SectionTitle>Group Wrapped</SectionTitle>

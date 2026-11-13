@@ -4,6 +4,7 @@ import { WrappedStory } from "@/components/WrappedStory";
 import { ButtonLink } from "@/components/ui";
 import { PERIODS } from "@/lib/wrapped";
 import { PERIOD_OPTIONS, parsePeriod, parseSlide, userStory } from "@/lib/wrapped-data";
+import { absoluteUrl } from "@/lib/url";
 
 export const dynamic = "force-dynamic";
 
@@ -37,7 +38,7 @@ export default async function SharedWrapped({ params, searchParams }: P) {
       </h1>
       <WrappedStory
         slides={story.slides}
-        sharePath={`/wrapped/u/${encodeURIComponent(story.user.username)}`}
+        shareUrl={await absoluteUrl(`/wrapped/u/${encodeURIComponent(story.user.username)}`)}
         periods={PERIOD_OPTIONS}
         period={period}
         basePath={`/wrapped/u/${encodeURIComponent(story.user.username)}`}

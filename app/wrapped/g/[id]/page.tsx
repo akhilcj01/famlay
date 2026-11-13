@@ -4,6 +4,7 @@ import { WrappedStory } from "@/components/WrappedStory";
 import { ButtonLink } from "@/components/ui";
 import { PERIODS } from "@/lib/wrapped";
 import { PERIOD_OPTIONS, groupStory, parsePeriod, parseSlide } from "@/lib/wrapped-data";
+import { absoluteUrl } from "@/lib/url";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +33,7 @@ export default async function SharedGroupWrapped({ params, searchParams }: P) {
       <h1 className="mb-3 text-2xl font-black tracking-tight">
         {story.group.emoji} {story.group.name}
       </h1>
-      <WrappedStory slides={story.slides} sharePath={`/wrapped/g/${id}`} periods={PERIOD_OPTIONS} period={period} basePath={`/wrapped/g/${id}`} startAt={parseSlide(sp.slide)} />
+      <WrappedStory slides={story.slides} shareUrl={await absoluteUrl(`/wrapped/g/${id}`)} periods={PERIOD_OPTIONS} period={period} basePath={`/wrapped/g/${id}`} startAt={parseSlide(sp.slide)} />
       <ButtonLink href="/welcome" variant="ghost" className="mt-4 w-full">
         Start your own group on Callit
       </ButtonLink>

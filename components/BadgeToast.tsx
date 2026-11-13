@@ -4,22 +4,28 @@ import { AnimatePresence, motion } from "framer-motion";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { markBadgesSeenAction } from "@/app/actions";
-import { winConfetti } from "./confetti";
+import { claimCelebration, winConfetti } from "./confetti";
 
 export type NewBadge = { id: string; name: string; icon: string; desc: string };
 
-/** Unlock moment for badges earned since the user last looked. Marks them seen once shown. */
-export function BadgeToast({ badges }: { badges: NewBadge[] }) {
+/**
+ * Unlock moment for badges earned since the user last looked. Marks exactly those badges seen on
+ * the server, and also claims each (user, badge) locally, so a reload that races the "seen" write
+ * (or a re-render after router.refresh) never replays the toast or confetti.
+ */
+export function BadgeToast({ badges, userId }: { badges: NewBadge[]; userId: string }) {
   const [queue, setQueue] = useState<NewBadge[]>([]);
   const shown = useRef(new Set<string>());
   useEffect(() => {
-    const fresh = badges.filter((b) => !shown.current.has(b.id));
+    const unseen = badges.filter((b) => !shown.current.has(b.id));
+    if (!unseen.length) return;
+    unseen.forEach((b) => shown.current.add(b.id));
+    markBadgesSeenAction(unseen.map((b) => b.id)).catch(() => {});
+    const fresh = unseen.filter((b) => claimCelebration(`badge:${userId}:${b.id}`));
     if (!fresh.length) return;
-    fresh.forEach((b) => shown.current.add(b.id));
     setQueue((q) => [...q, ...fresh]);
     winConfetti();
-    markBadgesSeenAction().catch(() => {});
-  }, [badges]);
+  }, [badges, userId]);
   useEffect(() => {
     if (!queue.length) return;
     const t = setTimeout(() => setQueue((q) => q.slice(1)), 3600);

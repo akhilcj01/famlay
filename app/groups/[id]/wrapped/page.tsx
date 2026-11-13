@@ -4,6 +4,7 @@ import { WrappedStory } from "@/components/WrappedStory";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { PERIOD_OPTIONS, groupStory, parsePeriod } from "@/lib/wrapped-data";
+import { absoluteUrl } from "@/lib/url";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Group Wrapped" };
@@ -23,7 +24,7 @@ export default async function GroupWrapped({ params, searchParams }: { params: P
         ← {story.group.name}
       </Link>
       <h1 className="mb-3 mt-2 text-2xl font-black tracking-tight">Group Wrapped</h1>
-      <WrappedStory slides={story.slides} sharePath={`/wrapped/g/${id}`} periods={PERIOD_OPTIONS} period={period} basePath={`/groups/${id}/wrapped`} />
+      <WrappedStory slides={story.slides} shareUrl={await absoluteUrl(`/wrapped/g/${id}`)} periods={PERIOD_OPTIONS} period={period} basePath={`/groups/${id}/wrapped`} />
     </div>
   );
 }

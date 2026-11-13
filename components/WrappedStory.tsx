@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Slide } from "@/lib/wrapped-slides";
 import { cn } from "@/lib/util";
-import { winConfetti } from "./confetti";
+import { claimCelebration, winConfetti } from "./confetti";
 
 const toneText: Record<Slide["tone"], string> = { yes: "text-yes", no: "text-no", gold: "text-gold", ink: "text-ink" };
 const toneGlow: Record<Slide["tone"], string> = {
@@ -19,15 +19,15 @@ const SLIDE_MS = 5200;
 /** Story-style recap: tap right/left to move, hold to pause, auto-advances. */
 export function WrappedStory({
   slides,
-  sharePath,
+  shareUrl,
   periods,
   period,
   basePath,
   startAt = 0,
 }: {
   slides: Slide[];
-  /** public share page for this story, without query (e.g. /wrapped/u/Akhil) */
-  sharePath: string;
+  /** absolute public share URL for this story, without query (lib/url.ts absoluteUrl("/wrapped/u/Akhil")) */
+  shareUrl: string;
   periods: { id: string; label: string }[];
   period: string;
   /** where period chips link to */
@@ -49,9 +49,11 @@ export function WrappedStory({
     return () => clearTimeout(t);
   }, [i, paused, next, slides.length]);
 
+  // Once per story + period + slide content on this device, not on every revisit or swipe back.
   useEffect(() => {
-    if (s?.id === "biggest" || s?.id === "outro" || s?.id === "champ") winConfetti();
-  }, [s?.id]);
+    if (!s || (s.id !== "biggest" && s.id !== "outro" && s.id !== "champ")) return;
+    if (claimCelebration(`wrapped:${shareUrl}:${period}:${s.id}:${s.big}`)) winConfetti();
+  }, [s, shareUrl, period]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -63,7 +65,7 @@ export function WrappedStory({
   }, [next, prev]);
 
   async function share() {
-    const url = `${window.location.origin}${sharePath}?period=${period}&slide=${i}`;
+    const url = `${shareUrl}?period=${period}&slide=${i}`;
     const text = `${s.kicker}: ${s.big} ${s.headline}`;
     if (navigator.share) {
       try {

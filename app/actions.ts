@@ -278,10 +278,15 @@ export async function markPaidAction(transferIds: string[]): Promise<ActionResul
   }
 }
 
-export async function markBadgesSeenAction(): Promise<void> {
+export async function markBadgesSeenAction(badgeIds?: string[]): Promise<void> {
   const user = await getCurrentUser();
   if (!user) return;
-  await prisma.userBadge.updateMany({ where: { userId: user.id, seen: false }, data: { seen: true } });
+  const ids = z.array(z.string().min(1).max(64)).max(50).optional().safeParse(badgeIds);
+  if (!ids.success) return;
+  await prisma.userBadge.updateMany({
+    where: { userId: user.id, seen: false, ...(ids.data ? { badge: { in: ids.data } } : {}) },
+    data: { seen: true },
+  });
 }
 
 // ---------------- Groups ----------------
