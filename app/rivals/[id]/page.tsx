@@ -5,6 +5,7 @@ import { DebtList, SettleUpAll } from "@/components/DebtList";
 import { StakeNumber } from "@/components/StakeNumber";
 import { Avatar, Card, Empty, SectionTitle } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
+import { canUnmarkPaid } from "@/lib/bets";
 import { prisma } from "@/lib/db";
 import { STAKES, formatStake, type StakeType } from "@/lib/stakes";
 import { rivalry } from "@/lib/stats";
@@ -21,6 +22,9 @@ export default async function Rivalry({ params }: { params: Promise<{ id: string
   const r = await rivalry(prisma, me.id, them.id);
   const total = r.wins + r.losses;
   const share = total ? r.wins / total : 0.5;
+  // Open debts, plus ones I marked paid in the last 24h so "Not settled?" stays reachable here.
+  const now = new Date();
+  const debts = r.transfers.filter((t) => !t.paidAt || canUnmarkPaid(t, me.id, now));
 
   return (
     <div>
@@ -73,12 +77,20 @@ export default async function Rivalry({ params }: { params: Promise<{ id: string
         <Empty>No stakes have changed hands yet.</Empty>
       )}
 
-      {r.unpaid.length > 0 && (
+      {debts.length > 0 && (
         <>
-          <SectionTitle>Open debts</SectionTitle>
+          <SectionTitle>{r.unpaid.length ? "Open debts" : "Recently settled"}</SectionTitle>
           <DebtList
             meId={me.id}
-            debts={r.unpaid.map((t) => ({ id: t.id, amount: t.amount, stakeType: t.stakeType, paidAt: null, from: t.from, to: t.to }))}
+            debts={debts.map((t) => ({
+              id: t.id,
+              amount: t.amount,
+              stakeType: t.stakeType,
+              paidAt: t.paidAt?.toISOString() ?? null,
+              canUnmark: canUnmarkPaid(t, me.id, now),
+              from: t.from,
+              to: t.to,
+            }))}
           />
           <div className="mt-3">
             <SettleUpAll ids={r.unpaid.filter((t) => t.stakeType !== "POINTS").map((t) => t.id)} label={`🤝 Settled up with ${them.username}`} />

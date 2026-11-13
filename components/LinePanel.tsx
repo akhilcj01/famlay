@@ -3,15 +3,27 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { proposeLineAction, reviewLineAction } from "@/app/actions";
+import { counterLineAction, proposeLineAction, reviewLineAction, withdrawLineAction } from "@/app/actions";
 import { formatAmerican, priceOutcomes } from "@/lib/odds/american";
 import { cn } from "@/lib/util";
 
 type Kind = "prop" | "total" | "moneyline";
 
-export type PendingLine = { id: string; label: string; proposer: string; outcomes: { label: string; odds: number; prob: number }[] };
+export type PendingLine = {
+  id: string;
+  label: string;
+  kind: string;
+  line: number | null;
+  proposer: string;
+  /** the viewer proposed it (can withdraw while it's pending) */
+  mine: boolean;
+  outcomes: { label: string; odds: number; prob: number }[];
+};
 
-/** Friends add their own lines to an existing bet; the creator approves (or it's instant in open mode). */
+/**
+ * Friends add their own lines to an existing bet; the creator approves, rejects or counters
+ * (or it's instant in open mode). The proposer can withdraw a line until it's reviewed.
+ */
 export function LinePanel({
   betId,
   vig,
@@ -40,6 +52,7 @@ export function LinePanel({
   const [b, setB] = useState("No");
   const [p, setP] = useState(50);
   const [msg, setMsg] = useState<{ ok?: string; error?: string } | null>(null);
+  const [counter, setCounter] = useState<PendingLine | null>(null);
   const [busy, start] = useTransition();
 
   const sides = kind === "total" ? [`Over ${line}`, `Under ${line}`] : [a, b];
@@ -57,23 +70,55 @@ export function LinePanel({
     }
   }
 
+  /** Open the add-a-line sheet prefilled with a pending line, to send back a revised version. */
+  function openCounter(l: PendingLine) {
+    const k: Kind = l.kind === "total" || l.kind === "moneyline" ? l.kind : "prop";
+    setKind(k);
+    setLabel(l.label);
+    if (k === "total" && l.line != null) setLine(l.line);
+    if (k !== "total") {
+      setA(l.outcomes[0]?.label ?? "");
+      setB(l.outcomes[1]?.label ?? "");
+    }
+    setP(Math.min(98, Math.max(2, Math.round((l.outcomes[0]?.prob ?? 0.5) * 100))));
+    setCounter(l);
+    setMsg(null);
+    setShow(true);
+  }
+
+  function close() {
+    setShow(false);
+    setCounter(null);
+  }
+
   function submit() {
     setMsg(null);
     start(async () => {
-      const r = await proposeLineAction({
-        betId,
+      const body = {
         label: label || (kind === "total" ? `Total ${line}` : ""),
         kind,
         line: kind === "total" ? line : null,
         outcomes: sides.map((s, i) => ({ label: s, prob: i === 0 ? p / 100 : 1 - p / 100 })),
-      });
+      };
+      const r = counter ? await counterLineAction({ marketId: counter.id, ...body }) : await proposeLineAction({ betId, ...body });
       if (r?.error) setMsg({ error: r.error });
       else {
-        setMsg({ ok: r?.status === "ACTIVE" ? "Line is live." : "Sent to the creator for approval." });
+        const live = r?.status === "ACTIVE";
+        setMsg({ ok: counter ? (live ? "Countered. Your version is live." : "Counter sent.") : live ? "Line is live." : "Sent to the creator for approval." });
         setLabel("");
-        setShow(false);
+        close();
         router.refresh();
       }
+    });
+  }
+
+  function withdraw(id: string) {
+    setMsg(null);
+    start(async () => {
+      const r = await withdrawLineAction(id);
+      if (r?.error) setMsg({ error: r.error });
+      else setMsg({ ok: "Line withdrawn." });
+      router.refresh();
     });
   }
 
@@ -104,8 +149,23 @@ export function LinePanel({
                     <button disabled={busy} onClick={() => review(l.id, false)} className="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold text-mute">
                       Reject
                     </button>
+                    <button
+                      disabled={busy}
+                      onClick={() => openCounter(l)}
+                      className={cn("rounded-lg border px-3 py-1.5 text-xs font-semibold", counter?.id === l.id ? "border-ink text-ink" : "border-line text-mute hover:text-ink")}
+                    >
+                      Counter
+                    </button>
                     <button disabled={busy} onClick={() => review(l.id, true)} className="flex-1 rounded-lg bg-yes px-3 py-1.5 text-xs font-black uppercase tracking-wider text-black">
                       Approve
+                    </button>
+                  </div>
+                )}
+                {l.mine && !isCreator && open && (
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-mute">Waiting on the creator</span>
+                    <button disabled={busy} onClick={() => withdraw(l.id)} className="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold text-mute hover:text-ink disabled:opacity-40">
+                      Withdraw
                     </button>
                   </div>
                 )}
@@ -127,8 +187,8 @@ export function LinePanel({
           ) : (
             <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="rounded-2xl border border-line bg-panel p-4">
               <div className="flex items-center justify-between">
-                <p className="text-sm font-bold">Add a line</p>
-                <span className="text-[11px] text-mute">{instant ? "Goes live instantly" : "Creator approves"}</span>
+                <p className="text-sm font-bold">{counter ? `Counter ${counter.proposer}’s line` : "Add a line"}</p>
+                <span className="text-[11px] text-mute">{counter ? "Replaces their line" : instant ? "Goes live instantly" : "Creator approves"}</span>
               </div>
               <div className="mt-3 flex gap-1 rounded-lg bg-black/40 p-1">
                 {(
@@ -184,7 +244,7 @@ export function LinePanel({
               </div>
               <AnimatePresence>{msg?.error && <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-2 text-xs text-no" role="alert">{msg.error}</motion.p>}</AnimatePresence>
               <div className="mt-3 flex gap-2">
-                <button onClick={() => setShow(false)} className="rounded-xl border border-line px-4 py-2.5 text-sm font-semibold text-mute">
+                <button onClick={close} className="rounded-xl border border-line px-4 py-2.5 text-sm font-semibold text-mute">
                   Cancel
                 </button>
                 <button
@@ -192,7 +252,7 @@ export function LinePanel({
                   onClick={submit}
                   className="flex-1 rounded-xl bg-yes py-2.5 text-sm font-black uppercase tracking-wider text-black disabled:opacity-40"
                 >
-                  {busy ? "Adding…" : instant ? "Add line" : "Propose line"}
+                  {counter ? (busy ? "Sending…" : "Send counter") : busy ? "Adding…" : instant ? "Add line" : "Propose line"}
                 </button>
               </div>
             </motion.div>

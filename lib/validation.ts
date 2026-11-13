@@ -126,6 +126,9 @@ export const proposeLineSchema = z.object({
   outcomes: z.array(z.object({ label: zText(60).min(1, "Every side needs a label"), prob: z.number().min(0.02).max(0.98) })).min(2).max(6),
 });
 
+/** Counter a pending line: same shape as a proposal, but targets the line being countered. */
+export const counterLineSchema = proposeLineSchema.omit({ betId: true }).extend({ marketId: zId });
+
 export const voteSchema = z.object({ proposalId: zId, vote: z.enum(["CONFIRM", "DISPUTE"]), reason: zText(200).optional() });
 export const disputeSchema = z.object({ betId: zId, reason: zText(200).optional() });
 export const paidSchema = z.object({ transferIds: z.array(zId).min(1).max(200) });

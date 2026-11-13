@@ -118,7 +118,7 @@ model Bet {
   @@index([status])
 }
 
-/// status: ACTIVE | PROPOSED (waiting on creator) | REJECTED
+/// status: ACTIVE | PROPOSED (waiting on creator) | REJECTED (incl. countered) | WITHDRAWN (by the proposer)
 model Market {
   id         String     @id @default(cuid())
   betId      String
@@ -199,7 +199,8 @@ model Pick {
   @@index([userId])
 }
 
-/// A debt created by settlement. paidAt is set when either side marks it settled up.
+/// A debt created by settlement. paidAt is set when either side marks it settled up; the marker
+/// can undo that within 24h (paidAt/paidById cleared).
 model Transfer {
   id        String    @id @default(cuid())
   betId     String
@@ -261,7 +262,7 @@ model UserBadge {
 }
 
 /// type: JOINED | BET_CREATED | PICK | SETTLED | GROUP_JOINED | GROUP_CREATED | LINE_ADDED |
-///       LINE_PROPOSED | PROPOSAL | VOTE | DISPUTE | PAID | BADGE
+///       LINE_PROPOSED | LINE_WITHDRAWN | LINE_COUNTERED | PROPOSAL | VOTE | DISPUTE | PAID | UNPAID | BADGE
 model Activity {
   id        String   @id @default(cuid())
   type      String

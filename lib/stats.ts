@@ -149,7 +149,7 @@ export async function rivalry(db: PrismaClient, meId: string, themId: string) {
   const wins = games.filter((g) => g.result === "W").length;
   const losses = games.filter((g) => g.result === "L").length;
   const unpaid = transfers.filter((t) => !t.paidAt);
-  return { net, outstanding, unpaid, wins, losses, open, games, last10: games.slice(0, 10) };
+  return { net, outstanding, unpaid, transfers, wins, losses, open, games, last10: games.slice(0, 10) };
 }
 
 /** Everyone you've taken the other side against, or exchanged stakes with. */

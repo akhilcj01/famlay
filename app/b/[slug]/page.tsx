@@ -12,7 +12,7 @@ import { StakeNumber } from "@/components/StakeNumber";
 import { Avatar, Card, Pill, SectionTitle } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { APP } from "@/lib/config";
-import { participantsOf } from "@/lib/bets";
+import { CLOSED_LINE_STATUSES, canUnmarkPaid, participantsOf } from "@/lib/bets";
 import { categoryLabel } from "@/lib/categories";
 import { prisma } from "@/lib/db";
 import { sparkPoints } from "@/lib/odds/live";
@@ -31,7 +31,7 @@ async function load(slug: string) {
       creator: true,
       group: true,
       markets: {
-        where: { status: { not: "REJECTED" } },
+        where: { status: { notIn: CLOSED_LINE_STATUSES } },
         orderBy: { sort: "asc" },
         include: {
           proposer: { select: { username: true } },
@@ -100,7 +100,15 @@ export default async function BetPage({ params, searchParams }: { params: Promis
   }));
   const pendingLines = bet.markets
     .filter((m) => m.status === "PROPOSED")
-    .map((m) => ({ id: m.id, label: m.label, proposer: m.proposer?.username ?? "someone", outcomes: m.outcomes.map((o) => ({ label: o.label, odds: o.odds, prob: o.prob })) }));
+    .map((m) => ({
+      id: m.id,
+      label: m.label,
+      kind: m.kind,
+      line: m.line,
+      proposer: m.proposer?.username ?? "someone",
+      mine: !!me && m.proposerId === me.id,
+      outcomes: m.outcomes.map((o) => ({ label: o.label, odds: o.odds, prob: o.prob })),
+    }));
   const participantIds = participantsOf(bet);
   const isParticipant = !!me && participantIds.includes(me.id);
   const op = bet.proposals[0];
@@ -268,7 +276,15 @@ export default async function BetPage({ params, searchParams }: { params: Promis
           <SectionTitle>Settle up</SectionTitle>
           <DebtList
             meId={me?.id ?? null}
-            debts={bet.transfers.map((t) => ({ id: t.id, amount: t.amount, stakeType: t.stakeType, paidAt: t.paidAt?.toISOString() ?? null, from: t.from, to: t.to }))}
+            debts={bet.transfers.map((t) => ({
+              id: t.id,
+              amount: t.amount,
+              stakeType: t.stakeType,
+              paidAt: t.paidAt?.toISOString() ?? null,
+              canUnmark: canUnmarkPaid(t, me?.id),
+              from: t.from,
+              to: t.to,
+            }))}
           />
           <p className="mt-2 text-[11px] text-mute">{APP.name} never moves money. Pay each other however you like, then tap “Mark paid”.</p>
         </>

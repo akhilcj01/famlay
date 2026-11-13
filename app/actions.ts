@@ -9,6 +9,7 @@ import {
   BetError,
   castVote,
   clearDispute,
+  counterLine,
   createBet,
   flagDispute,
   markPaid,
@@ -18,7 +19,9 @@ import {
   reopenBet,
   reviewLine,
   settleBet,
+  unmarkPaid,
   voidBet,
+  withdrawLine,
 } from "@/lib/bets";
 import { prisma } from "@/lib/db";
 import { demoLoginEnabled } from "@/lib/env";
@@ -26,6 +29,7 @@ import { RateLimitError, clientIp, enforce } from "@/lib/ratelimit";
 import { CsrfError, assertSameOrigin } from "@/lib/security";
 import { randomCode } from "@/lib/util";
 import {
+  counterLineSchema,
   createBetSchema,
   disputeSchema,
   firstError,
@@ -184,6 +188,31 @@ export async function reviewLineAction(marketId: string, approve: boolean): Prom
   }
 }
 
+export async function withdrawLineAction(marketId: string): Promise<ActionResult> {
+  try {
+    const user = await requireUser();
+    await enforce("write", user.id);
+    await withdrawLine(prisma, { userId: user.id, marketId: zId.parse(marketId) });
+    revalidatePath("/", "layout");
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function counterLineAction(payload: z.input<typeof counterLineSchema>): Promise<ActionResult & { status?: string }> {
+  try {
+    const user = await requireUser();
+    await enforce("write", user.id);
+    const d = counterLineSchema.parse(payload);
+    const m = await counterLine(prisma, { userId: user.id, ...d });
+    revalidatePath("/", "layout");
+    return { ok: true, status: m.status };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
 export async function settleAction(betId: string, results: Record<string, string>): Promise<ActionResult> {
   try {
     const user = await requireUser();
@@ -271,6 +300,19 @@ export async function markPaidAction(transferIds: string[]): Promise<ActionResul
     await enforce("write", user.id);
     const d = paidSchema.parse({ transferIds });
     const count = await markPaid(prisma, { userId: user.id, transferIds: d.transferIds });
+    revalidatePath("/", "layout");
+    return { ok: true, count };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function unmarkPaidAction(transferIds: string[]): Promise<ActionResult & { count?: number }> {
+  try {
+    const user = await requireUser();
+    await enforce("write", user.id);
+    const d = paidSchema.parse({ transferIds });
+    const count = await unmarkPaid(prisma, { userId: user.id, transferIds: d.transferIds });
     revalidatePath("/", "layout");
     return { ok: true, count };
   } catch (e) {

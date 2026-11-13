@@ -3,7 +3,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { markPaidAction } from "@/app/actions";
+import { markPaidAction, unmarkPaidAction } from "@/app/actions";
 import { formatStake } from "@/lib/stakes";
 import { cn } from "@/lib/util";
 
@@ -12,16 +12,33 @@ export type Debt = {
   amount: number;
   stakeType: string;
   paidAt: string | null;
+  /** viewer marked it paid and is inside the 24h undo window (computed server-side) */
+  canUnmark?: boolean;
   from: { id: string; username: string; emoji: string };
   to: { id: string; username: string; emoji: string };
 };
 
-/** Who owes whom, with "mark paid / settled up" for anyone on either side of the debt. */
+/**
+ * Who owes whom, with "mark paid / settled up" for anyone on either side of the debt, and a
+ * 24h "Not settled?" undo for whoever marked it.
+ */
 export function DebtList({ debts, meId }: { debts: Debt[]; meId: string | null }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, start] = useTransition();
   const [justPaid, setJustPaid] = useState<string | null>(null);
+
+  function unpay(id: string) {
+    start(async () => {
+      setError(null);
+      const r = await unmarkPaidAction([id]);
+      if (r?.error) setError(r.error);
+      else {
+        setJustPaid(null);
+        router.refresh();
+      }
+    });
+  }
 
   function pay(ids: string[]) {
     start(async () => {
@@ -56,8 +73,18 @@ export function DebtList({ debts, meId }: { debts: Debt[]; meId: string | null }
             <span className={cn("num ml-auto shrink-0 font-bold", paid ? "text-mute line-through" : "text-gold")}>{formatStake(t.amount, t.stakeType)}</span>
             <AnimatePresence mode="wait" initial={false}>
               {paid ? (
-                <motion.span key="paid" initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="shrink-0 rounded-md bg-yes-dim px-1.5 py-0.5 text-[10px] font-black text-yes">
-                  {justPaid === t.id ? "✓ PAID" : "PAID"}
+                <motion.span key="paid" initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="flex shrink-0 items-center gap-2">
+                  <span className="rounded-md bg-yes-dim px-1.5 py-0.5 text-[10px] font-black text-yes">{justPaid === t.id ? "✓ PAID" : "PAID"}</span>
+                  {t.canUnmark && (
+                    <button
+                      disabled={busy}
+                      onClick={() => unpay(t.id)}
+                      title="Undo mark paid (available for 24 hours)"
+                      className="text-[11px] font-semibold text-mute underline decoration-line underline-offset-2 hover:text-ink disabled:opacity-40"
+                    >
+                      Not settled?
+                    </button>
+                  )}
                 </motion.span>
               ) : mine && settleable ? (
                 <motion.button

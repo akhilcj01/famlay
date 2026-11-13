@@ -1,6 +1,6 @@
 /**
- * Bet lifecycle: create, pick (with live odds), user lines, settle (creator or group vote),
- * disputes, void/reopen, and marking debts paid. Framework-free so the seed script and tests
+ * Bet lifecycle: create, pick (with live odds), user lines (propose / review / withdraw / counter),
+ * settle (creator or group vote), disputes, void/reopen, and marking debts paid (with a 24h undo). Framework-free so the seed script and tests
  * can reuse it. Callers validate input shape (lib/validation.ts); this file enforces the rules.
  */
 import type { Prisma, PrismaClient } from "@prisma/client";
@@ -209,20 +209,33 @@ export async function placePick(db: PrismaClient, a: { userId: string; outcomeId
 
 // ---------------- User-proposed lines ----------------
 
-export async function proposeLine(
-  db: PrismaClient,
-  a: { userId: string; betId: string; label: string; kind: string; line: number | null; outcomes: { label: string; prob: number }[] },
+export type LineArgs = { label: string; kind: string; line: number | null; outcomes: { label: string; prob: number }[] };
+
+/** Statuses that no longer occupy a slot on the bet (and are hidden on the bet page). */
+export const CLOSED_LINE_STATUSES = ["REJECTED", "WITHDRAWN"];
+
+/** Who may approve, reject or counter a proposed line. */
+const canReviewLines = (bet: { creatorId: string }, userId: string) => bet.creatorId === userId;
+
+/**
+ * Validate and insert a user line. Shared by proposeLine and counterLine so a counter goes
+ * through exactly the same checks as a fresh proposal. Runs inside the caller's transaction.
+ */
+async function insertLine(
+  db: Db,
+  bet: { id: string; title: string; status: string; creatorId: string; lineMode: string; vig: number; groupId: string | null },
+  userId: string,
+  a: LineArgs,
 ) {
-  const bet = await db.bet.findUnique({ where: { id: a.betId }, include: { _count: { select: { markets: true } } } });
-  if (!bet) throw new BetError("Bet not found");
   if (bet.status !== "OPEN") throw new BetError("This bet is closed");
-  if (bet._count.markets >= MAX_MARKETS) throw new BetError("This bet already has the max number of lines");
+  const live = await db.market.count({ where: { betId: bet.id, status: { notIn: CLOSED_LINE_STATUSES } } });
+  if (live >= MAX_MARKETS) throw new BetError("This bet already has the max number of lines");
   const labels = a.outcomes.map((o) => o.label.trim().toLowerCase());
   if (new Set(labels).size !== labels.length) throw new BetError("Sides need different labels");
-  const pending = await db.market.count({ where: { betId: bet.id, proposerId: a.userId, status: "PROPOSED" } });
+  const pending = await db.market.count({ where: { betId: bet.id, proposerId: userId, status: "PROPOSED" } });
   if (pending >= 3) throw new BetError("You already have 3 lines waiting on approval");
 
-  const isCreator = bet.creatorId === a.userId;
+  const isCreator = bet.creatorId === userId;
   const status = isCreator || bet.lineMode === "OPEN" ? "ACTIVE" : "PROPOSED";
   const priced = price(a.outcomes, bet.vig);
   const keyFor = (label: string, j: number) => {
@@ -233,6 +246,7 @@ export async function proposeLine(
   };
   const keys = a.outcomes.map((o, j) => keyFor(o.label, j));
   const unique = new Set(keys).size === keys.length;
+  const sort = 100 + (await db.market.count({ where: { betId: bet.id } }));
   const market = await db.market.create({
     data: {
       betId: bet.id,
@@ -240,9 +254,9 @@ export async function proposeLine(
       kind: a.kind === "moneyline" ? "moneyline" : a.kind === "total" ? "total" : "prop",
       label: a.label.slice(0, 80),
       line: a.kind === "total" ? a.line : null,
-      sort: 100 + bet._count.markets,
+      sort,
       status,
-      proposerId: a.userId,
+      proposerId: userId,
       outcomes: {
         create: a.outcomes.map((o, j) => ({
           key: unique ? keys[j] : `o${j}`,
@@ -259,6 +273,14 @@ export async function proposeLine(
   if (status === "ACTIVE") {
     await db.oddsTick.createMany({ data: market.outcomes.map((o) => ({ marketId: market.id, outcomeId: o.id, prob: o.prob, odds: o.odds })) });
   }
+  return { market, isCreator };
+}
+
+export async function proposeLine(db: PrismaClient, a: LineArgs & { userId: string; betId: string }) {
+  const bet = await db.bet.findUnique({ where: { id: a.betId } });
+  if (!bet) throw new BetError("Bet not found");
+  const { market, isCreator } = await insertLine(db, bet, a.userId, a);
+  const status = market.status;
   await db.activity.create({
     data: {
       type: status === "ACTIVE" ? "LINE_ADDED" : "LINE_PROPOSED",
@@ -276,7 +298,8 @@ export async function proposeLine(
 export async function reviewLine(db: PrismaClient, a: { userId: string; marketId: string; approve: boolean }) {
   const market = await db.market.findUnique({ where: { id: a.marketId }, include: { bet: true, outcomes: true } });
   if (!market) throw new BetError("Line not found");
-  if (market.bet.creatorId !== a.userId) throw new BetError("Only the creator can review lines");
+  if (!canReviewLines(market.bet, a.userId)) throw new BetError("Only the creator can review lines");
+  if (market.status === "WITHDRAWN") throw new BetError("That line was withdrawn");
   if (market.status !== "PROPOSED") throw new BetError("Already reviewed");
   if (market.bet.status !== "OPEN") throw new BetError("This bet is closed");
   await db.market.update({ where: { id: market.id }, data: { status: a.approve ? "ACTIVE" : "REJECTED" } });
@@ -288,6 +311,52 @@ export async function reviewLine(db: PrismaClient, a: { userId: string; marketId
     if (market.proposerId) await awardBadges(db, market.proposerId);
   }
   await touch(db, market.betId);
+}
+
+/** The proposer pulls their own line back while it's still waiting on review. */
+export async function withdrawLine(db: PrismaClient, a: { userId: string; marketId: string }) {
+  await db.$transaction(async (tx) => {
+    const market = await tx.market.findUnique({ where: { id: a.marketId }, include: { bet: true } });
+    if (!market) throw new BetError("Line not found");
+    if (market.proposerId !== a.userId) throw new BetError("Only the person who proposed this line can withdraw it");
+    if (market.status !== "PROPOSED") throw new BetError("This line was already reviewed");
+    // Conditional update so a concurrent approve/reject can't be overwritten.
+    const { count } = await tx.market.updateMany({ where: { id: market.id, status: "PROPOSED" }, data: { status: "WITHDRAWN" } });
+    if (count !== 1) throw new BetError("This line was already reviewed");
+    await tx.activity.create({
+      data: { type: "LINE_WITHDRAWN", text: `withdrew a line: ${market.label} on “${market.bet.title}”`, userId: a.userId, betId: market.betId, groupId: market.bet.groupId },
+    });
+    await touch(tx, market.betId);
+  });
+}
+
+/**
+ * Counter a pending line: reject it and post a revised version, atomically. Only someone who can
+ * review lines (the creator) can counter. The new line goes through the same checks as
+ * proposeLine; since the creator's own lines go live instantly, so does the counter.
+ */
+export async function counterLine(db: PrismaClient, a: LineArgs & { userId: string; marketId: string }) {
+  return db.$transaction(async (tx) => {
+    const original = await tx.market.findUnique({ where: { id: a.marketId }, include: { bet: true, proposer: { select: { username: true } } } });
+    if (!original) throw new BetError("Line not found");
+    if (!canReviewLines(original.bet, a.userId)) throw new BetError("Only the creator can counter a line");
+    if (original.status === "WITHDRAWN") throw new BetError("That line was withdrawn");
+    if (original.status !== "PROPOSED") throw new BetError("Already reviewed");
+    const { count } = await tx.market.updateMany({ where: { id: original.id, status: "PROPOSED" }, data: { status: "REJECTED" } });
+    if (count !== 1) throw new BetError("Already reviewed");
+    const { market } = await insertLine(tx, original.bet, a.userId, a);
+    await tx.activity.create({
+      data: {
+        type: "LINE_COUNTERED",
+        text: `countered ${original.proposer ? `${original.proposer.username}’s line` : "a line"} on “${original.bet.title}”: ${market.label}`,
+        userId: a.userId,
+        betId: original.betId,
+        groupId: original.bet.groupId,
+      },
+    });
+    await touch(tx, original.betId);
+    return market;
+  });
 }
 
 // ---------------- Settlement ----------------
@@ -513,4 +582,56 @@ export async function markPaid(db: PrismaClient, a: { userId: string; transferId
   for (const betId of new Set(open.map((t) => t.betId))) await touch(db, betId);
   await awardBadgesFor(db, new Set(open.map((t) => t.fromId)), at);
   return open.length;
+}
+
+/** How long the person who marked a debt paid can take it back. */
+export const UNMARK_PAID_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/** True when `userId` marked this debt paid and is still inside the undo window. */
+export function canUnmarkPaid(t: { paidAt: Date | null; paidById: string | null }, userId: string | null | undefined, now = new Date()) {
+  if (!userId || !t.paidAt || t.paidById !== userId) return false;
+  return now.getTime() - t.paidAt.getTime() <= UNMARK_PAID_WINDOW_MS;
+}
+
+/** "Not settled?": the marker undoes a mark-paid within 24h; the debts are open again. */
+export async function unmarkPaid(db: PrismaClient, a: { userId: string; transferIds: string[]; now?: Date }) {
+  const now = a.now ?? new Date();
+  const ids = [...new Set(a.transferIds)];
+  return db.$transaction(async (tx) => {
+    const ts = await tx.transfer.findMany({ where: { id: { in: ids } }, include: { from: true, to: true } });
+    if (ts.length !== ids.length) throw new BetError("Debt not found");
+    if (ts.some((t) => !t.paidAt)) throw new BetError("That debt isn't marked paid");
+    if (ts.some((t) => t.paidById !== a.userId)) throw new BetError("Only the person who marked it paid can undo it");
+    if (ts.some((t) => !canUnmarkPaid(t, a.userId, now))) throw new BetError("It's been more than 24 hours, so this can't be undone");
+    const cutoff = new Date(now.getTime() - UNMARK_PAID_WINDOW_MS);
+    const { count } = await tx.transfer.updateMany({
+      where: { id: { in: ids }, paidById: a.userId, paidAt: { gte: cutoff } },
+      data: { paidAt: null, paidById: null },
+    });
+    if (count !== ids.length) throw new BetError("That debt changed. Refresh and try again.");
+    const groups = new Map<string, { other: string; stakeType: string; amount: number; iOwed: boolean; betId: string }>();
+    for (const t of ts) {
+      const iOwed = t.fromId === a.userId;
+      const other = iOwed ? t.to.username : t.from.username;
+      const k = `${other}|${t.stakeType}|${iOwed}`;
+      const g = groups.get(k) ?? { other, stakeType: t.stakeType, amount: 0, iOwed, betId: t.betId };
+      g.amount += t.amount;
+      groups.set(k, g);
+    }
+    for (const g of groups.values()) {
+      await tx.activity.create({
+        data: {
+          type: "UNPAID",
+          text: g.iOwed
+            ? `unmarked paid: still owes ${g.other} ${formatStake(g.amount, g.stakeType)}`
+            : `unmarked paid: ${g.other} still owes ${formatStake(g.amount, g.stakeType)}`,
+          userId: a.userId,
+          createdAt: now,
+          betId: ts.length === 1 ? g.betId : null,
+        },
+      });
+    }
+    for (const betId of new Set(ts.map((t) => t.betId))) await touch(tx, betId);
+    return count;
+  });
 }
