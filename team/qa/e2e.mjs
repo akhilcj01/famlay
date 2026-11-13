@@ -96,12 +96,16 @@ function configuredAppUrl() {
 
 function originOf(urlLike) {
   const s = String(urlLike || "").trim();
-  if (!s) return "";
+  if (!s || s.startsWith("/")) return "";
   try {
     return new URL(/^https?:\/\//i.test(s) ? s : `http://${s}`).origin.toLowerCase();
   } catch {
     return "";
   }
+}
+
+function redactInvite(text) {
+  return String(text || "").replace(/([?&]s=)[A-Za-z0-9_-]{8,}/g, "$1<redacted>");
 }
 
 function hasBetPath(urlLike) {
@@ -123,6 +127,18 @@ const WIZARD_HEADING = /what's the line today|bet on anything/i;
 const WIZARD_BOX = /what's the line today|describe your bet/i;
 const WIZARD_LINES_NEXT = /next:\s*stakes|looks good/i;
 const WIZARD_SEND = /send to group|post the line|send it/i;
+const WIZARD_PARSE = /get the lines|set the lines/i;
+const ADD_LINE = /add (a |your own )?line/i;
+const DOLLAR_AMOUNT = /\$\s*-?\d/;
+const SECRET_OR_STACK = /QA:\s*deliberate|OPENAI_API_KEY|DATABASE_URL|postgresql:\/\/|sk-[A-Za-z0-9]{8,}|process\.env|node_modules\/|\.(tsx|ts|js):\d+|at\s+\w+\s+\(/i;
+
+function looksLikeSecretOrStack(text) {
+  return SECRET_OR_STACK.test(String(text || ""));
+}
+
+function dollarHits(text) {
+  return String(text || "").match(/\$\s*-?\d[\d,]*(?:\.\d+)?/g) || [];
+}
 
 function joinCodeFrom(text) {
   const m = String(text || "").match(/\/join\/([A-Za-z0-9]+)/);
@@ -137,8 +153,16 @@ async function grantClipboard(context) {
   }
 }
 
+/** Path-only invite URL for this slug (`/b/<slug>?s=<token>`). Drops inviter `i=` (usernames can contain spaces). */
+function invitePathForSlug(raw, slug) {
+  if (!raw || !slug) return "";
+  const re = new RegExp(`/b/${slug}\\?s=([A-Za-z0-9_-]{16,64})(?:[&#]|$)`, "i");
+  const m = String(raw).match(re);
+  return m ? `/b/${slug}?s=${m[1]}` : "";
+}
+
 /** D2 ShareActions no longer renders a raw URL; Copy link writes it to the clipboard. */
-async function copiedShareUrl(page) {
+async function copiedShareUrl(page, slug) {
   const copyVisible = page.getByRole("button", { name: /^(copy link|copied)$/i });
   if (!(await copyVisible.count())) {
     const open = page.getByRole("button", { name: /share this bet/i });
@@ -146,16 +170,48 @@ async function copiedShareUrl(page) {
   }
   const copy = page.getByRole("button", { name: /^(copy link|copied)$/i });
   if (!(await copy.count())) return "";
+  await page.evaluate(() => {
+    window.__qaCopied = "";
+    if (window.__qaHookedClipboard) return;
+    window.__qaHookedClipboard = true;
+    const clip = navigator.clipboard;
+    if (clip && typeof clip.writeText === "function") {
+      const orig = clip.writeText.bind(clip);
+      clip.writeText = async (t) => {
+        window.__qaCopied = String(t || "");
+        return orig(t);
+      };
+    }
+  });
   await copy.first().click();
   await page.getByRole("button", { name: /^copied$/i }).waitFor({ timeout: 3_000 }).catch(() => {});
+  let raw = "";
   try {
-    return String(await page.evaluate(async () => {
+    raw = String(await page.evaluate(async () => {
+      if (window.__qaCopied) return window.__qaCopied;
       try { return (await navigator.clipboard.readText()) || ""; }
       catch { return ""; }
     })).trim();
   } catch {
-    return "";
+    raw = "";
   }
+  if (slug) {
+    const fromCopy = invitePathForSlug(raw, slug);
+    if (fromCopy) return fromCopy;
+    // Last resort: the share URL is in the RSC payload, not in visible DOM.
+    const html = await page.content().catch(() => "");
+    return invitePathForSlug(html, slug);
+  }
+  return raw;
+}
+
+async function dismissShareSheet(page) {
+  await page.keyboard.press("Escape").catch(() => {});
+  const backdrop = page.locator('div.absolute.inset-0.bg-black\\/60, [aria-hidden="true"].absolute.inset-0').first();
+  if (await backdrop.count()) await backdrop.click({ force: true, timeout: 2_000 }).catch(() => {});
+  const close = page.getByRole("button", { name: /^(close|not now|skip)$/i });
+  if (await close.count()) await close.first().click({ timeout: 2_000 }).catch(() => {});
+  await page.waitForTimeout(300);
 }
 
 // Next.js App Router live region. Ignore it in text, alerts, and console noise.
@@ -305,7 +361,15 @@ async function fillSignup(page, { username, email, password }) {
   const submit = page.getByRole("button", { name: /create account/i });
   await submit.scrollIntoViewIfNeeded();
   await submit.click();
-  await page.waitForURL((u) => !u.pathname.startsWith("/welcome"), { timeout: 25_000, waitUntil: "commit" });
+  try {
+    await page.waitForURL((u) => !u.pathname.startsWith("/welcome"), { timeout: 25_000, waitUntil: "commit" });
+  } catch (err) {
+    const text = await page.locator("body").innerText().catch(() => "");
+    if (/too many attempts|slow down a sec/i.test(text)) {
+      throw new Error("auth rate limited: Too many attempts. Try again in a few minutes.");
+    }
+    throw err;
+  }
 }
 
 async function signOut(page, username) {
@@ -330,7 +394,7 @@ async function visibleText(page) {
     (await page
       .evaluate(() => {
         const root = document.body.cloneNode(true);
-        root.querySelectorAll('#__next-route-announcer, [id*="route-announcer"], [aria-live="assertive"]').forEach((el) => el.remove());
+        root.querySelectorAll('script, style, template, noscript, #__next-route-announcer, [id*="route-announcer"], [aria-live="assertive"], nextjs-portal, [data-nextjs-dialog], [data-next-overlay]').forEach((el) => el.remove());
         return root.innerText || "";
       })
       .catch(() => "")) || ""
@@ -408,7 +472,7 @@ function attachHelpers(runner) {
       const found = [];
       const missing = [];
       const visits = [
-        ["/", "empty-home", /nothing open|get your crew|no settled bets|start one|lock in your first pick/i],
+        ["/", "empty-home", /nothing open|get your crew|no settled bets|start one|lock in your first pick|start a line|pick one|send a link to a friend/i],
         ["/rivals", "empty-rivals", /no rivalries yet/i],
         ["/groups", "empty-groups", /no groups yet/i],
         ["/badges", "empty-badges", /earn them|0\s*\/|lock in/i],
@@ -423,6 +487,65 @@ function attachHelpers(runner) {
       runner.absorb(rec, bucket);
       if (missing.length) return { fail: `Missing empty-state copy: ${missing.join("; ")}`, screenshots: shots, detail: `found=${found.join(",")}` };
       return { detail: `empty states ok: ${found.join(", ")}`, screenshots: shots };
+    } finally {
+      await context.close();
+    }
+  });
+
+
+  add("cold-start", "Fresh user sees 3-5 catalog tiles and taps through to Send (target 3, max 5)", async (rec) => {
+    if (!fx.users.a) return { skip: "no user A" };
+    const { context, page, bucket } = await runner.newContext();
+    try {
+      await context.addCookies(await cookiesFromStorage(fx.users.a.storage));
+      await page.goto("/", { waitUntil: "domcontentloaded" });
+      const tiles = page.locator("[data-template-id] a, [data-template-id]");
+      await tiles.first().waitFor({ state: "visible", timeout: 10_000 }).catch(() => {});
+      // Framer starts tiles at opacity 0; wait for a title to actually paint.
+      await page.locator("[data-template-id] a").first().waitFor({ state: "visible", timeout: 8_000 }).catch(() => {});
+      const n = await page.locator("[data-template-id]").count();
+      const shots = [await runner.shot(page, "cold-start-home", runner.primarySize)];
+      if (n < 3 || n > 5) {
+        runner.absorb(rec, bucket);
+        return { fail: `expected 3-5 catalog tiles, found ${n}`, screenshots: shots };
+      }
+      let taps = 0;
+      const idea = page.locator("[data-template-id] a").first();
+      await idea.click();
+      taps += 1;
+      await page.waitForURL(/\/new/, { timeout: 15_000, waitUntil: "commit" });
+      const send = page.getByRole("button", { name: WIZARD_SEND });
+      await send.first().waitFor({ state: "visible", timeout: 20_000 }).catch(() => {});
+      // If autoParse (go=1) doesn't land a preview, click Get the lines (still within the 5-tap budget).
+      if (!(await send.count())) {
+        const parseBtn = page.getByRole("button", { name: WIZARD_PARSE });
+        if (await parseBtn.count()) {
+          await parseBtn.first().click();
+          taps += 1;
+          await send.first().waitFor({ state: "visible", timeout: 90_000 }).catch(() => {});
+        }
+      }
+      shots.push(await runner.shot(page, "cold-start-preview", runner.primarySize));
+      if (!(await send.count())) {
+        runner.absorb(rec, bucket);
+        return { fail: `catalog tile did not produce a Send/Post preview (taps=${taps})`, screenshots: shots };
+      }
+      await send.first().click({ timeout: 8_000 }).catch(async () => send.first().click({ force: true }));
+      taps += 1;
+      await page.waitForURL(/\/b\/[^/?]+/, { timeout: 25_000, waitUntil: "commit" }).catch(() => {});
+      const groupSend = page.getByRole("button", { name: /create group and send/i });
+      if ((await groupSend.count()) && !/\/b\//.test(page.url())) {
+        await groupSend.first().click();
+        taps += 1;
+        await page.waitForURL(/\/b\/[^/?]+/, { timeout: 25_000, waitUntil: "commit" }).catch(() => {});
+      }
+      shots.push(await runner.shot(page, "cold-start-sent", runner.primarySize));
+      runner.absorb(rec, bucket);
+      const landed = /\/b\//.test(page.url());
+      if (!landed) return { fail: `did not land on a bet after Send (taps=${taps}, url=${page.url()})`, screenshots: shots };
+      if (taps > 5) return { fail: `tap count ${taps} exceeds max 5`, screenshots: shots };
+      fx.notes.push(`cold-start taps=${taps} (target 3, max 5)`);
+      return { detail: `tiles=${n} taps=${taps} url=${page.url()}`, screenshots: shots };
     } finally {
       await context.close();
     }
@@ -563,10 +686,32 @@ function attachHelpers(runner) {
     }
   });
 
-  add("error-page", "Error page (500) if a route throws; otherwise record that it could not be triggered", async () => {
-    return {
-      skip: "no safe 500 trigger in the running app (app/error.tsx and app/global-error.tsx exist; a 500 in another step will still be recorded)",
-    };
+  add("error-page", "GET /__qa/throw shows the designed 500 with no stack or secrets", async (rec) => {
+    const { context, page, bucket } = await runner.newContext();
+    try {
+      const res = await page.goto("/__qa/throw", { waitUntil: "domcontentloaded" });
+      const heading = page.getByRole("heading", { name: /something broke on our side/i });
+      await heading.waitFor({ state: "visible", timeout: 10_000 }).catch(() => {});
+      const shots = [await runner.shot(page, "error-page", runner.primarySize)];
+      const scoped = (
+        (await page.locator('[role="alert"]').allInnerTexts().catch(() => [])).join("\n")
+        || (await heading.textContent().catch(() => ""))
+        || (await visibleText(page))
+      );
+      runner.absorb(rec, bucket);
+      const problems = [];
+      if (!/something broke on our side|try again in a sec/i.test(scoped)) {
+        problems.push(`designed 500 copy missing (status=${res?.status()})`);
+      }
+      // Ignore Next.js flight/devtools payloads; only the visible error UI is in scope.
+      if (looksLikeSecretOrStack(scoped) || /QA:\s*deliberate server error/i.test(scoped)) {
+        problems.push("error page leaked a stack, secret, or the raw throw message");
+      }
+      if (problems.length) return { fail: problems.join("; ") + `; text=${scoped.slice(0, 220)}`, screenshots: shots };
+      return { detail: `error page ok (http ${res?.status() ?? "?"})`, screenshots: shots };
+    } finally {
+      await context.close();
+    }
   });
 
   add("create-group", "User A starts a group", async (rec) => {
@@ -648,10 +793,10 @@ function attachHelpers(runner) {
       const box = page.getByRole("textbox", { name: WIZARD_BOX });
       await box.click();
       await box.fill(prompt);
-      const setLines = page.getByRole("button", { name: /get the lines/i });
+      const setLines = page.getByRole("button", { name: WIZARD_PARSE });
       try {
         await page.waitForFunction(() => {
-          const btn = [...document.querySelectorAll("button")].find((el) => /get the lines/i.test(el.innerText || ""));
+          const btn = [...document.querySelectorAll("button")].find((el) => /get the lines|set the lines/i.test(el.innerText || ""));
           return btn && !btn.disabled;
         }, null, { timeout: 8_000 });
       } catch {
@@ -659,7 +804,7 @@ function attachHelpers(runner) {
         await box.press("Control+A");
         await box.pressSequentially(prompt, { delay: 15 });
         await page.waitForFunction(() => {
-          const btn = [...document.querySelectorAll("button")].find((el) => /get the lines/i.test(el.innerText || ""));
+          const btn = [...document.querySelectorAll("button")].find((el) => /get the lines|set the lines/i.test(el.innerText || ""));
           return btn && !btn.disabled;
         }, null, { timeout: 8_000 });
       }
@@ -762,7 +907,7 @@ function attachHelpers(runner) {
       const html = await page.locator("body").innerHTML();
       const urls = new Set();
       for (const m of `${text}\n${html}`.matchAll(/https?:\/\/[^\s"'<>]+/g)) urls.add(m[0]);
-      const copied = await copiedShareUrl(page);
+      const copied = await copiedShareUrl(page, fx.bet.slug);
       if (copied) urls.add(copied);
       const visibleShare = await page.locator("div.num, .truncate").allInnerTexts();
       const shareBits = visibleShare.concat([...urls]);
@@ -777,13 +922,254 @@ function attachHelpers(runner) {
           return { fail: `--prod-url-check: NEXT_PUBLIC_APP_URL is a loopback origin (${appUrl}). Set a public https origin before a prod check.`, screenshots: shots };
         }
       }
+      const blob = [copied, ...accepted, ...urls].join("\n");
+      const invite = invitePathForSlug(blob, fx.bet.slug);
+      if (fx.bet) fx.bet.shareUrl = invite;
+      const tokenNote = invite ? "invite-token=yes" : "invite-token=MISSING";
+      if (!invite) fx.notes.push("share copy had no ?s= invite token; R13 invite steps will skip");
       if (unexpected.length) {
-        return { fail: `Share UI has a /b/ URL that is not the configured NEXT_PUBLIC_APP_URL origin (${appUrl || "unset"}): ${unexpected.slice(0, 3).join(", ")}`, screenshots: shots };
+        return { fail: `Share UI has a /b/ URL that is not the configured NEXT_PUBLIC_APP_URL origin (${appUrl || "unset"}): ${redactInvite(unexpected.slice(0, 3).join(", "))}`, screenshots: shots };
       }
       if (appUrl && !accepted.length) {
-        return { fail: `Share UI has no ${appUrl}/b/<slug> link (bits=${shareBits.slice(0, 4).join(" | ")})`, screenshots: shots };
+        return { fail: `Share UI has no ${appUrl}/b/<slug> link (bits=${redactInvite(shareBits.slice(0, 4).join(" | "))})`, screenshots: shots };
       }
-      return { detail: `accepted ${accepted.slice(0, 2).join(" | ") || "no explicit url field"}; APP_URL=${appUrl || "unset"}`, screenshots: shots };
+      return { detail: `accepted ${redactInvite(accepted.slice(0, 2).join(" | ") || "no explicit url field")}; ${tokenNote}; APP_URL=${appUrl || "unset"}`, screenshots: shots };
+    } finally {
+      await context.close();
+    }
+  });
+
+
+  add("invite-logged-out", "R13: logged-out share link, pick a side, sign up over the bet (target 2 taps)", async (rec) => {
+    if (!fx.bet?.slug) return { skip: "no bet" };
+    const share = fx.bet.shareUrl || "";
+    if (!/[?&]s=/.test(share)) return { skip: "no invite token on the share URL" };
+    const letter = "D";
+    const username = uniqId(fx.suffix, letter);
+    const email = `qa-${letter.toLowerCase()}-${fx.suffix}@example.com`;
+    const { context, page, bucket } = await runner.newContext();
+    try {
+      let taps = 0;
+      const path = invitePathForSlug(share, fx.bet.slug) || share.replace(/^https?:\/\/[^/]+/i, "") || share;
+      await page.goto(path, { waitUntil: "domcontentloaded" });
+      const shots = [await runner.shot(page, "invite-logged-out-landing", runner.primarySize)];
+      const landing = await visibleText(page);
+      if (/this link is closed/i.test(landing)) {
+        runner.absorb(rec, bucket);
+        return { fail: "share link opened as InviteClosed (token missing or mismatch)", screenshots: shots };
+      }
+      const side = page.getByRole("button", { name: /(\d+ percent| at [+\-−]?\d+| at even)/i }).first();
+      await side.waitFor({ state: "visible", timeout: 15_000 });
+      await side.click();
+      taps += 1;
+      const sheet = page.getByRole("dialog").or(page.getByText(/lock in .*— create your account|create your account|your pick locks in/i));
+      await sheet.first().waitFor({ state: "visible", timeout: 10_000 }).catch(() => {});
+      shots.push(await runner.shot(page, "invite-logged-out-sheet", runner.primarySize));
+      if (!(await page.locator('input[name="username"]').count())) {
+        runner.absorb(rec, bucket);
+        return { fail: "pick did not open the sign-up sheet over the bet", screenshots: shots };
+      }
+      // Wait for the 24h hold so Create account can redeem it.
+      await page.getByText(/held for 24h|expires in/i).first().waitFor({ timeout: 10_000 }).catch(() => {});
+      const create = page.getByRole("button", { name: /^create account$/i });
+      await page.locator('input[name="username"]').fill(username);
+      await page.locator('input[name="email"]').fill(email);
+      await page.locator('input[name="password"]').fill(PASSWORD);
+      await create.first().click();
+      taps += 1;
+      await page.waitForURL((u) => u.pathname.startsWith(`/b/${fx.bet.slug}`), { timeout: 25_000, waitUntil: "commit" }).catch(() => {});
+      await page.waitForTimeout(800);
+      shots.push(await runner.shot(page, "invite-logged-out-locked", runner.primarySize));
+      const text = await visibleText(page);
+      const locked = /you.?re in|locked|your pick/i.test(text) && !/create your account/i.test(await page.locator('input[name="username"]').count() > 0 ? "create your account" : text);
+      fx.users.d = { username, email, password: PASSWORD, storage: await context.storageState() };
+      runner.absorb(rec, bucket);
+      fx.notes.push(`invite-logged-out taps=${taps} (target 2)`);
+      if (!/\/b\//.test(page.url())) {
+        return { fail: `sign-up did not return to the bet (taps=${taps}, url=${page.url()})`, screenshots: shots };
+      }
+      if (taps !== 2) {
+        return { fail: `expected 2 taps (side + create account), got ${taps}`, screenshots: shots, detail: text.slice(0, 200) };
+      }
+      return { detail: `taps=${taps} lockedIn=${/you.?re in|locked/i.test(text)} user=${username}`, screenshots: shots };
+    } finally {
+      await context.close();
+    }
+  });
+
+  add("invite-signed-in", "R13: signed-in visitor on a share link locks a pick in 1 tap", async (rec) => {
+    if (!fx.bet?.slug) return { skip: "no bet" };
+    const share = fx.bet.shareUrl || "";
+    if (!/[?&]s=/.test(share)) return { skip: "no invite token on the share URL" };
+    // A signed-in visitor who is not already in the group (C already joined).
+    const letter = "E";
+    const username = uniqId(fx.suffix, letter);
+    const email = `qa-${letter.toLowerCase()}-${fx.suffix}@example.com`;
+    const { context, page, bucket } = await runner.newContext();
+    try {
+      await page.goto("/welcome?mode=signup", { waitUntil: "domcontentloaded" });
+      await fillSignup(page, { username, email, password: PASSWORD });
+      fx.users.e = { username, email, password: PASSWORD, storage: await context.storageState() };
+      const path = invitePathForSlug(share, fx.bet.slug) || share.replace(/^https?:\/\/[^/]+/i, "") || share;
+      await page.goto(path, { waitUntil: "domcontentloaded" });
+      const shots = [await runner.shot(page, "invite-signed-in-before", runner.primarySize)];
+      const landing = await visibleText(page);
+      if (/this link is closed/i.test(landing)) {
+        runner.absorb(rec, bucket);
+        return { fail: "share link opened as InviteClosed (token missing or mismatch)", screenshots: shots };
+      }
+      let taps = 0;
+      const side = page.getByRole("button", { name: /(\d+ percent| at [+\-−]?\d+| at even)/i }).first();
+      await side.waitFor({ state: "visible", timeout: 15_000 });
+      await side.click();
+      taps += 1;
+      // one-tap: no Lock it in slip
+      const lock = page.getByRole("button", { name: /lock it in/i });
+      if (await lock.count()) {
+        await lock.click();
+        taps += 1;
+      }
+      await page.getByText(/you.?re in|locked/i).first().waitFor({ timeout: 15_000 }).catch(() => {});
+      shots.push(await runner.shot(page, "invite-signed-in-locked", runner.primarySize));
+      const text = await visibleText(page);
+      fx.users.e.storage = await context.storageState();
+      runner.absorb(rec, bucket);
+      fx.notes.push(`invite-signed-in taps=${taps} (target 1)`);
+      const locked = /you.?re in|locked/i.test(text);
+      if (!locked) return { fail: `pick did not lock (taps=${taps})`, screenshots: shots, detail: text.slice(0, 220) };
+      if (taps !== 1) return { fail: `expected 1 tap, got ${taps} (slip may have appeared)`, screenshots: shots };
+      return { detail: `taps=${taps} locked`, screenshots: shots };
+    } finally {
+      await context.close();
+    }
+  });
+
+  add("non-participant", "A non-participant viewing /b/ sees no $ amounts", async (rec) => {
+    if (!fx.bet?.slug) return { skip: "no bet" };
+    const { context, page, bucket } = await runner.newContext();
+    try {
+      await page.goto(`/b/${fx.bet.slug}`, { waitUntil: "domcontentloaded" });
+      const shots = [await runner.shot(page, "non-participant", runner.primarySize)];
+      const text = await visibleText(page);
+      const hits = dollarHits(text);
+      runner.absorb(rec, bucket);
+      if (hits.length) return { fail: `non-participant saw dollar amounts: ${hits.slice(0, 5).join(", ")}`, screenshots: shots };
+      return { detail: "no $ amounts on the public /b/ view", screenshots: shots };
+    } finally {
+      await context.close();
+    }
+  });
+
+  add("share-meta", "/b/ and the og image have no $; theme-color and noindex; robots allows /b/ and /join/", async (rec) => {
+    if (!fx.bet?.slug) return { skip: "no bet" };
+    const { context, page, bucket } = await runner.newContext();
+    try {
+      const problems = [];
+      const res = await page.goto(`/b/${fx.bet.slug}`, { waitUntil: "domcontentloaded" });
+      const shots = [await runner.shot(page, "share-meta-b", runner.primarySize)];
+      const text = await visibleText(page);
+      const hits = dollarHits(text);
+      if (hits.length) problems.push(`/b/ visible $: ${hits.slice(0, 4).join(", ")}`);
+      const meta = await page.evaluate(() => {
+        const robots = document.querySelector('meta[name="robots"]')?.content || "";
+        const theme = document.querySelector('meta[name="theme-color"]')?.content || "";
+        const title = document.querySelector('meta[property="og:title"]')?.content || document.title || "";
+        const desc = document.querySelector('meta[property="og:description"]')?.content || "";
+        const alt = document.querySelector('meta[property="og:image:alt"]')?.content || "";
+        return { robots, theme, title, desc, alt };
+      });
+      if (!/noindex/i.test(meta.robots)) problems.push(`robots meta missing noindex (${meta.robots || "absent"})`);
+      if (!/^#0a0b0d$/i.test(meta.theme)) problems.push(`theme-color is ${meta.theme || "absent"}, expected #0a0b0d`);
+      const ogText = `${meta.title} ${meta.desc} ${meta.alt}`;
+      const ogHits = dollarHits(ogText);
+      if (ogHits.length) problems.push(`og meta $: ${ogHits.join(", ")}`);
+      const ogRes = await page.request.get(`/b/${fx.bet.slug}/og`);
+      const ogRobots = ogRes.headers()["x-robots-tag"] || "";
+      const ogType = ogRes.headers()["content-type"] || "";
+      if (!/noindex/i.test(ogRobots)) problems.push(`og image X-Robots-Tag missing noindex (${ogRobots || "absent"})`);
+      if (!/image\/png/i.test(ogType)) problems.push(`og image content-type ${ogType || "absent"}`);
+      const robotsTxt = await (await page.request.get("/robots.txt")).text();
+      const disallow = robotsTxt.split(/\r?\n/).filter((l) => /^disallow:/i.test(l.trim()));
+      const blocked = disallow.filter((l) => /\/b\/|\/join\//i.test(l) && !/allow:/i.test(l));
+      if (blocked.length) problems.push(`robots.txt disallows share paths: ${blocked.join(" | ")}`);
+      if (!/allow:.*\/b\//i.test(robotsTxt) || !/allow:.*\/join\//i.test(robotsTxt)) {
+        // still ok if there's no explicit disallow; warn only when disallowed
+      }
+      runner.absorb(rec, bucket);
+      rec.failedRequests = (rec.failedRequests || []).filter((r) => !String(r.url || "").includes("/b/"));
+      if (problems.length) return { fail: problems.join("; "), screenshots: shots, detail: `status=${res?.status()} theme=${meta.theme}` };
+      return { detail: `theme=${meta.theme} noindex ok; og ${ogType}; robots allows /b/ and /join/`, screenshots: shots };
+    } finally {
+      await context.close();
+    }
+  });
+
+  add("meals-slip", "Meals stake against a favorite shows whole units, never fractions", async (rec) => {
+    if (!fx.users.a) return { skip: "no user A" };
+    const { context, page, bucket } = await runner.newContext();
+    try {
+      await context.addCookies(await cookiesFromStorage(fx.users.a.storage));
+      await page.goto("/new", { waitUntil: "domcontentloaded" });
+      await page.getByRole("heading", { name: WIZARD_HEADING }).waitFor({ state: "visible", timeout: 15_000 });
+      const box = page.getByRole("textbox", { name: WIZARD_BOX });
+      const aName = fx.users.a.username;
+      const bName = fx.users.b?.username || "Friend";
+      // Friend prompt so parse doesn't refuse a sportsbook line; 19/20 vs 2/20 should make A a favorite.
+      const prompt = `${aName} 19/20 vs ${bName} 2/20, who makes more shots`;
+      await box.click();
+      await box.fill(prompt);
+      const setLines = page.getByRole("button", { name: WIZARD_PARSE });
+      await page.waitForFunction(() => {
+        const btn = [...document.querySelectorAll("button")].find((el) => /get the lines|set the lines/i.test(el.innerText || ""));
+        return btn && !btn.disabled;
+      }, null, { timeout: 8_000 }).catch(() => {});
+      await setLines.click();
+      const send = page.getByRole("button", { name: WIZARD_SEND });
+      await send.first().waitFor({ state: "visible", timeout: 90_000 }).catch(() => {});
+      const more = page.getByRole("button", { name: /more stakes/i });
+      if (await more.count()) await more.first().click();
+      const meals = page.getByRole("radio", { name: /meals/i });
+      if (await meals.count()) await meals.first().click();
+      else await page.getByText(/meals(?:\s*·\s*whole units)?/i).first().click().catch(() => {});
+      const shots = [await runner.shot(page, "meals-slip-stakes", runner.primarySize)];
+      const previewText = await visibleText(page);
+      if ((previewText.match(/\d+\.\d+\s*meals?/gi) || []).length) {
+        runner.absorb(rec, bucket);
+        return { fail: `preview showed fractional meals`, screenshots: shots, detail: previewText.slice(0, 240) };
+      }
+      const sendBtn = page.getByRole("button", { name: WIZARD_SEND });
+      await sendBtn.first().scrollIntoViewIfNeeded().catch(() => {});
+      try {
+        await sendBtn.first().click({ timeout: 8_000 });
+      } catch {
+        await sendBtn.first().click({ force: true, timeout: 8_000 });
+      }
+      await page.waitForURL(/\/b\/[^/?]+/, { timeout: 25_000, waitUntil: "commit" });
+      await dismissShareSheet(page);
+      // Favorite = shorter / more negative American odds (or the first Take button on a priced favorite).
+      const fav = page.getByRole("button", { name: / at (?:−|-)\d{2,}|take (?:−|-)\d{2,}/i }).first();
+      const any = fav.or(page.getByRole("button", { name: / at [+\-−]?\d+| at even|take /i })).first();
+      await any.waitFor({ timeout: 15_000 });
+      try {
+        await any.click({ timeout: 8_000 });
+      } catch {
+        await dismissShareSheet(page);
+        await any.click({ force: true, timeout: 8_000 });
+      }
+      const slip = page.getByRole("dialog").or(page.locator("text=If you win")).first();
+      await slip.waitFor({ state: "visible", timeout: 10_000 }).catch(() => {});
+      shots.push(await runner.shot(page, "meals-slip", runner.primarySize));
+      const slipText = await visibleText(page);
+      runner.absorb(rec, bucket);
+      const frac = slipText.match(/\\d+\\.\\d+\\s*meals?/gi) || slipText.match(/0\\.\\d+\\s*meal/gi);
+      if (frac && frac.length) {
+        return { fail: `slip showed fractional meals: ${frac.join(", ")}`, screenshots: shots };
+      }
+      if (!/meal/i.test(slipText)) {
+        return { fail: "pick slip did not show a meals stake", screenshots: shots, detail: slipText.slice(0, 240) };
+      }
+      const whole = /whole units|to win \d|put up \d+ meals?/i.test(slipText);
+      return { detail: `meals slip uses whole units (copy_ok=${whole})`, screenshots: shots };
     } finally {
       await context.close();
     }
@@ -865,10 +1251,11 @@ function attachHelpers(runner) {
       try {
         await context.addCookies(await cookiesFromStorage(fx.users.b.storage));
         await page.goto(`/b/${fx.bet.slug}`, { waitUntil: "domcontentloaded" });
-        const add = page.getByRole("button", { name: /add (a |your own )?line/i });
+        const add = page.getByRole("button", { name: ADD_LINE });
+        await add.first().waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
         if (!(await add.count())) {
           runner.absorb(rec, bucket);
-          return { fail: "Add your own line button not found", missing: "propose-line UI", screenshots: [await runner.shot(page, "propose-missing", runner.primarySize)] };
+          return { fail: "Add a line button not found", missing: "propose-line UI", screenshots: [await runner.shot(page, "propose-missing", runner.primarySize)] };
         }
         await add.click();
         const input = page.locator("input[placeholder]").first();
@@ -920,7 +1307,8 @@ function attachHelpers(runner) {
     try {
       await context.addCookies(await cookiesFromStorage(fx.users.b.storage));
       await page.goto(`/b/${fx.bet.slug}`, { waitUntil: "domcontentloaded" });
-      const add = page.getByRole("button", { name: /add (a |your own )?line/i });
+      const add = page.getByRole("button", { name: ADD_LINE });
+      await add.first().waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
       if (!(await add.count())) return { skip: "propose UI missing" };
       await add.click();
       await page.getByPlaceholder(/airballs|total makes|who scores|the line/i).fill(label).catch(async () => {
@@ -969,7 +1357,8 @@ function attachHelpers(runner) {
       try {
         await context.addCookies(await cookiesFromStorage(fx.users.b.storage));
         await page.goto(`/b/${fx.bet.slug}`, { waitUntil: "domcontentloaded" });
-        const add = page.getByRole("button", { name: /add (a |your own )?line/i });
+        const add = page.getByRole("button", { name: ADD_LINE });
+        await add.first().waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
         if (!(await add.count())) {
           runner.absorb(rec, bucket);
           return { skip: "propose UI missing" };
@@ -1091,114 +1480,206 @@ function attachHelpers(runner) {
     return { detail: "group vote settled the bet", screenshots: shots };
   });
 
-  add("confetti-once", "Celebration plays once on a settled win, not again on revisit", async (rec) => {
-    if (!fx.bet?.slug || !fx.users.b) return { skip: "no bet or user B" };
+
+  add("invite-locked", "R13: a share link on a settled bet shows locked-before-join, no pick", async (rec) => {
+    if (!fx.bet?.slug) return { skip: "no bet" };
+    const share = fx.bet.shareUrl || "";
+    if (!/[?&]s=/.test(share)) return { skip: "no invite token on the share URL" };
     const { context, page, bucket } = await runner.newContext();
     try {
-      await context.addCookies(await cookiesFromStorage(fx.users.b.storage));
-      await page.goto(`/b/${fx.bet.slug}`, { waitUntil: "domcontentloaded" });
-      const first = await Promise.race([
-        page.getByText(/you called it/i).waitFor({ timeout: 5_000 }).then(() => "banner"),
-        page.locator("canvas").first().waitFor({ timeout: 5_000 }).then(() => "canvas"),
-        page.waitForTimeout(5_000).then(() => "none"),
-      ]);
-      const celebrated = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("celebrated:")));
-      const shots = [await runner.shot(page, "confetti-first", runner.primarySize)];
-      await page.reload({ waitUntil: "domcontentloaded" });
-      await page.waitForTimeout(1500);
-      const again = await page.getByText(/you called it/i).count();
-      shots.push(await runner.shot(page, "confetti-revisit", runner.primarySize));
-      const celebrated2 = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("celebrated:")));
-      runner.absorb(rec, bucket);
+      const path = invitePathForSlug(share, fx.bet.slug) || share.replace(/^https?:\/\/[^/]+/i, "") || share;
+      await page.goto(path, { waitUntil: "domcontentloaded" });
+      const shots = [await runner.shot(page, "invite-locked", runner.primarySize)];
       const text = await visibleText(page);
-      const lost = /your result/i.test(text) && first === "none" && celebrated.length === 0;
-      if (lost) return { detail: "viewer may not have won; celebration correctly does not fire for a loss", screenshots: shots };
-      if (again > 0) return { fail: "You called it banner re-appeared on revisit", screenshots: shots };
-      if (first === "none" && celebrated.length === 0) {
-        return { fail: "No celebration on first visit of a settled win (or it was not clear this user won)", screenshots: shots };
+      runner.absorb(rec, bucket);
+      if (!/locked before you joined/i.test(text)) {
+        return { fail: `expected locked-before-join copy, got: ${text.slice(0, 220)}`, screenshots: shots };
       }
-      return { detail: `first=${first} celebratedKeys=${celebrated2.join(",")} no replay`, screenshots: shots };
+      const pick = page.getByRole("button", { name: /(\d+ percent| at [+\-−]?\d+| at even|take )/i });
+      if (await pick.count()) {
+        return { fail: "locked-before-join page still shows pick/take controls", screenshots: shots };
+      }
+      const dollars = dollarHits(text);
+      if (dollars.length) return { fail: `locked state leaked amounts: ${dollars.join(", ")}`, screenshots: shots };
+      return { detail: "locked-before-join, names and sides only", screenshots: shots };
     } finally {
       await context.close();
     }
   });
 
-  add("mark-paid", "Mark paid, and unmark within 24h only by the marker", async (rec) => {
+  add("confetti-once", "Celebration animation fires once; the You called it headline may stay", async (rec) => {
+    if (!fx.bet?.slug || !fx.users.b) return { skip: "no bet or user B" };
+    const { context, page, bucket } = await runner.newContext();
+    try {
+      await context.addCookies(await cookiesFromStorage(fx.users.b.storage));
+      await page.goto(`/b/${fx.bet.slug}`, { waitUntil: "domcontentloaded" });
+      await page.getByRole("region", { name: /your result/i }).waitFor({ timeout: 10_000 }).catch(() => {});
+      await page.waitForTimeout(800);
+      const keysOf = () => page.evaluate(() => Object.keys(localStorage).filter((k) => /celebrated:/.test(k)));
+      const celebrated = await keysOf();
+      const canvas = await page.locator("canvas").count();
+      const text = await visibleText(page);
+      const won = /you called it/i.test(text);
+      const lost = /tough one|push/i.test(text) && !won;
+      const shots = [await runner.shot(page, "confetti-first", runner.primarySize)];
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.waitForTimeout(1500);
+      const celebrated2 = await keysOf();
+      shots.push(await runner.shot(page, "confetti-revisit", runner.primarySize));
+      runner.absorb(rec, bucket);
+      // Persistent result headline is expected to remain on revisit.
+      if (lost && !celebrated.length) {
+        return { detail: "viewer did not win; no celebration key (headline may still show Tough one / Push)", screenshots: shots };
+      }
+      if (won && !celebrated.length && canvas === 0) {
+        return { fail: "Won (You called it) but no callit:celebrated: key and no confetti canvas on first visit", screenshots: shots };
+      }
+      if (celebrated.length && celebrated2.length < celebrated.length) {
+        return { fail: `celebration key disappeared on revisit (${celebrated.join(",")} -> ${celebrated2.join(",")})`, screenshots: shots };
+      }
+      const newKeys = celebrated2.filter((k) => !celebrated.includes(k));
+      if (newKeys.length) {
+        return { fail: `new celebration key on revisit (${newKeys.join(",")}); animation should not re-claim`, screenshots: shots };
+      }
+      return { detail: `headlineStay=${won} keys=${celebrated2.join(",") || "none"} canvas=${canvas} no re-claim`, screenshots: shots };
+    } finally {
+      await context.close();
+    }
+  });
+
+  add("mark-paid", "Two-tap mark paid, then Not settled? Undo reverts the balance and any paid badge", async (rec) => {
     if (!fx.bet?.slug) return { skip: "no bet" };
     const shots = [];
     const { context, page, bucket } = await runner.newContext();
+    async function badgeSnapshot() {
+      await page.goto("/badges", { waitUntil: "domcontentloaded" });
+      return visibleText(page);
+    }
+    async function twoTapPay() {
+      const mark = page.getByRole("button", { name: /^mark paid$/i });
+      await mark.first().waitFor({ state: "visible", timeout: 8_000 }).catch(() => {});
+      if (!(await mark.count())) return false;
+      await mark.first().click();
+      const confirm = page.getByRole("button", { name: /confirm:\s*mark paid/i });
+      await confirm.first().waitFor({ state: "visible", timeout: 5_000 }).catch(() => {});
+      if (await confirm.count()) await confirm.first().click();
+      await page.getByRole("button", { name: /not settled|undo/i }).first().waitFor({ timeout: 8_000 }).catch(() => {});
+      return true;
+    }
     try {
       await context.addCookies(await cookiesFromStorage(fx.users.a.storage));
+      const badgesBefore = await badgeSnapshot();
       await page.goto(`/b/${fx.bet.slug}`, { waitUntil: "domcontentloaded" });
-      let mark = page.getByRole("button", { name: /mark paid/i });
+      let mark = page.getByRole("button", { name: /^mark paid$/i });
       if (!(await mark.count())) {
         await page.goto("/rivals", { waitUntil: "domcontentloaded" });
         shots.push(await runner.shot(page, "rivals-after-settle", runner.primarySize));
         const link = page.locator("a[href^='/rivals/']").first();
         if (await link.count()) await link.click();
         await page.waitForTimeout(500);
-        mark = page.getByRole("button", { name: /mark paid/i });
+        mark = page.getByRole("button", { name: /^mark paid$/i });
       }
       shots.push(await runner.shot(page, "mark-paid-before", runner.primarySize));
       if (!(await mark.count())) {
         runner.absorb(rec, bucket);
         return { fail: "No Mark paid button after settlement (need a money/meals/cents IOU visible to a party)", screenshots: shots };
       }
-      await mark.first().click();
-      await page.waitForTimeout(1000);
+      if (!(await twoTapPay())) {
+        runner.absorb(rec, bucket);
+        return { fail: "Could not complete Mark paid + Confirm: mark paid", screenshots: shots };
+      }
       shots.push(await runner.shot(page, "mark-paid-after", runner.primarySize));
-      const text = await visibleText(page);
-      const paid = /\bpaid\b/i.test(text);
-      fx.users.a.storage = await context.storageState();
-      const unmark = page.getByRole("button", { name: /unmark|undo|not settled/i });
+      const afterPay = await visibleText(page);
+      const unmark = page.getByRole("button", { name: /not settled|undo/i });
       if (!(await unmark.count())) {
         noteMissing(runner, "unmark paid (only marker, within 24h)");
         runner.absorb(rec, bucket);
-        return {
-          fail: "Mark paid worked, but there is no Unmark / Undo / Not settled control",
-          missing: "unmark-paid",
-          screenshots: shots,
-          detail: paid ? "paid visible" : "paid label unclear",
-        };
+        return { fail: "Two-tap mark paid did not reveal Not settled? / Undo", screenshots: shots, detail: afterPay.slice(0, 200) };
       }
-      await unmark.first().click();
-      await page.waitForTimeout(800);
+      const badgesPaid = await badgeSnapshot();
+      const earned = [];
+      for (const name of ["Settle-Up Saint", "Bookie", "Founder"]) {
+        // only treat as earned-by-this-mark if it appears after pay and was absent before
+        const had = new RegExp(name, "i").test(badgesBefore) && /unlocked|earned|you have/i.test(badgesBefore);
+        const has = new RegExp(name, "i").test(badgesPaid);
+        // Heuristic: look for the name near an unlocked treatment. If catalog always lists names, skip unless we also see "unlocked".
+        if (!had && has && /unlocked/i.test(badgesPaid)) earned.push(name);
+      }
+      await page.goto(`/b/${fx.bet.slug}`, { waitUntil: "domcontentloaded" });
+      const undo = page.getByRole("button", { name: /not settled|undo/i });
+      await undo.first().click();
+      const confirmUnpay = page.getByRole("button", { name: /mark unpaid/i });
+      await confirmUnpay.first().waitFor({ state: "visible", timeout: 5_000 }).catch(() => {});
+      if (await confirmUnpay.count()) await confirmUnpay.first().click();
+      await page.waitForTimeout(1000);
       shots.push(await runner.shot(page, "unmark-paid", runner.primarySize));
+      const afterUndo = await visibleText(page);
+      const markBack = page.getByRole("button", { name: /^mark paid$/i });
+      const reverted = (await markBack.count()) > 0 || /owe/i.test(afterUndo);
+      if (!reverted) {
+        runner.absorb(rec, bucket);
+        fx.users.a.storage = await context.storageState();
+        return { fail: "After Undo, the IOU/balance did not come back (no Mark paid / owe copy)", screenshots: shots };
+      }
+      let badgeNote = "no paid badge was earned on this single mark (Settle-Up Saint needs 5)";
+      if (earned.length) {
+        const badgesAfter = await badgeSnapshot();
+        const still = earned.filter((n) => /unlocked/i.test(badgesAfter) && new RegExp(n, "i").test(badgesAfter));
+        if (still.length) {
+          runner.absorb(rec, bucket);
+          fx.users.a.storage = await context.storageState();
+          return { fail: `Badge still present after unmark: ${still.join(", ")}`, screenshots: shots };
+        }
+        badgeNote = `revoked ${earned.join(", ")}`;
+      }
+      fx.users.a.storage = await context.storageState();
       runner.absorb(rec, bucket);
-      return { detail: "mark paid + unmark available", screenshots: shots };
+      return { detail: `two-tap pay + undo, balance reverted; ${badgeNote}`, screenshots: shots };
     } finally {
       await context.close();
     }
   });
 
-  add("reopen-blocked", "Reopen is blocked once any debt is marked paid", async (rec) => {
+  add("reopen-blocked", "Reopen bet is blocked once any debt is marked paid", async (rec) => {
     if (!fx.bet?.slug) return { skip: "no bet" };
     const { context, page, bucket } = await runner.newContext();
     try {
       await context.addCookies(await cookiesFromStorage(fx.users.a.storage));
       await page.goto(`/b/${fx.bet.slug}`, { waitUntil: "domcontentloaded" });
-      const shots = [await runner.shot(page, "reopen-after-paid", runner.primarySize)];
-      const mark = page.getByRole("button", { name: /mark paid/i });
+      const mark = page.getByRole("button", { name: /^mark paid$/i });
       if (await mark.count()) {
         await mark.first().click();
+        const confirm = page.getByRole("button", { name: /confirm:\s*mark paid/i });
+        await confirm.first().waitFor({ state: "visible", timeout: 5_000 }).catch(() => {});
+        if (await confirm.count()) await confirm.first().click();
         await page.waitForTimeout(800);
       }
-      const reopen = page.getByRole("button", { name: /^reopen$/i });
+      const shots = [await runner.shot(page, "reopen-after-paid", runner.primarySize)];
+      const text = await visibleText(page);
+      const reopen = page.getByRole("button", { name: /reopen bet/i });
       runner.absorb(rec, bucket);
+      const blockedCopy = /can't reopen|already marked .+ paid|already paid/i.test(text);
       if (await reopen.count()) {
+        const disabled = await reopen.first().isDisabled().catch(() => false);
+        if (disabled || blockedCopy) {
+          return { detail: "Reopen bet disabled after paid" + (blockedCopy ? " (reason shown)" : ""), screenshots: shots };
+        }
         await reopen.click();
         await page.waitForTimeout(800);
-        const text = await visibleText(page);
+        const after = await visibleText(page);
         shots.push(await runner.shot(page, "reopen-attempt", runner.primarySize));
-        if (/already paid|can't be reopened|cannot be reopened/i.test(text)) {
-          return { detail: "server rejected reopen after paid", screenshots: shots };
+        if (/already paid|can't reopen|cannot be reopened|can't be reopened/i.test(after)) {
+          return { detail: "Reopen bet rejected after paid", screenshots: shots };
         }
-        if (/open\b/i.test(text) && !/settled/i.test(text)) {
-          return { fail: "Reopen succeeded after a debt was marked paid", screenshots: shots };
+        if (/\bopen\b/i.test(after) && !/settled/i.test(after)) {
+          return { fail: "Reopen bet succeeded after a debt was marked paid", screenshots: shots };
         }
-        return { fail: "Reopen control was visible after paid; result unclear", screenshots: shots };
+        return { fail: "Reopen bet was still clickable after paid; result unclear", screenshots: shots };
       }
-      return { detail: "Reopen control hidden after paid (canReopen=false)", screenshots: shots };
+      if (blockedCopy) {
+        return { detail: "Reopen bet hidden; blocked reason shown after paid", screenshots: shots };
+      }
+      return { detail: "Reopen bet hidden after paid (canReopen=false)", screenshots: shots };
     } finally {
       await context.close();
     }

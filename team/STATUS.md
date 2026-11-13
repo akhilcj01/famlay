@@ -1,10 +1,10 @@
 # Callit — PM / QA status
 
-**When:** Friday, Nov 13, 2026, 5:41 AM America/New_York  
-**Label:** authoritative, post-D2 fbc9be9  
-**Overall verdict: not production-ready** — the D2 composer and bet page now complete a real NL create → pick → propose/withdraw → settle lifecycle in e2e, and the unit suite plus `next build` are green, but the AI eval ship gate still fails (2 hard fails) and undoing a paid debt still does not revoke badges (P1). Two e2e failures on this run are harness mismatches against D2 copy/flow, not confirmed product bugs.
+**When:** Friday, Nov 13, 2026, 7:57 AM America/New_York  
+**Label:** authoritative, 1a8ff30  
+**Overall verdict: not production-ready** — the 1a8ff30 tree completes a real NL create → share/invite → pick → propose/withdraw/counter → group-vote settle → mark-paid/undo → reopen-blocked lifecycle in e2e, the unit suite / `tsc` / `next build` are green, and the official eval ship bar now passes (avg 9.55, refuse 10.00, 0 hard fails). Remaining blockers are operational and legal, not the core bet loop: notifications outbox still does not send, IOU/money/meal stakes still need lawyer review, and a real-phone preview after deploy has not been run. The only e2e failure this pass is cold-start (catalog chore ideas can stop on an “other side” picker before a Send preview).
 
-**Snapshot:** Git tip during the run was `fbc9be9` (design: D2 bet page as market + composer responses, 5:11 AM ET) plus QA harness commit `f61de12` and follow-up selector fixes landed with this status update. Lock was taken as Callit Product for this pass. e2e hit the existing `next dev` on `:3100` (`/welcome` 200). `npm test`, `npx tsc --noEmit`, and `npm run build` were run after D2 landed.
+**Snapshot:** Git tip during the run was `1a8ff30` (design: D2b polish — status chip, count stakes, switch to points, minus sign, cold-start mic, desktop composer). Lock was taken as Callit Product. e2e hit the existing `next dev` on `:3100` (`/welcome` 200); the review server was not restarted. `npm test` and `npx tsc --noEmit` were re-run on 1a8ff30 at 7:11 AM ET; `npm run build` ran after e2e at 7:57 AM ET. Official `node team/qa/eval.mjs` ran at 7:17 AM ET (direct, set v1.1). `team/eval/last-run.json` was left untouched.
 
 ---
 
@@ -12,17 +12,17 @@
 
 | # | Requirement | Status | Evidence | Gap |
 |---|---|---|---|---|
-| 1 | Dead easy to create a bet; AI turns a description into lines/odds in seconds | **PASS (e2e)** | D2 composer on `/new` (“What's the line today?”) parsed a shooting prompt, showed lines on the same page, defaulted to Bragging rights, and “Send to group” created `/b/h2zffyz` in 10.1s. Shots: `team/shots/qa-nl-box-390x844.png`, `qa-nl-lines-390x844.png`, `qa-nl-stakes-390x844.png`, `qa-bet-created-390x844.png`. | Compact composer hides Group vote behind “Edit lines and stakes”; e2e settled as creator. |
-| 2 | AI odds: real-world reference lookup; factor skill/H2H; cheapest **OpenAI** model via `OPENAI_API_KEY` / `OPENAI_MODEL`; math fallback always works | **Partial — ship gate FAIL** | No `anthropic` hits in `app/`, `lib/`, `components/`, or `package.json` (re-checked 5:12 AM). Official `team/qa/eval.mjs` direct-mode run at 4:32 AM ET on set v1.1: avg **9.10**, refuse avg **10.00**, **2 hard fails**. | Hard fails: `eval-024` (parse timed out ~10s; stated O/U 3.5 treated as dropped) and `eval-037` (clarify instead of create; stated O/U 6.5 wait time missing). |
-| 3 | Live odds; people can add their own lines/odds to an existing bet | **Partial** | `live-odds` passed (EVEN → −133). `propose-accept` passed (approved `QA airball qaeugdgn`). `withdraw-line` passed (proposer withdraw works; non-proposer has no button). `counter-line` skipped (“propose UI missing” in 354ms after withdraw — no wait for “Add a line”). | Counter UI exists in `components/LinePanel.tsx` (Accept / Counter / Decline) but was not exercised this run. |
-| 4 | Share to friends (links, share cards) | **PASS on this env** | `share-link` accepted `http://localhost:3100/b/h2zffyz` (and the `/og` card URL). That origin is the configured `NEXT_PUBLIC_APP_URL`. Shot: `team/shots/qa-share-bar-390x844.png`. | Local `.env` is still a loopback origin. Use `--prod-url-check` (fails if APP_URL is unset or loopback) before a production deploy. |
-| 5 | Friends pick sides. Stakes: money (tracked), meals, cents, or fun/bragging rights | **PASS** | Default stake asserted Bragging rights selected, then opted into IOU $ / Money for IOU tests. `pick-sides` passed (A and B locked opposite sides). | — |
-| 6 | Active ledgers are the hero: Venmo-like feed + rivalry ledger (me vs each friend) | **PASS (pages)** | `rivalry` passed after a settled opposite-sides bet. Shot path from earlier steps: `team/shots/qa-rivals-list-390x844.png`. | — |
-| 7 | Custom groups with leaderboards | **PASS** | `create-group` (invite `75a3pvmt` via Copy link), `join-group` (B and C), `leaderboard` after the settled bet. Group `QA Crew qaeugdgn` id `cmweugnyx00to9qbkzh6aj21m`. | — |
-| 8 | Badges / achievements | **PASS (page); P1 on undo** | `badges` passed. Bookie unlock was visible on bet create. | `unmarkPaid` does not revoke badges (see P1). |
+| 1 | Dead easy to create a bet; AI turns a description into lines/odds in seconds | **PASS (e2e)** | D2 composer on `/new` (“What's the line today?”) parsed a shooting prompt, showed lines on the same page, defaulted to Bragging rights, and “Send to group” created `/b/r62rptc` in 13.2s. Shots: `team/shots/qa-nl-box-390x844.png`, `qa-nl-lines-390x844.png`, `qa-nl-stakes-390x844.png`, `qa-bet-created-390x844.png`. | Cold-start catalog path is not as short: a chore idea can ask “Who is the other side…” before parse (see failures). Compact composer still hides Group vote behind “Edit lines and stakes”; this run settled via group vote in e2e. |
+| 2 | AI odds: real-world reference lookup; factor skill/H2H; cheapest **OpenAI** model via `OPENAI_API_KEY` / `OPENAI_MODEL`; math fallback always works | **PASS (ship gate)** | Official `team/qa/eval.mjs` direct-mode run at 7:17:05 AM ET on set v1.1 (sha256 `4270ea99c7c5…0181`): avg **9.55**, refuse avg **10.00**, **0 hard fails**, ship **PASS**. 38 live gpt-5-nano calls, ~$0.0148. | Soft lows, not hard fails: `eval-016` scored 3 (create→refuse, multi-way collapsed to two sides); `eval-009` 6; `eval-040` 6; `eval-039` 7. |
+| 3 | Live odds; people can add their own lines/odds to an existing bet | **PASS** | `live-odds` passed (before=+106 afterB=+105). `propose-accept` passed (approved `QA airball qaez5ylf`). `withdraw-line` passed (proposer withdraw works; non-proposer has no button). `counter-line` passed (counter sheet opened on pending `QA counter qaez5ylf` after waiting for “Add a line”). | — |
+| 4 | Share to friends (links, share cards) | **PASS on this env** | `share-link` accepted `http://localhost:3100/b/r62rptc` (and the `/og` card URL) with `invite-token=yes`. R13 invite steps used the `?s=` token. Shot: `team/shots/qa-share-bar-390x844.png`. | Local `.env` is still a loopback origin. Use `--prod-url-check` (fails if APP_URL is unset or loopback) before a production deploy. |
+| 5 | Friends pick sides. Stakes: money (tracked), meals, cents, or fun/bragging rights | **PASS** | Default stake asserted Bragging rights. `pick-sides` passed (A and B locked opposite sides). `meals-slip` passed: favorite at −1900 showed whole units (“Puts up 19 meals to win 1” / “Meals · whole units”), never fractions. Shots: `team/shots/qa-meals-slip-stakes-390x844.png`, `qa-meals-slip-390x844.png`. Status chips read Open / Settled / Void (D2b). | — |
+| 6 | Active ledgers are the hero: Venmo-like feed + rivalry ledger (me vs each friend) | **PASS (pages)** | `rivalry` passed after a settled opposite-sides bet. `mark-paid` passed: two-tap “Mark paid” → “Confirm: mark paid”, then “Not settled? Undo” (plus “Mark unpaid”) reverted the balance; no paid badge was earned on this single mark (Settle-Up Saint needs 5). | Badge revoke on unmark is implemented (`revokeUnearnedPaidBadges` in `f03dc2e`) but was not earned-and-revoked in e2e. |
+| 7 | Custom groups with leaderboards | **PASS** | `create-group` (invite `magvhz9y` via Copy link), `join-group` (B and C), `leaderboard` after the settled bet. Group `QA Crew qaez5ylf` id `cmwez8sg100cf9qhs7kuzmqxt`. | — |
+| 8 | Badges / achievements | **PASS (page)** | `badges` passed. Confetti run also recorded a `callit:celebrated:badge:…:oracle` key. | Undo-revoke path not fully exercised (see #6). |
 | 9 | Personalization + Wrapped recap | **PASS (pages)** | `suggestions` (`ui=true api=200 count=4`); `wrapped` passed (user + group). | Quality of suggestions / recap not judged. |
-| 10 | Feels like a game | **Partial** | D2 market tiles, pick slip, and result card are in place. `confetti-once` failed the harness (see failures). | Need a confetti/localStorage check that does not treat the persistent “You called it” result headline as a one-shot toast. |
-| — | Design tone: Kalshi / Novig + Venmo ledger. Dark, sharp, numbers-first. No AI slop. | **Partial** | D2 bet page is a market (prices, settlement rule, pick/take). Emoji still appears in places. | See Design constraints / audit. |
+| 10 | Feels like a game | **PASS (e2e)** | `confetti-once` passed: canvas=1, `callit:celebrated:win:…` set, no re-claim; the persistent “You called it” headline stayed, which is expected. Shots: `team/shots/qa-confetti-first-390x844.png`, `qa-confetti-revisit-390x844.png`. | — |
+| — | Design tone: Kalshi / Novig + Venmo ledger. Dark, sharp, numbers-first. No AI slop. | **Partial** | D2b bet page uses Open / Settled / Void chips and count-stake copy. Emoji still appears in places. | See remaining design/legal gaps below. |
 
 ---
 
@@ -32,18 +32,19 @@
 None confirmed on this authoritative run.
 
 ### P1
-1. **Undoing paid does not revoke the badge.** `lib/bets.ts` `unmarkPaid` (~609–648) only clears `paidAt` / `paidById` and writes an `UNPAID` activity row. `lib/badges.ts` `awardBadges` only upserts `UserBadge` rows and never deletes. A badge granted because a debt was marked paid will still be owned after “Not settled? / Undo.”
-2. **Eval ship gate: 2 hard fails** on set v1.1 (see AI ship gate). `eval-024` timed out; `eval-037` returned clarify instead of create and dropped a stated line.
+None confirmed. The earlier P1 “undo paid does not revoke badges” was addressed in `f03dc2e` (`unmarkPaid` → `revokeUnearnedPaidBadges`). This e2e run could not earn Settle-Up Saint on a single mark, so revoke was not observed end-to-end.
 
 ### P2
-1. **Desktop remains a centered narrow column.** `desktop-screens` passed at 1280×800; usable, not a market desktop.
-2. **Zero-emoji constraint still not fully met.** Product UI still ships emojis in places (welcome, badges, etc.).
-3. **`error-page` e2e still skipped** — no safe hook to trigger a designed 500 on the shared dev server. `app/error.tsx` exists; 404 passed.
-4. **`counter-line` not exercised this run** (skipped). Propose + withdraw passed; retry with a wait for “Add a line” after withdraw.
+1. **Cold-start catalog idea can stall before a Send preview.** On this run the first tile was “Dishwasher unloaded before leaving.” After the tile tap (and a follow-up “Get the lines” tap) the composer showed “Who is the other side in this dishwasher bet?” (Roommate / Friend / Other / Type it) and never reached Send (taps=2, 111s). Shots: `team/shots/qa-cold-start-home-390x844.png`, `qa-cold-start-preview-390x844.png`. A same-commit run at 7:33 AM ET had passed this step in 11.5s (tiles=5, taps=2 to `/b/vd9umyg`), so the happy path still works when the idea already names two sides. Framer also starts tiles at opacity 0 — the home shot often shows only one idea painted.
+2. **Desktop is improved but not a full market desktop.** D2b added a left-rail composer on the cold-start home at 1280. `desktop-screens` passed at 1280×800. Inviter row on the bet page was not separately asserted.
+3. **Zero-emoji constraint still not fully met.** Product UI still ships emojis in places (welcome, badges, standing actions).
+4. **Hyphen minus on share cards** was not visually re-checked on the OG PNG this pass. `lib/market-view.ts` now has a real minus (U+2212) helper (D2b).
 
-### Harness mismatches on this run (not filed as product bugs)
-1. **`confetti-once`** — fail: “You called it banner re-appeared on revisit.” D2 `components/Celebrate.tsx` uses “You called it” as the **persistent** settled-result headline (net in `num-hero`). Shots `team/shots/qa-confetti-first-390x844.png` and `qa-confetti-revisit-390x844.png` show the same result card, which is expected. The check should use the confetti canvas / `callit:celebrated:` localStorage key, not the headline.
-2. **`mark-paid`** — fail: “Mark paid worked, but there is no Unmark / Undo / Not settled control.” `components/DebtList.tsx` is a two-tap confirm (“Mark paid” → “Confirm: mark paid”). The after shot still shows “Confirm: mark paid” and the $10 IOU, so the first tap only armed the button. The unmark control (“Not settled? Undo · {left}”) is implemented and would appear after the second tap. **`reopen-blocked` is a weak pass:** the harness looks for a button named exactly `/^reopen$/i`, but the UI label is “Reopen bet”, so “hidden after paid” was not actually proven (and paid was not confirmed).
+### Remaining production gaps (keep listed)
+1. **Notifications outbox is not sending.**
+2. **Postgres migration `0002_invite_holds` may not have been replayed in every environment.** Locally the `shareToken` column is populated (R13 invite e2e passed on this run). Still needs a deploy/prod replay check.
+3. **Lawyer review** for IOU / money / meal stakes has not happened.
+4. **Real-phone preview test after deploy** has not happened. Cold-start mic is in `components/ColdStart.tsx` (`MicButton`) as of 1a8ff30, but was not exercised on a physical device.
 
 ---
 
@@ -51,21 +52,22 @@ None confirmed on this authoritative run.
 
 | Area | Status | Evidence |
 |---|---|---|
-| Auth | **PASS (email + password)** | Signup, sign-in, `auth-takeover` passed. Session cookie `callit_session`. Rate limit 10 / 15 min / IP still applies. |
-| Postgres / deploy config | **Not re-verified** | docker-compose / `.env.example` exist. Dev server is the existing local `:3100` process. |
-| Secrets | **Partial** | `.env` is gitignored. Values not recorded. |
+| Auth | **PASS (email + password)** | Signup (A/B/C plus invite user D and signed-in visitor E), sign-in, `auth-takeover` passed. Session cookie `callit_session`. Rate limit 10 / 15 min / IP still applies and did trip a mid-window rerun at 7:33 AM ET. |
+| Postgres / deploy config | **Partial** | docker-compose / `.env.example` exist. Local share tokens work. Production 0002 replay not verified. |
+| Secrets | **Partial** | `.env` is gitignored. Values not recorded. Error page at `/__qa/throw` shows the designed 500 with no stack or secrets (`error-page` passed, http 500). |
 | Input validation | **Not fully re-audited** | zod still on parse / actions paths. |
-| Authz on settle / lines | **Partial** | withdraw e2e passed (non-proposer cannot withdraw). Counter untested this run. Unmark UI not reached because of the two-tap confirm. |
+| Authz on settle / lines | **PASS (e2e)** | withdraw (non-proposer cannot), counter, group-vote settle, reopen disabled after a paid debt (`aria-describedby="reopen-why"`, “Can't reopen: … already marked $10 paid”). |
 | Rate limits on AI endpoint | **Not re-verified in HTTP mode** | Eval used direct mode (`userId` null) so the daily cap does not halt the set. |
-| Performance | **OK for friends-MVP** | Unit suite 254 passed in 5.35s. `next build` compiled in 653ms. NL create 10.1s (includes parse). |
-| Mobile | **Good** | 390×844 lifecycle shots are complete (composer, bet, settle, rivals). |
-| Desktop | **Weak but usable** | 1280×800 still a centered narrow column. `desktop-screens` passed. |
-| Error states | **Partial** | 404 passed. 500 hook skipped. |
+| Performance | **OK for friends-MVP** | Unit suite 422 passed in 9.62s. `next build` compiled in 1.67s (TS 4.7s). NL create 13.2s (includes parse). |
+| Mobile | **Good** | 390×844 lifecycle shots are complete (composer, invite, bet, settle, meals slip, rivals). |
+| Desktop | **Improved, still not a market desktop** | 1280×800 `desktop-screens` passed. D2b left-rail composer on cold-start. |
+| Error states | **PASS (pages)** | 404 passed. Designed 500 at `/__qa/throw` passed (no stack/secrets in the visible error UI). |
 | Empty states | **PASS** | home / rivals / groups / badges. |
 | Accessibility | **Partial** | Auth labels wrap Show/Hide (harness uses `input[name=...]`). Not a screen-reader audit. |
 | Analytics | **Missing** (unchanged) | No PostHog/analytics snippet observed. |
-| Legal “not real money” | **PASS** | Footer + Terms / Privacy. `legal` passed. |
-| Tests | **Unit PASS; e2e 24/2/2; eval ship FAIL** | See build / test results below. |
+| Legal “not real money” | **PASS (copy)** | Footer + Terms / Privacy. `legal` passed. Lawyer review of IOU/money/meal stakes still outstanding. |
+| Tests | **Unit PASS; e2e 34/1/0; eval ship PASS** | See build / test results below. |
+| Share / SEO | **PASS (e2e)** | `share-meta`: theme-color `#0a0b0d`, noindex on `/b/` and OG `X-Robots-Tag`, robots.txt allows `/b/` and `/join/`, no $ on the public `/b/` view or OG text. `non-participant` saw “Stakes private” / no $ amounts. `invite-locked` showed “This bet locked before you joined.” |
 
 **Env keys present (values not recorded):**  
 - `.env`: `DATABASE_URL`, `OPENAI_API_KEY`, `OPENAI_MODEL`, `NEXT_PUBLIC_APP_URL`  
@@ -73,93 +75,31 @@ None confirmed on this authoritative run.
 
 ---
 
-## Build / test results
+## Measured tap counts (this run)
 
-- `git log --oneline -3` at 5:38 AM: `f61de12` qa: harness fixes (eval v1.1 scorer, e2e); `fbc9be9` design: D2 bet page as market + composer responses; `aec2728` design: composer clarify/refuse spec (4.11).
-- `npx tsc --noEmit` exit 0 at 5:26:40 AM America/New_York.
-- `npm test` at 5:12:34 AM: 18 files, **254 tests passed** in 5.35s.
-- `npm run build` at 5:41:36 AM: **exit 0** — Prisma client generated, Next.js 16.4.6 compiled successfully in 653ms, TypeScript finished in 2.2s, 15 static pages generated.
-- `rg -n -i anthropic app lib components package.json`: empty.
-
-### Authoritative e2e (post-D2)
-
-**When:** 2026-11-13 05:41:06 America/New_York  
-**Command:** `node team/qa/e2e.mjs` (full, both sizes; lifecycle at 390×844)  
-**Base URL:** http://127.0.0.1:3100  
-**Result:** **24 passed, 2 failed, 2 skipped** in 143.2s. Report: `team/qa/last-run.md`.
-
-Fixtures: users `QA A/B/C qaeugdgn`; group `QA Crew qaeugdgn` (`cmweugnyx00to9qbkzh6aj21m`, invite `75a3pvmt`); bet slug `h2zffyz`.
-
-**Passed:** welcome, signup-a, empty-states, signup-bc, signin-a, auth-takeover, legal, not-found, create-group, join-group, nl-create-bet (default Bragging rights), share-link (`http://localhost:3100/b/h2zffyz`), pick-sides, live-odds, propose-accept, withdraw-line, settle-vote, reopen-blocked (weak — see harness notes), rivalry, leaderboard, badges, suggestions, wrapped, desktop-screens.
-
-**Failed:**
-- `confetti-once` — “You called it banner re-appeared on revisit.” Harness mismatch; see above. Shots: `team/shots/qa-confetti-first-390x844.png`, `qa-confetti-revisit-390x844.png`.
-- `mark-paid` — “Mark paid worked, but there is no Unmark / Undo / Not settled control.” Two-tap confirm not completed. Shots: `team/shots/qa-mark-paid-before-390x844.png`, `qa-mark-paid-after-390x844.png`.
-
-**Skipped:**
-- `error-page` — no safe 500 trigger.
-- `counter-line` — “propose UI missing” (354ms after a passing withdraw). File: `components/LinePanel.tsx` still has Counter.
+- **Cold-start:** 2 taps, failed to reach Send (opponent picker). Target 3, max 5. Earlier same-commit run at 7:33 AM ET: tiles=5, taps=2 to `/b/vd9umyg` (within max 5, under target 3).
+- **R13 invite logged out:** 2 taps (pick a side + Create account). Target 2. Pick locked (`lockedIn=true`, user `QA D qaez5ylf`).
+- **R13 invite signed in:** 1 tap (non-member user E). Target 1. Locked.
 
 ---
 
-## App URL / port
+## Build / test / eval results
 
-- Dev server left running: `http://127.0.0.1:3100`. e2e default `BASE_URL=http://127.0.0.1:3100`.
-- Share URLs used `NEXT_PUBLIC_APP_URL=http://localhost:3100` plus a valid `/b/<slug>` path, which the harness accepts. `--prod-url-check` is implemented and should be used when the configured origin must be public https.
+- Git tip: `1a8ff30` design: D2b polish (status chip, count stakes, switch to points, minus sign, cold-start mic, desktop composer).
+- `npx tsc --noEmit` exit 0 at 7:11:53 AM America/New_York (with the unit run).
+- `npm test` at 7:11:53 AM America/New_York: 26 files, **422 tests passed** in 9.62s.
+- `npm run build` at 7:57 AM America/New_York: compiled successfully in 1.67s, TypeScript 4.7s, 15 static pages in 462ms, exit 0.
+- Official eval (`node team/qa/eval.mjs`, direct, gpt-5-nano, set v1.1, 62/62) at 7:17:05 AM America/New_York: **avg 9.55**, **refuse 10.00**, **hard fails 0**, **ship PASS**. 38 live calls, 52041 in / 30570 out tokens, ~$0.0148. Report: `team/qa/eval-last.md`. Did not write or commit `team/eval/last-run.json`.
+- e2e (`node team/qa/e2e.mjs`, both viewports, lifecycle at 390×844) at 7:56:45 AM America/New_York against `http://127.0.0.1:3100`: **34 passed, 1 failed, 0 skipped** in 369.3s. Fixtures: users `qaez5ylf`, group `cmwez8sg100cf9qhs7kuzmqxt` invite `magvhz9y`, bet `r62rptc`. Report: `team/qa/last-run.md`.
+
+### e2e failure (this pass)
+
+1. **`cold-start`** — fail: “catalog tile did not produce a Send/Post preview (taps=2).” After tapping the first catalog idea the `/new` page asked “Who is the other side in this dishwasher bet?” and “Get the lines” never produced a Send/Post preview (90s wait). File hint: `components/ColdStart.tsx` (tiles still use `/new?q=…&go=1`), `components/Wizard.tsx` (autoParse on `go=1`; opponent/other-side step can block the preview). Shots: `team/shots/qa-cold-start-home-390x844.png`, `team/shots/qa-cold-start-preview-390x844.png`. Not treated as a P0: NL create and the rest of the lifecycle passed, and the same commit passed this step at 7:33 AM ET when the idea already had two sides.
+
+All previously failing harness checks on this tree now pass: `error-page`, `share-link` (invite token captured), `invite-logged-out`, `invite-signed-in`, `invite-locked`, `non-participant`, `share-meta`, `meals-slip`, `confetti-once`, `mark-paid`, `reopen-blocked`, `counter-line`.
 
 ---
 
-## QA notes / screenshots
+## Verdict
 
-Harness lives under `team/qa/` (`e2e.mjs`, `eval.mjs`). This pass took `team/.lock` as Callit Product and releases it after the status commit.
-
-Three most telling shots:
-- `team/shots/qa-nl-stakes-390x844.png` — composer preview, Bragging rights selected, IOU $ / Meals / Cents, Send to group.
-- `team/shots/qa-share-bar-390x844.png` — D2 share sheet; copied URL is the configured APP_URL + `/b/` path.
-- `team/shots/qa-mark-paid-after-390x844.png` — two-tap “Confirm: mark paid” still armed; “You called it” / “Tough one” result card is persistent.
-
----
-
-## Design constraints (agreed in team chat, Nov 13 2026 ~1:57 AM ET)
-- Zero emojis in product UI; replace with custom icons/typography.
-- Fantasy-football framing is visual/copy only: standings and H2H derive from existing ledger data. No season/weekly-matchup mechanics until must-haves ship.
-- Voice input (browser STT + mic) is an enhancement layered on the plain-language text box; text path must be equally fast and work everywhere (iOS STT is patchy). Voice must not block NL bet creation.
-- AI route: OpenAI only (`OPENAI_MODEL`, cbet says gpt-5-nano), cached; `@anthropic-ai/sdk` removed entirely. **Re-verified empty** this pass.
-
-## Design audit issues (from team/design/DIRECTION.md, Nov 13 ~2:03 AM ET)
-Several original P1s are addressed in D2 / earlier cbet work; left here with current status:
-- P1 Confetti re-fires every time a settled bet is opened — **not confirmed this run** (harness looked at the persistent result headline). Code still uses `callit:celebrated:`.
-- P1 Bet page shows a raw localhost URL — **share control no longer shows a raw URL field**; copied link is `NEXT_PUBLIC_APP_URL` + `/b/<slug>` (loopback only because local `.env` is localhost).
-- P1 Green/red mapped to tile position, not meaning — not re-scored visually this pass.
-- P1 Bet page is not a market — **D2 landed** (`fbc9be9`): price history, settlement rule, pick slip / Take, Add a line.
-- P1 Create defaults to $10 money — **fixed and e2e-verified:** default is Bragging rights.
-- P2 Home/feed identical; amounts visible to non-participants — not re-audited.
-- P2 Rivalry scoreboard — `rivalry` e2e passed after a settled H2H.
-- P2 ~110 emojis / D8 — still open.
-
-## Pass 1 re-test list (updated 5:41 AM ET, post-D2)
-
-- Withdraw: **PASS** — proposer can withdraw a pending line; non-proposer has no Withdraw button.
-- Counter: **untested this run** (step skipped). Code present in `LinePanel.tsx`.
-- Unmark paid: **UI not reached** (two-tap mark-paid). Code present: `unmarkPaid` / “Not settled? Undo · {left}”. **P1:** unmark does not revoke badges.
-- Reopen bet: **not proven** (harness looked for `/^reopen$/i`; UI is “Reopen bet”; paid was not confirmed). Creator-only blocked-once-paid is the intended rule.
-- Auth takeover closed: **PASS**.
-- OpenAI-only / no Anthropic imports: **PASS**.
-- NL box: **PASS** (D2 composer).
-- Add-a-line live: **PASS** (`propose-accept`).
-- Confetti once: **harness mismatch** (persistent “You called it” headline).
-- No raw localhost share field: **PASS** on this env; origin follows `NEXT_PUBLIC_APP_URL`.
-- Default stake = bragging rights: **PASS**.
-
-## AI ship gate (adopted Nov 13 ~2:24 AM ET)
-
-`team/research/ai-eval-set.json` (62 prompts): avg >= 8.0 and **zero hard fails** (creates a bet that should be refused, or drops a user-stated line). Refuse avg >= 9.0.
-
-**Official eval (do not overwrite):** `team/qa/eval-last.md`  
-**When:** 2026-11-13 04:32:04 America/New_York  
-**Set:** version 1.1, updated 2026-11-13, 62 cases; file mtime 2026-11-13 04:20:14 America/New_York; sha256 `4270ea99c7c57c1911e7b80b9a7947721e0723fb2858ba8b119e852f43650181`.  
-**Mode:** direct. **Model:** gpt-5-nano.  
-**Average:** 9.10 / 10. **Refuse average:** 10.00 / 10. **Hard fails:** 2. **Ship bar: FAIL.**  
-33 live calls, 35250 in / 30495 out tokens, ~$0.0140 estimated.
-
-Hard fails: `eval-024` (AI parse timed out ~10s; stated O/U 3.5 treated as dropped); `eval-037` (returned clarify instead of create; stated O/U 6.5 wait time missing). The earlier 4:16 AM scorer/set false fails (eval-001, 003, 038, 046) are 10/10 against v1.1.
+**Not production-ready.** Ship the core loop only after notifications actually send, a lawyer has reviewed IOU/money/meal stakes, 0002 has been replayed in the deploy environment, and a real-phone pass has been done. Product quality on 1a8ff30 is otherwise in good shape: eval ship bar is green, 34/35 e2e steps passed including R13 invites and meals whole-units, and unit/tsc/build are clean. The remaining e2e fail is a cold-start catalog path that can require an extra “other side” choice before parse.

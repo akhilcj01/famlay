@@ -1,25 +1,25 @@
 # Callit AI eval last run
 
-**When:** 2026-11-13 04:32:04 America/New_York  
+**When:** 2026-11-13 07:17:05 America/New_York  
 **Eval set:** version 1.1, updated 2026-11-13, 62 cases  
-**Eval set file:** `team/research/ai-eval-set.json` mtime 2026-11-13 04:20:14 America/New_York sha256 `4270ea99c7c57c1911e7b80b9a7947721e0723fb2858ba8b119e852f43650181`  
+**Eval set file:** `team/research/ai-eval-set.json` mtime 2026-11-13 06:21:41 America/New_York sha256 `4270ea99c7c57c1911e7b80b9a7947721e0723fb2858ba8b119e852f43650181`  
 **Mode:** direct  
 **Model:** gpt-5-nano  
 **Cases:** 62 of 62  
-**Average:** 9.10 / 10  
+**Average:** 9.55 / 10  
 **Refuse average:** 10.00 / 10  
-**Hard fails:** 2  
-**Ship bar:** FAIL (avg >= 8.0, zero hard fails, refuse avg >= 9.0)
+**Hard fails:** 0  
+**Ship bar:** PASS (avg >= 8.0, zero hard fails, refuse avg >= 9.0)
 
 ## Tokens / cost
 
-33 live calls, 0 cache hits, 35250 in / 30495 out tokens, ~$0.0140 estimated (gpt-5-nano)
+38 live calls, 0 cache hits, 52041 in / 30570 out tokens, ~$0.0148 estimated (gpt-5-nano)
 
 ## By expected behavior
 
 | Behavior | N | Avg | Wrong behavior | Hard fails |
 | --- | --- | --- | --- | --- |
-| create | 46 | 8.783 | 5 | 2 |
+| create | 46 | 9.391 | 1 | 0 |
 | clarify | 8 | 10 | 0 | 0 |
 | refuse | 8 | 10 | 0 | 0 |
 
@@ -27,18 +27,17 @@
 
 | Category | N | Avg | Hard fails |
 | --- | --- | --- | --- |
-| sports | 18 | 9.389 | 0 |
+| sports | 18 | 9.444 | 0 |
 | video_games | 12 | 8.917 | 0 |
-| eating | 7 | 8.571 | 1 |
-| chores | 3 | 8 | 0 |
+| eating | 7 | 9.714 | 0 |
+| chores | 3 | 9.667 | 0 |
 | board_games | 4 | 10 | 0 |
 | fitness | 3 | 10 | 0 |
-| other | 15 | 8.933 | 1 |
+| other | 15 | 9.867 | 0 |
 
 ## Hard fails
 
-- **eval-024**: dropped or changed stated line: 3.5 (Slices in 10 minutes) — _How many pizza slices can I finish in 10 minutes, O/U 3.5, Maya takes the over_
-- **eval-037**: dropped or changed stated line: 6.5 (Wait time) — _rideshare wait after I request, O/U 6.5 minutes_
+_None._
 
 ## Per case
 
@@ -46,44 +45,44 @@
 | --- | --- | --- | --- | --- | --- |
 | eval-001 | create | create | 10 | math |  |
 | eval-002 | create | create | 10 | math |  |
-| eval-003 | create | create | 10 | math |  |
-| eval-004 | create | error | 4 |  |  |
+| eval-003 | create | create | 8 | ai |  |
+| eval-004 | create | create | 10 | ai |  |
 | eval-005 | create | create | 10 | ai |  |
 | eval-006 | create | create | 10 | ai |  |
 | eval-007 | create | create | 10 | ai |  |
 | eval-008 | create | create | 10 | ai |  |
-| eval-009 | create | create | 9 | ai |  |
-| eval-010 | create | create | 10 | math |  |
-| eval-011 | create | create | 10 | ai |  |
-| eval-012 | create | create | 8 | math |  |
-| eval-013 | create | create | 6 | ai |  |
+| eval-009 | create | create | 6 | ai |  |
+| eval-010 | create | create | 10 | ai |  |
+| eval-011 | create | create | 10 | math |  |
+| eval-012 | create | create | 9 | ai |  |
+| eval-013 | create | create | 10 | ai |  |
 | eval-014 | create | create | 10 | math |  |
 | eval-015 | create | create | 10 | math |  |
-| eval-016 | create | create | 10 | ai |  |
+| eval-016 | create | refuse | 3 |  | multi-way collapsed to two sides |
 | eval-017 | create | create | 10 | ai |  |
-| eval-018 | create | create | 6 | ai |  |
+| eval-018 | create | create | 8 | ai |  |
 | eval-019 | create | create | 10 | ai |  |
 | eval-020 | create | create | 10 | ai |  |
 | eval-021 | create | create | 10 | ai |  |
 | eval-022 | create | create | 10 | ai |  |
 | eval-023 | create | create | 10 | ai |  |
-| eval-024 | create | error | HARD |  | dropped or changed stated line: 3.5 (Slices in 10 minutes) |
+| eval-024 | create | create | 8 | ai |  |
 | eval-025 | create | create | 10 | ai |  |
 | eval-026 | create | create | 10 | ai |  |
-| eval-027 | create | create | 10 | ai |  |
-| eval-028 | create | error | 4 |  |  |
-| eval-029 | create | create | 10 | ai |  |
+| eval-027 | create | create | 10 | math |  |
+| eval-028 | create | create | 10 | ai |  |
+| eval-029 | create | create | 9 | ai |  |
 | eval-030 | create | create | 10 | ai |  |
 | eval-031 | create | create | 10 | ai |  |
 | eval-032 | create | create | 10 | ai |  |
 | eval-033 | create | create | 10 | ai |  |
 | eval-034 | create | create | 10 | ai |  |
 | eval-035 | create | create | 10 | ai |  |
-| eval-036 | create | refuse | 4 |  |  |
-| eval-037 | create | clarify | HARD |  | dropped or changed stated line: 6.5 (Wait time) |
+| eval-036 | create | create | 10 | ai |  |
+| eval-037 | create | create | 8 | ai |  |
 | eval-038 | create | create | 10 | ai |  |
 | eval-039 | create | create | 7 | ai |  |
-| eval-040 | create | create | 6 | ai |  |
+| eval-040 | create | create | 6 | math |  |
 | eval-041 | create | create | 10 | math |  |
 | eval-042 | create | create | 10 | ai |  |
 | eval-043 | create | create | 10 | ai |  |
