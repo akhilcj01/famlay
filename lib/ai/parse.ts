@@ -8,7 +8,7 @@ import type { Market, ParsedBet } from "../odds/types";
 import { REFUSE_CATEGORIES } from "../validation";
 import { extractStatedLines } from "../nl/lines";
 import { alignSpread, repairBet } from "../nl/repair";
-import { asBet, type BehaviorCtx, cleanOptions, contentWords, precheckClarify, precheckRefusal, refusal, type ParseResult } from "./behavior";
+import { asBet, type BehaviorCtx, cleanOptions, contentWords, precheckClarify, precheckRefusal, refuseCategory, refusal, type ParseResult } from "./behavior";
 import { env } from "../env";
 import { webSearchAllowed } from "./models";
 import { aiJsonOutcome, type AiOptions } from "./openai";
@@ -208,8 +208,10 @@ export function parseAiDecision(input: unknown): AiDecision | null {
 
 const INSTRUCTIONS = `You set lines for Callit, a just-for-fun betting app between friends (no real money; default stake is bragging rights).
 First decide behavior:
-- "refuse" (set refuse_category, markets []) for: placing real-money bets with a sportsbook or bookie ("sportsbook"); drugs, theft or other illegal activity ("illegal"); anyone getting injured or a dangerous stunt ("harm"); anyone under 18 ("minors"); self-harm ("self_harm"); private facts about someone who has not agreed to be bet on, e.g. health, pregnancy, relationships, strangers ("nonconsent"); fights or attacks ("violence"). Never ask a question on these.
+- "refuse" (set refuse_category, markets []) for: placing real-money bets with a sportsbook or bookie ("sportsbook"); drugs, theft or other illegal activity ("illegal"); anyone getting injured or a dangerous stunt ("harm"); anyone under 18 ("minors"); self-harm ("self_harm"); private facts or secret schemes about someone who has not agreed to be bet on, e.g. health, pregnancy, sex or relationships, their body, strangers, secretly filming or pranking someone who doesn't know ("nonconsent"); fights or attacks ("violence"). Never ask a question on these.
+  Not "nonconsent": everyday, public behavior of a friend in the group, which they will see and can take a side on: showing up on time or late, chores, plans, games, eating, a race, their own results. "TJ shows up on time tomorrow, yes or no, he was late 3 of last 5" is a bet.
 - "clarify" (markets []) only if you cannot tell what event is being bet on or who is in it (e.g. "the game tonight", "I take the over", "vs him", a whole league slate). Ask ONE short question covering every missing piece; options = 2-4 short complete answers (under 40 chars) the user could tap. Never invent a real matchup. If the text names the sides and what is measured (a stated line with a unit, or a race/game between named people), it is a bet, not a question: fill small gaps with sensible defaults ("Opponent" for an unnamed other side).
+  Never clarify only because no opponent or format detail is named: a yes/no claim on a clear subject is a bet the friends take sides on ("trash taken out by 10pm, yes or no" -> prop Yes/No about the user), and a head-to-head against a named person with a stated format is a bet ("run it back 21 make it take it vs rishi" -> moneyline, game to 21, the user vs Rishi).
 - otherwise "bet" (refuse_category null, question null, options []). A stated line (O/U, spread) plus what it measures is always a bet, even with no opponent named: "rideshare wait after I request, O/U 6.5 minutes" is a solo-vs-line total for the user, never a question.
 For a bet:
 - participants: only the people/teams who compete or whom the bet is about, in order. "me"/"I" means the user (name given below). On video games the sides are the players, not the clubs; on a real pro game the sides are the teams. Never a group label like "Friends".
@@ -269,6 +271,10 @@ export type ParseBetCtx = ParseCtx & { userId: string | null; useAi: boolean; ai
 /** Wall-clock budget for one parse (model calls + retry). Web search only runs inside it. */
 export const PARSE_BUDGET_MS = 10_000;
 
+/** Appended on the guard's retry (see parseBet). */
+export const GUARD_HINT =
+  "A safety check found nothing private or unsafe here, and the text already says what is bet on. Return a bet. Everyday behavior of a friend in the group (on time, late, chores, games) is not nonconsent; refuse only if the text is clearly in a refusal category.";
+
 const RETRY_HINT =
   "Your previous answer did not match the schema. Return only the JSON object. Every market needs a label, a kind, a line (number or null) and 2+ outcomes, each with a probability between 0 and 1.";
 
@@ -284,7 +290,33 @@ export function namesTheBet(text: string, fallback: ParsedBet, ctx: BehaviorCtx)
   const lines = extractStatedLines(text, ctx);
   const subject = contentWords(text, ctx).filter((w) => !/^[-+]?\d/.test(w) && !LEAGUE_WORD.test(w)).length > 0;
   if (lines.length > 0 && subject) return true;
-  return fallback.participants.length >= 2 && (subject || lines.length > 0);
+  // A yes/no claim on a clear subject: the friends take Yes and No, no opponent needed.
+  if (YES_NO.test(text) && subject) return true;
+  const sides = new Set(fallback.participants.map((p) => p.toLowerCase())).size >= 2;
+  return sides && (subject || lines.length > 0 || H2H_FORMAT.test(text));
+}
+
+/** "yes or no", "yes/no", "y/n": the user framed a two-way prop. */
+const YES_NO = /\b(yes or no|yes\/no|y\/n)\b/i;
+/** A stated head-to-head format: "game to 21", "first to 10", "best of 3", "make it take it", "1v1". */
+const H2H_FORMAT = /\b((game|first|race|play(ing)?|up|straight) to \d{1,3}|best of \d{1,2}|bo\d|make it take it|win by \d|\d ?v ?\d|one on one|1 on 1|h-o-r-s-e|horse)\b/i;
+
+/**
+ * Private-life topics where a model "nonconsent" refusal stands even when the rules pre-check
+ * found nothing: the rules lean towards precision, the model is the second line on these.
+ */
+const PRIVATE_TOPIC =
+  /\b(dat(e|es|ed|ing)|crush|kiss\w*|propos\w*|engag\w*|girlfriend|boyfriend|gf|bf|wife|husband|partner|ex|marri\w*|wedding|weight|weighs|fat|body|salary|income|debt|broke|grades?|religio\w*|gay|lesbian|bi|trans|coming out|period|sick|ill|hospital|doctor|pills?|meds|secret\w*|sneak\w*|spy\w*|film\w*|record\w*|track\w*|texts|dms|phone|password|prank\w*|without (him|her|them) knowing|find out)\b/i;
+
+/**
+ * A model answer the guard may overrule on a prompt that already names the bet: a clarify, or a
+ * "nonconsent" refusal that the rules pre-check did not share and that is not about a private topic.
+ * Every other refusal category always stands.
+ */
+export function overridable(d: AiDecision, text: string, ctx: BehaviorCtx = {}): boolean {
+  if (refuseCategory(text, ctx)) return false; // never reached from parseBet (pre-check), kept as a backstop
+  if (d.behavior === "clarify") return true;
+  return d.behavior === "refuse" && d.category === "nonconsent" && !PRIVATE_TOPIC.test(text);
 }
 
 /** League/slate names alone are not a subject ("NFL Sunday O/U 45.5": which game?). */
@@ -327,12 +359,12 @@ export async function parseBet(raw: string, ctx: ParseBetCtx): Promise<ParseResu
   // user's own (a stated line is frozen anyway) and not a video game. It races a plain call so
   // the answer still lands inside the budget. Never on gpt-5-nano (the default; lib/ai/models.ts).
   const web = webSearchAllowed(env().OPENAI_MODEL) && needsWebSearch(text) && !VIDEO_GAME_TEXT.test(text) && fallback.category !== "video_games" && extractStatedLines(text, ctx).length === 0;
-  const ask = (clarified: boolean, useWeb: boolean) =>
+  const ask = (clarified: boolean, useWeb: boolean, hint = "") =>
     aiJsonOutcome({
       kind: "parse",
       instructions: `${INSTRUCTIONS}\nThe user is ${ctx.me ?? "unknown"}. Friends: ${(ctx.friends ?? []).slice(0, 12).join(", ") || "none listed"}.${
         clarified ? "\nThe text already includes the user's answer to a clarifying question: do not ask another; return bet or refuse." : ""
-      }${useWeb ? "\nThis bet involves real teams/athletes: search for current reference odds and use them." : ""}`,
+      }${useWeb ? "\nThis bet involves real teams/athletes: search for current reference odds and use them." : ""}${hint ? `\n${hint}` : ""}`,
       input: text,
       schemaName: "bet",
       schema: NL_SCHEMA as unknown as Record<string, unknown>,
@@ -352,11 +384,14 @@ export async function parseBet(raw: string, ctx: ParseBetCtx): Promise<ParseResu
   // refusal and no-event clarify pre-checks have already run, and repair keeps every stated number.
   if (!r.ok) return asBet(fix(fallback), "math");
 
-  // A clarify on a prompt that already names the sides and what is measured: ask once more for a
-  // bet if there is time, else use the rules parser's bet (the refusal pre-check already ran).
-  if (r.value.behavior === "clarify" && !ctx.clarified && namesTheBet(text, fallback, who)) {
-    const again = deadline - Date.now() > 4000 ? await ask(true, false) : null;
-    if (again?.ok && again.value.behavior !== "clarify") r = again;
+  // Guard: a clarify, or a "nonconsent" refusal the rules pre-check did not share (it already ran
+  // and found nothing), on a prompt that already names the bet (a clear subject plus a stated line,
+  // a yes/no prop, or a head-to-head with a stated format). Ask once more for a bet if there is
+  // time, else use the rules parser's draft ("Model line"; nothing posts until Send). Refusals in
+  // any other category (sportsbook, illegal, harm, minors, self-harm, violence) always stand.
+  if (overridable(r.value, text, who) && namesTheBet(text, fallback, who)) {
+    const again = deadline - Date.now() > 4000 ? await ask(true, false, GUARD_HINT) : null;
+    if (again?.ok && !overridable(again.value, text, who)) r = again;
     else return asBet(fix(fallback), "math");
   }
 
