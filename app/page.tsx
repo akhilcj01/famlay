@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { ActivityList, activityInclude } from "@/components/ActivityList";
 import { AnimatedNumber } from "@/components/AnimatedNumber";
 import { BetCard, betCardInclude } from "@/components/BetCard";
-import { LiveRefresh } from "@/components/LiveRefresh";
+import { Live } from "@/components/Live";
 import { StakeNumber } from "@/components/StakeNumber";
 import { StreakFlame } from "@/components/StreakFlame";
 import { ButtonLink, Card, Empty, ResultDots, SectionTitle } from "@/components/ui";
@@ -44,7 +44,7 @@ export default async function Home() {
 
   return (
     <div>
-      <LiveRefresh interval={8000} />
+      <Live topic="feed" />
       <p className="text-sm text-mute">Welcome back,</p>
       <h1 className="text-2xl font-black tracking-tight">
         {user.username} {user.emoji}

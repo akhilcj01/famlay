@@ -3,15 +3,21 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BetBoard, type BoardMarket } from "@/components/BetBoard";
 import { Celebrate } from "@/components/Celebrate";
-import { LiveRefresh } from "@/components/LiveRefresh";
-import { SettlePanel } from "@/components/SettlePanel";
+import { DebtList } from "@/components/DebtList";
+import { LinePanel } from "@/components/LinePanel";
+import { Live } from "@/components/Live";
+import { SettlePanel, type ProposalView } from "@/components/SettlePanel";
 import { ShareBar } from "@/components/ShareBar";
 import { StakeNumber } from "@/components/StakeNumber";
 import { Avatar, Card, Pill, SectionTitle } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { APP } from "@/lib/config";
+import { participantsOf } from "@/lib/bets";
+import { categoryLabel } from "@/lib/categories";
 import { prisma } from "@/lib/db";
+import { sparkPoints } from "@/lib/odds/live";
 import type { Research } from "@/lib/odds/types";
+import { tallyVotes, type VoteChoice } from "@/lib/votes";
 import { STAKES, formatStake, type StakeType } from "@/lib/stakes";
 import { safeJson, timeAgo } from "@/lib/util";
 
@@ -24,30 +30,42 @@ async function load(slug: string) {
       creator: true,
       group: true,
       markets: {
+        where: { status: { not: "REJECTED" } },
         orderBy: { sort: "asc" },
-        include: { outcomes: { orderBy: { sort: "asc" } }, picks: { include: { user: true }, orderBy: { createdAt: "asc" } } },
+        include: {
+          proposer: { select: { username: true } },
+          outcomes: { orderBy: { sort: "asc" }, include: { ticks: { orderBy: { createdAt: "asc" }, select: { prob: true }, take: 200 } } },
+          picks: { include: { user: { select: { id: true, username: true, emoji: true } } }, orderBy: { createdAt: "asc" } },
+        },
       },
-      transfers: { include: { from: true, to: true } },
+      transfers: { include: { from: { select: { id: true, username: true, emoji: true } }, to: { select: { id: true, username: true, emoji: true } } } },
+      proposals: {
+        where: { status: "OPEN" },
+        include: { proposer: { select: { username: true } }, votes: { include: { user: { select: { username: true, emoji: true } } } } },
+        take: 1,
+      },
     },
   });
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
-  const bet = await prisma.bet.findUnique({ where: { slug }, include: { creator: true } });
-  if (!bet) return {};
+  const bet = await prisma.bet.findUnique({ where: { slug }, include: { creator: { select: { username: true } } } });
+  if (!bet) return { title: "Bet not found" };
   return {
     title: bet.title,
     description: `${bet.creator.username} wants you to pick a side on ${APP.name}.`,
-    openGraph: { title: bet.title, description: `Pick a side on ${APP.name}` },
+    openGraph: { title: bet.title, description: `Pick a side on ${APP.name}`, type: "website" },
+    twitter: { card: "summary_large_image", title: bet.title, description: `Pick a side on ${APP.name}` },
   };
 }
 
-const TEMPLATE_LABEL: Record<string, string> = {
-  VIDEO_GAME: "🎮 Video game",
-  SHOOTING: "🏀 Shooting challenge",
-  H2H: "🥊 Head-to-head",
-  CUSTOM: "✨ Custom",
+
+const SOURCE_LABEL: Record<string, string> = {
+  math: "🧮 Math model",
+  "research+math": "🔎 AI research + math",
+  ai: "✨ AI lines",
+  "ai+web": "🔎 AI + web reference odds",
 };
 
 export default async function BetPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ new?: string }> }) {
@@ -62,10 +80,12 @@ export default async function BetPage({ params, searchParams }: { params: Promis
   const open = bet.status === "OPEN";
   const isCreator = me?.id === bet.creatorId;
 
-  const markets: BoardMarket[] = bet.markets.map((m) => ({
+  const active = bet.markets.filter((m) => m.status === "ACTIVE");
+  const markets: BoardMarket[] = active.map((m) => ({
     id: m.id,
     label: m.label,
     result: m.result,
+    addedBy: m.proposerId && m.proposerId !== bet.creatorId ? m.proposer?.username : null,
     myOutcomeId: m.picks.find((p) => p.userId === me?.id)?.outcomeId ?? null,
     outcomes: m.outcomes.map((o) => ({
       id: o.id,
@@ -73,9 +93,29 @@ export default async function BetPage({ params, searchParams }: { params: Promis
       label: o.label,
       prob: o.prob,
       odds: o.odds,
+      history: sparkPoints(o.ticks.map((t) => t.prob)),
       pickers: m.picks.filter((p) => p.outcomeId === o.id).map((p) => ({ id: p.user.id, emoji: p.user.emoji, username: p.user.username })),
     })),
   }));
+  const pendingLines = bet.markets
+    .filter((m) => m.status === "PROPOSED")
+    .map((m) => ({ id: m.id, label: m.label, proposer: m.proposer?.username ?? "someone", outcomes: m.outcomes.map((o) => ({ label: o.label, odds: o.odds, prob: o.prob })) }));
+  const participantIds = participantsOf(bet);
+  const isParticipant = !!me && participantIds.includes(me.id);
+  const op = bet.proposals[0];
+  const proposal: ProposalView | null = op
+    ? {
+        id: op.id,
+        proposer: op.proposer.username,
+        results: safeJson<Record<string, string>>(op.results, {}),
+        tally: tallyVotes(
+          participantIds,
+          op.votes.map((v) => ({ userId: v.userId, vote: v.vote as VoteChoice })),
+        ),
+        myVote: (op.votes.find((v) => v.userId === me?.id)?.vote as ProposalView["myVote"]) ?? null,
+        votes: op.votes.map((v) => ({ username: v.user.username, emoji: v.user.emoji, vote: v.vote, reason: v.reason })),
+      }
+    : null;
 
   const myPicks = bet.markets.flatMap((m) => m.picks.filter((p) => p.userId === me?.id));
   const myNet = myPicks.reduce((s, p) => s + p.net, 0);
@@ -92,11 +132,11 @@ export default async function BetPage({ params, searchParams }: { params: Promis
 
   return (
     <div>
-      {open && <LiveRefresh interval={4000} />}
+      <Live topic={`bet:${bet.slug}`} />
       <Celebrate betId={bet.id} won={iWon} net={myNet} stakeType={bet.stakeType} />
 
       <div className="flex flex-wrap items-center gap-1.5">
-        <Pill>{TEMPLATE_LABEL[bet.template] ?? bet.template}</Pill>
+        <Pill>{categoryLabel(bet.category)}</Pill>
         <Pill tone="gold">
           {stake?.emoji} {formatStake(bet.stakeAmount, bet.stakeType)} / pick
         </Pill>
@@ -107,6 +147,8 @@ export default async function BetPage({ params, searchParams }: { params: Promis
         ) : (
           <Pill>{bet.status === "VOID" ? "Voided" : "Settled"}</Pill>
         )}
+        {bet.settleMode === "VOTE" && <Pill>🗳 Group vote</Pill>}
+        {bet.disputed && <Pill tone="no">⚠️ Disputed</Pill>}
       </div>
       <h1 className="mt-3 text-[26px] font-black leading-tight tracking-tight">{bet.title}</h1>
       <p className="mt-1.5 flex items-center gap-1.5 text-xs text-mute">
@@ -144,19 +186,35 @@ export default async function BetPage({ params, searchParams }: { params: Promis
       <SectionTitle>{open ? "Tap a side, then lock it in" : "Markets"}</SectionTitle>
       <BetBoard markets={markets} open={open} loggedIn={!!me} stakeType={bet.stakeType} stakeAmount={bet.stakeAmount} slug={bet.slug} />
 
-      {open && isCreator && (
-        <div className="mt-4">
-          <SettlePanel
-            betId={bet.id}
-            markets={bet.markets.map((m) => ({ id: m.id, label: m.label, outcomes: m.outcomes.map((o) => ({ key: o.key, label: o.label })) }))}
-          />
-        </div>
-      )}
+      <LinePanel
+        betId={bet.id}
+        vig={bet.vig}
+        open={open}
+        isCreator={isCreator}
+        lineMode={bet.lineMode}
+        pending={pendingLines}
+        loggedIn={!!me}
+        slug={bet.slug}
+      />
+
+      <div className="mt-4">
+        <SettlePanel
+          betId={bet.id}
+          mode={bet.settleMode}
+          status={bet.status}
+          isCreator={isCreator}
+          isParticipant={isParticipant}
+          disputed={bet.disputed}
+          canReopen={!bet.transfers.some((t) => t.paidAt)}
+          markets={active.map((m) => ({ id: m.id, label: m.label, outcomes: m.outcomes.map((o) => ({ key: o.key, label: o.label })) }))}
+          proposal={proposal}
+        />
+      </div>
 
       <SectionTitle>Why these odds</SectionTitle>
       <Card className="p-4">
         <div className="mb-2.5 flex items-center gap-2">
-          <Pill tone={bet.source === "research+math" ? "yes" : "mute"}>{bet.source === "research+math" ? "🔎 AI research + math" : "🧮 Math model"}</Pill>
+          <Pill tone={bet.source === "math" ? "mute" : "yes"}>{SOURCE_LABEL[bet.source] ?? "🧮 Math model"}</Pill>
           {bet.vig > 0 && <Pill>{(bet.vig * 100).toFixed(1)}% vig</Pill>}
         </div>
         <ul className="space-y-2 text-[13px] leading-relaxed text-ink/85">
@@ -207,19 +265,11 @@ export default async function BetPage({ params, searchParams }: { params: Promis
       {bet.transfers.length > 0 && (
         <>
           <SectionTitle>Settle up</SectionTitle>
-          <div className="space-y-1.5">
-            {bet.transfers.map((t) => (
-              <div key={t.id} className="flex items-center gap-2 rounded-xl border border-line bg-panel px-3.5 py-2.5 text-sm">
-                <span>{t.from.emoji}</span>
-                <span className="font-semibold">{t.from.username}</span>
-                <span className="text-mute">owes</span>
-                <span>{t.to.emoji}</span>
-                <span className="font-semibold">{t.to.username}</span>
-                <span className="num ml-auto font-bold text-gold">{formatStake(t.amount, t.stakeType)}</span>
-              </div>
-            ))}
-          </div>
-          {bet.stakeType === "MONEY" && <p className="mt-2 text-[11px] text-mute">{APP.name} only tracks money — settle up however you like.</p>}
+          <DebtList
+            meId={me?.id ?? null}
+            debts={bet.transfers.map((t) => ({ id: t.id, amount: t.amount, stakeType: t.stakeType, paidAt: t.paidAt?.toISOString() ?? null, from: t.from, to: t.to }))}
+          />
+          <p className="mt-2 text-[11px] text-mute">{APP.name} never moves money. Pay each other however you like, then tap “Mark paid”.</p>
         </>
       )}
     </div>

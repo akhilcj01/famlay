@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ActivityList, activityInclude } from "@/components/ActivityList";
 import { BetCard, betCardInclude } from "@/components/BetCard";
 import { Leaderboard } from "@/components/Leaderboard";
-import { LiveRefresh } from "@/components/LiveRefresh";
+import { Live } from "@/components/Live";
 import { ShareBar } from "@/components/ShareBar";
 import { ButtonLink, Empty, SectionTitle } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
@@ -31,7 +31,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
 
   return (
     <div>
-      <LiveRefresh interval={8000} />
+      <Live topic={`group:${id}`} />
       <Link href="/groups" className="text-xs font-semibold text-mute">
         ← Groups
       </Link>

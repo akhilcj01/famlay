@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { ActivityList, activityInclude } from "@/components/ActivityList";
-import { LiveRefresh } from "@/components/LiveRefresh";
+import { Live } from "@/components/Live";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 
@@ -28,7 +28,7 @@ export default async function Feed() {
   });
   return (
     <div>
-      <LiveRefresh interval={4000} />
+      <Live topic="feed" />
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-black tracking-tight">Activity</h1>
         <span className="flex items-center gap-1.5 text-[11px] font-semibold text-yes">

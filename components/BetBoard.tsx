@@ -13,12 +13,16 @@ export type BoardMarket = {
   id: string;
   label: string;
   result: string | null;
+  /** username of the friend who added this line, if it wasn't the creator */
+  addedBy?: string | null;
   outcomes: {
     id: string;
     key: string;
     label: string;
     prob: number;
     odds: number;
+    /** probability history, oldest first (for the sparkline) */
+    history: number[];
     pickers: { id: string; emoji: string; username: string }[];
   }[];
   myOutcomeId: string | null;
@@ -67,7 +71,7 @@ export function BetBoard({
     if (!pending) return;
     const label = sel ? `${sel.o.label} ${formatAmerican(sel.o.odds)}` : "";
     start(async () => {
-      const r = await pickAction(pending.outcomeId);
+      const r = await pickAction({ outcomeId: pending.outcomeId, localHour: new Date().getHours() });
       if (r?.error) {
         setError(r.error);
         return;
@@ -91,44 +95,50 @@ export function BetBoard({
           className="rounded-2xl border border-line bg-panel p-3"
         >
           <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
-            <h3 className="truncate text-[13px] font-semibold">{m.label}</h3>
+            <h3 className="truncate text-[13px] font-semibold">
+              {m.label}
+              {m.addedBy && <span className="ml-1.5 text-[11px] font-normal text-mute">· line by {m.addedBy}</span>}
+            </h3>
             {m.result === "PUSH" ? (
               <span className="text-[11px] font-semibold text-mute">PUSH</span>
             ) : m.myOutcomeId ? (
-              <span className="text-[11px] font-semibold text-mute">You're in</span>
+              <span className="text-[11px] font-semibold text-mute">You&apos;re in</span>
+            ) : open && !m.result ? (
+              <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-mute">
+                <span className="h-1 w-1 animate-pulse rounded-full bg-yes" /> live
+              </span>
             ) : null}
           </div>
-          <div className="flex gap-2">
+          <div className={m.outcomes.length > 3 ? "grid grid-cols-2 gap-2" : "flex gap-2"}>
             {m.outcomes.map((o, i) => (
               <OddsTile
                 key={o.id}
                 label={o.label}
                 odds={o.odds}
                 prob={o.prob}
+                history={o.history}
                 tone={toneFor(i, m.outcomes.length, o.key)}
                 selected={pending?.outcomeId === o.id}
                 locked={m.myOutcomeId === o.id}
                 winner={m.result && m.result !== "PUSH" ? m.result === o.key : null}
                 disabled={!open || !!m.myOutcomeId || !!m.result}
                 onClick={() => tap(m, o.id)}
-              />
+              >
+                {o.pickers.length > 0 && (
+                  <span className="mt-2 flex -space-x-1.5">
+                    <AnimatePresence>
+                      {o.pickers.slice(0, 6).map((p) => (
+                        <motion.span key={p.id} initial={{ scale: 0 }} animate={{ scale: 1 }} title={p.username}>
+                          <Avatar emoji={p.emoji} size="sm" className="!h-6 !w-6 !text-xs ring-2 ring-panel-2" />
+                        </motion.span>
+                      ))}
+                    </AnimatePresence>
+                    {o.pickers.length > 6 && <span className="num pl-2.5 text-[10px] text-mute">+{o.pickers.length - 6}</span>}
+                  </span>
+                )}
+              </OddsTile>
             ))}
           </div>
-          {m.outcomes.some((o) => o.pickers.length) && (
-            <div className="mt-2 flex gap-2">
-              {m.outcomes.map((o) => (
-                <div key={o.id} className="flex min-w-0 flex-1 -space-x-1.5 px-1">
-                  <AnimatePresence>
-                    {o.pickers.map((p) => (
-                      <motion.span key={p.id} initial={{ scale: 0 }} animate={{ scale: 1 }} title={p.username}>
-                        <Avatar emoji={p.emoji} size="sm" className="!h-6 !w-6 !text-xs ring-2 ring-panel" />
-                      </motion.span>
-                    ))}
-                  </AnimatePresence>
-                </div>
-              ))}
-            </div>
-          )}
         </motion.div>
       ))}
 
@@ -160,7 +170,8 @@ export function BetBoard({
                   </p>
                 </div>
               </div>
-              {error && <p className="mt-2 text-xs text-no">{error}</p>}
+              <p className="mt-1.5 text-[11px] text-mute">You lock the price you see. Odds move as friends pick.</p>
+              {error && <p className="mt-2 text-xs text-no" role="alert">{error}</p>}
               <div className="mt-3 flex gap-2">
                 <button onClick={() => setPending(null)} className="rounded-xl border border-line px-4 py-3 text-sm font-semibold text-mute">
                   Cancel
