@@ -14,11 +14,19 @@ export function parseSlide(s: unknown): number {
   return Number.isInteger(n) && n >= 0 && n < 20 ? n : 0;
 }
 
-export async function userStory(username: string, period: Period): Promise<{ user: { id: string; username: string; emoji: string }; slides: Slide[] } | null> {
+/**
+ * A user's Wrapped story. Settled amounts are included only when `viewerId` is the owner; pass
+ * null for public surfaces (OG images, logged-out visitors) so amounts never leave the server.
+ */
+export async function userStory(
+  username: string,
+  period: Period,
+  viewerId: string | null,
+): Promise<{ user: { id: string; username: string; emoji: string }; slides: Slide[] } | null> {
   const user = await prisma.user.findUnique({ where: { username }, select: { id: true, username: true, emoji: true } });
   if (!user) return null;
   const stats = await loadUserWrapped(prisma, user.id, period);
-  return { user, slides: userSlides(stats, user.username, PERIODS[period].label) };
+  return { user, slides: userSlides(stats, user.username, PERIODS[period].label, { showAmounts: viewerId != null && viewerId === user.id }) };
 }
 
 export async function groupStory(id: string, period: Period): Promise<{ group: { id: string; name: string; emoji: string }; slides: Slide[] } | null> {
