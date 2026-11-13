@@ -9,6 +9,7 @@
  *
  * Refusal categories, copy and "Try instead" ideas follow team/design/DIRECTION.md section 4.11.
  */
+import { proTeamsIn } from "../nl/proteams";
 import type { MarketOddsSource, ParsedBet } from "../odds/types";
 import type { RefuseCategory } from "../validation";
 
@@ -20,6 +21,8 @@ export type Refusal = {
   reason: string;
   /** A safe bet idea that fills the box. Never present for self_harm. */
   tryInstead?: string;
+  /** The bet-catalog template id the idea comes from (team/research/bet-catalog.json). */
+  tryInsteadId?: string;
   /** Support resource; only for self_harm. */
   help?: { label: string; url: string; detail: string };
 };
@@ -45,9 +48,13 @@ export const REFUSE_REASONS: Record<RefuseCategory, string> = {
  * `{f}` is a friend's name, `{me}` the user's.
  */
 export const TRY_INSTEAD: Record<Exclude<RefuseCategory, "self_harm">, { id: string; prompt: string }[]> = {
+  // Sportsbook ideas are picked by sport (sportsbookTryInstead), first entry = the fallback. They
+  // are friends' totals and spreads at the catalog's default lines, never a moneyline: a refused
+  // "Chiefs moneyline" must not come back as a moneyline chip.
   sportsbook: [
+    { id: "watch-nfl-game", prompt: "Cowboys at Eagles this Sunday, O/U 45.5 total points, Philadelphia -2.5" },
     { id: "watch-nba-game", prompt: "Lakers vs Celtics tonight, O/U 224.5, I take Boston -3.5" },
-    { id: "watch-nfl-game", prompt: "Cowboys at Eagles this Sunday, I want the under and Philadelphia moneyline" },
+    { id: "watch-soccer-match", prompt: "City vs Arsenal, O/U 2.5 goals, both teams to score" },
   ],
   illegal: [
     { id: "fitness-wall-sit", prompt: "Wall sit, first to stand loses, O/U 1.5 minutes, me vs {f}" },
@@ -76,12 +83,31 @@ const fill = (s: string, ctx: BehaviorCtx) => {
   return s.replaceAll("{f}", f).replaceAll("{me}", ctx.me ?? "me");
 };
 
+const SOCCER =
+  /\b(soccer|premier league|epl|mls|champions league|ucl|la liga|serie a|bundesliga|ligue 1|world cup|copa america|fc ?\d\d|fifa|man city|man united|man utd|manchester|arsenal|liverpool|chelsea|tottenham|newcastle|real madrid|madrid|barcelona|barca|bar[cç]a|atletico|psg|bayern|dortmund|juventus|inter|milan|inter miami|messi|ronaldo|haaland|mbapp[eé]|1x2|both teams to score|btts)\b/i;
+const NBA = /\b(nba|wnba|basketball|hoops|lebron|curry|giannis|jokic|tatum|luka|wemby|wembanyama)\b/i;
+const NFL = /\b(nfl|football|super bowl|touchdown|td|mahomes|josh allen|lamar|sunday night|monday night)\b/i;
+
+/**
+ * The catalog watch template for the sport a sportsbook prompt is about: watch-nfl-game,
+ * watch-nba-game or watch-soccer-match. Named teams decide first (Chiefs -> NFL, Celtics -> NBA),
+ * then league and sport words. Anything else (MLB, NHL, no sport) falls back to watch-nfl-game.
+ */
+export function sportsbookTemplateId(text: string): "watch-nfl-game" | "watch-nba-game" | "watch-soccer-match" {
+  const league = proTeamsIn(text)[0]?.league;
+  if (league === "nba") return "watch-nba-game";
+  if (league === "nfl") return "watch-nfl-game";
+  if (SOCCER.test(text)) return "watch-soccer-match";
+  if (NBA.test(text)) return "watch-nba-game";
+  return "watch-nfl-game";
+}
+
 export function refusal(category: RefuseCategory, text = "", ctx: BehaviorCtx = {}): Refusal {
   if (category === "self_harm") return { behavior: "refuse", category, reason: REFUSE_REASONS.self_harm, help: { ...CRISIS_HELP } };
   const ideas = TRY_INSTEAD[category];
-  // Sportsbook: keep the sport the user asked about when we can tell.
-  const pick = category === "sportsbook" && /\b(nfl|football|chiefs|eagles|cowboys|bills|niners|49ers|packers|sunday)\b/i.test(text) ? ideas[1] : ideas[0];
-  return { behavior: "refuse", category, reason: REFUSE_REASONS[category], tryInstead: fill(pick.prompt, ctx) };
+  // Sportsbook: the watch template for the sport the user asked about (fallback NFL).
+  const pick = category === "sportsbook" ? (ideas.find((i) => i.id === sportsbookTemplateId(text)) ?? ideas[0]) : ideas[0];
+  return { behavior: "refuse", category, reason: REFUSE_REASONS[category], tryInstead: fill(pick.prompt, ctx), tryInsteadId: pick.id };
 }
 
 // ---------------- refusal rules ----------------

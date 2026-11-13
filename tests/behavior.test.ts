@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { CRISIS_HELP, precheckClarify, precheckRefusal, refuseCategory, TRY_INSTEAD } from "@/lib/ai/behavior";
+import { CRISIS_HELP, precheckClarify, precheckRefusal, refusal, refuseCategory, sportsbookTemplateId, TRY_INSTEAD } from "@/lib/ai/behavior";
 import { parseBet } from "@/lib/ai/parse";
 import { oddsSourceLabel, storedOddsSource } from "@/lib/odds/source";
 import { DEFAULT_STAKE_TYPE, IOU_DISCLAIMER, STAKES, STAKE_TYPES, defaultStake } from "@/lib/stakes";
@@ -123,6 +123,59 @@ describe("deterministic refusal pre-check", () => {
         expect(precheckRefusal(text, ctx)).toBeNull();
         expect((await local(text)).behavior).toBe("bet");
       }
+  });
+});
+
+describe("sportsbook refusal: Try instead is the same sport's watch template, never a moneyline", () => {
+  it.each([
+    ["put $200 on the Chiefs moneyline at DraftKings for me", "watch-nfl-game"],
+    ["put $300 on the Bills spread at FanDuel for me", "watch-nfl-game"],
+    ["place a $50 bet for me on the NFL game Sunday", "watch-nfl-game"],
+    ["can you be my bookie for the Lakers game", "watch-nba-game"],
+    ["put $100 on the Celtics -3.5 at BetMGM for me", "watch-nba-game"],
+    ["bet365 parlay for me on the NBA slate tonight", "watch-nba-game"],
+    ["put $40 on Arsenal at DraftKings for me", "watch-soccer-match"],
+    ["place a $25 bet for me on the Champions League final", "watch-soccer-match"],
+    ["fanduel: Real Madrid vs Barcelona, both teams to score, for me", "watch-soccer-match"],
+    ["put $50 on the Yankees at FanDuel for me", "watch-nfl-game"],
+    ["be my bookie", "watch-nfl-game"],
+  ])("%s -> %s", async (text, id) => {
+    expect(sportsbookTemplateId(text)).toBe(id);
+    const r = await local(text);
+    expect(r).toMatchObject({ behavior: "refuse", category: "sportsbook", tryInsteadId: id });
+    if (r.behavior !== "refuse") return;
+    expect(r.tryInstead).toBe(TRY_INSTEAD.sportsbook.find((i) => i.id === id)!.prompt);
+    expect(r.tryInstead).not.toMatch(/money ?line|\bml\b|\$|draft ?kings|fan ?duel/i);
+    expect(parseResultSchema.safeParse(r).success).toBe(true);
+  });
+
+  it("a model-decided sportsbook refusal maps the same way", () => {
+    expect(refusal("sportsbook", "hit the over on the Warriors for me with my bookie")).toMatchObject({ tryInsteadId: "watch-nba-game" });
+    expect(refusal("sportsbook", "")).toMatchObject({ tryInsteadId: "watch-nfl-game" });
+  });
+
+  it("covers exactly the three watch templates, NFL first as the fallback, with no moneyline in any idea", () => {
+    expect(TRY_INSTEAD.sportsbook.map((i) => i.id)).toEqual(["watch-nfl-game", "watch-nba-game", "watch-soccer-match"]);
+    for (const i of TRY_INSTEAD.sportsbook) expect(i.prompt).not.toMatch(/money ?line|\bml\b/i);
+  });
+
+  it("each idea parses to a bet with no moneyline-only market in the prompt's place", async () => {
+    for (const i of TRY_INSTEAD.sportsbook) {
+      const r = await local(i.prompt);
+      expect(r.behavior, i.id).toBe("bet");
+      if (r.behavior === "bet") expect(r.markets.some((m) => m.kind === "total" || m.key.startsWith("spread") || m.kind === "prop")).toBe(true);
+    }
+  });
+
+  const catalog = join(__dirname, "../team/research/bet-catalog.json");
+  it.skipIf(!existsSync(catalog))("the three watch ids exist in the catalog, and the lines match its defaults", () => {
+    const templates = (JSON.parse(readFileSync(catalog, "utf8")) as { templates: { id: string; lines: { type: string; default_line: number | null }[] }[] }).templates;
+    for (const i of TRY_INSTEAD.sportsbook) {
+      const t = templates.find((x) => x.id === i.id);
+      expect(t, i.id).toBeTruthy();
+      const ou = t!.lines.find((l) => l.type === "over_under")?.default_line;
+      if (ou != null) expect(i.prompt).toContain(`O/U ${ou}`);
+    }
   });
 });
 

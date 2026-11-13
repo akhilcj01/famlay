@@ -201,6 +201,7 @@ export const parseResultSchema = z.discriminatedUnion("behavior", [
     category: z.enum(REFUSE_CATEGORIES),
     reason: z.string().min(1).max(200),
     tryInstead: z.string().max(280).optional(),
+    tryInsteadId: z.string().max(80).optional(),
     help: z.object({ label: z.string(), url: z.string(), detail: z.string() }).optional(),
   }),
   z.strictObject({ behavior: z.literal("error"), error: z.string(), retryable: z.literal(true) }),
