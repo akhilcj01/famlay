@@ -117,3 +117,31 @@ describe("bet-on-anything fallback parser", () => {
     expect(detectCategory("random thing")).toBe("other");
   });
 });
+
+describe("AI output normalization", async () => {
+  const { marketsFromAi } = await import("@/lib/ai/parse");
+  it("dedupes repeated markets, normalizes probs and assigns stable keys", () => {
+    const ms = marketsFromAi(
+      {
+        title: "Lakers vs Celtics",
+        category: "sports",
+        participants: ["Lakers", "Celtics"],
+        markets: [
+          { label: "Moneyline", kind: "moneyline", line: null, outcomes: [{ label: "Celtics", prob: 0.6 }, { label: "Lakers", prob: 0.4 }] },
+          { label: "Winner again", kind: "winner", line: null, outcomes: [{ label: "Lakers", prob: 0.4 }, { label: "Celtics", prob: 0.6 }] },
+          { label: "Total points", kind: "total", line: 224.5, outcomes: [{ label: "Over 224.5", prob: 0.7 }, { label: "Under 224.5", prob: 0.7 }] },
+          { label: "OT?", kind: "prop", line: null, outcomes: [{ label: "Yes", prob: 0.06 }, { label: "No", prob: 0.94 }] },
+        ],
+        why: [],
+        sources: [],
+      },
+      0,
+    );
+    expect(ms.map((m) => m.key)).toEqual(["ml", "m1", "m2"]);
+    expect(ms[0].outcomes.map((o) => o.key)).toEqual(["a", "b"]);
+    expect(ms[1]).toMatchObject({ kind: "total", line: 224.5 });
+    expect(ms[1].outcomes.map((o) => o.key)).toEqual(["over", "under"]);
+    expect(ms[1].outcomes[0].prob).toBeCloseTo(0.5);
+    expect(ms[2].outcomes.map((o) => o.key)).toEqual(["yes", "no"]);
+  });
+});

@@ -73,13 +73,28 @@ const INSTRUCTIONS = `You set lines for Callit, a just-for-fun betting app betwe
 Turn the user's one-line bet into JSON:
 - participants: the people/teams involved, in order. "me"/"I" means the user (name given below).
 - markets: 1 to 4. Use "moneyline" for two sides, "winner" for 3+ players (one outcome per player), "total" for over/under (line ends in .5, outcomes "Over X" then "Under X"), "prop" for yes/no side bets ("Yes" then "No").
-- prob: FAIR probabilities (no vig) that sum to 1 within each market. Use stated records, stats, skill hints and common sense priors. Avoid 0 or 1.
-- Labels short (≤ 40 chars). title ≤ 80 chars, punchy, keep names.
-- why: 1-3 short sentences explaining the numbers.
+- prob: FAIR probabilities (no vig) that sum to 1 within each market. Use only what the text says (records, stats, "X is better") plus general base rates. Never invent facts about the people; with no info between friends, keep it even.
+- Outcome labels: just the name for each side of a moneyline/winner ("AJ", not "AJ wins"). Market labels ≤ 40 chars. title ≤ 80 chars, punchy, keep names.
+- Add 1-2 fun, resolvable props when they fit the activity (e.g. "Finishes in under 5 min").
+- why: 1-3 short sentences stating the reasoning behind the numbers, written to the user. No meta commentary about what you will or would do.
 - sources: only URLs you actually used from web search, else [].`;
 
+/** Small models sometimes repeat the same market under a new name; keep the first. */
+export function dedupeAiMarkets(ms: AiParsed["markets"]): AiParsed["markets"] {
+  const seen = new Set<string>();
+  return ms.filter((m) => {
+    const sig = `${m.kind === "winner" ? "moneyline" : m.kind}|${m.line ?? ""}|${m.outcomes
+      .map((o) => o.label.trim().toLowerCase())
+      .sort()
+      .join("|")}`;
+    if (seen.has(sig)) return false;
+    seen.add(sig);
+    return true;
+  });
+}
+
 export function marketsFromAi(ai: AiParsed, vig: number): Market[] {
-  return ai.markets.slice(0, 5).map((m, i) => {
+  return dedupeAiMarkets(ai.markets).slice(0, 5).map((m, i) => {
     const outs = m.outcomes.slice(0, 8);
     const key = i === 0 ? (m.kind === "total" ? "total" : m.kind === "winner" ? "winner" : "ml") : `m${i}`;
     const okey = (label: string, j: number) => {

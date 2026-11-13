@@ -57,7 +57,8 @@ type Cached<T> = { value: T; webSearch: boolean; sources: Source[] };
 export async function aiJson<T>(c: AiCall<T>): Promise<AiResult<T> | null> {
   if (!aiEnabled()) return null;
   const model = aiModel();
-  const key = cacheKey([c.kind, model, c.webSearch, c.schemaName, normalizePrompt(c.input), c.cacheExtra]);
+  // Instructions + schema are part of the key so prompt changes never serve stale answers.
+  const key = cacheKey([c.kind, model, c.webSearch, c.schemaName, cacheKey([c.instructions, JSON.stringify(c.schema)]), normalizePrompt(c.input), c.cacheExtra]);
 
   try {
     const hit = await prisma.aiCache.findUnique({ where: { key } });
@@ -87,7 +88,8 @@ export async function aiJson<T>(c: AiCall<T>): Promise<AiResult<T> | null> {
         reasoning: { effort: "low" },
         max_output_tokens: c.maxOutputTokens ?? (web ? 3000 : 1600),
         text: { format: { type: "json_schema", name: c.schemaName, schema: c.schema, strict: true } },
-        ...(web ? { tools: [{ type: "web_search" as const, search_context_size: "low" as const }] } : {}),
+        // When we decide search is worth it, make sure it actually happens (small models skip it).
+        ...(web ? { tools: [{ type: "web_search" as const, search_context_size: "low" as const }], tool_choice: "required" as const } : {}),
         store: false,
       },
       { timeout: web ? 60_000 : 30_000 },
