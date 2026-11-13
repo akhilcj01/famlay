@@ -1,0 +1,20 @@
+# Local Postgres for running Callit exactly like production.
+#   docker compose up -d
+#   DATABASE_URL="postgresql://callit:callit@localhost:5432/callit" npm run db:deploy && npm run seed
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: callit
+      POSTGRES_PASSWORD: callit
+      POSTGRES_DB: callit
+    ports:
+      - "5432:5432"
+    volumes:
+      - callit-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U callit"]
+      interval: 5s
+      retries: 10
+volumes:
+  callit-pg:

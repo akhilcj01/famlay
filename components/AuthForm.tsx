@@ -11,6 +11,9 @@ const lab = "text-[11px] font-semibold uppercase tracking-[0.18em] text-mute";
 export function AuthForm({ mode, next }: { mode: "signin" | "signup"; next: string }) {
   const [state, action, pending] = useActionState<ActionResult, FormData>(mode === "signup" ? signUpAction : signInAction, undefined);
   const [show, setShow] = useState(false);
+  // Controlled so a failed attempt doesn't wipe what the user typed (React resets form actions).
+  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const q = next !== "/" ? `&next=${encodeURIComponent(next)}` : "";
   return (
     <form action={action} className="space-y-4 rounded-2xl border border-line bg-panel p-4" noValidate={false}>
@@ -26,12 +29,32 @@ export function AuthForm({ mode, next }: { mode: "signin" | "signup"; next: stri
       {mode === "signup" && (
         <label className="block">
           <span className={lab}>Username</span>
-          <input name="username" required minLength={2} maxLength={20} autoComplete="username" placeholder="e.g. Rishi" className={field} />
+          <input
+            name="username"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            required
+            minLength={2}
+            maxLength={20}
+            autoComplete="username"
+            placeholder="e.g. Rishi"
+            className={field}
+          />
         </label>
       )}
       <label className="block">
         <span className={lab}>Email</span>
-        <input name="email" type="email" required autoComplete="email" inputMode="email" placeholder="you@example.com" className={field} />
+        <input
+          name="email"
+          type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          required
+          autoComplete="email"
+          inputMode="email"
+          placeholder="you@example.com"
+          className={field}
+        />
       </label>
       <label className="block">
         <span className={lab}>Password</span>

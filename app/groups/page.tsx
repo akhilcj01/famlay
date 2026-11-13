@@ -23,6 +23,7 @@ export default async function Groups({ searchParams }: { searchParams: Promise<{
       <h1 className="text-2xl font-black tracking-tight">Groups</h1>
       <p className="mt-1 text-sm text-mute">Crews with their own leaderboard and bet board.</p>
       {error === "invite" && <p className="mt-3 rounded-lg bg-no-dim px-3 py-2 text-sm text-no">That invite link isn&apos;t valid.</p>}
+      {error === "rate" && <p className="mt-3 rounded-lg bg-no-dim px-3 py-2 text-sm text-no">Slow down a sec and try again.</p>}
 
       <div className="mt-4 space-y-2.5">
         {groups.length ? (
