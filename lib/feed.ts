@@ -1,7 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { hideAmounts } from "@/lib/ledger-view";
-import { canSeeAmounts } from "@/lib/market-view";
+import { betSideNames, canSeeAmounts } from "@/lib/market-view";
 
 /** Row shape every activity list renders (components/ActivityList re-exports this). */
 export const activityInclude = {
@@ -42,7 +42,8 @@ type BetRef = { slug: string; creatorId: string };
 
 /**
  * Slugs of the bets in `items` whose amounts `viewerId` may see (§4.6, canSeeAmounts): the ones they
- * created or picked on. Being in the bet's group is not enough. One indexed read.
+ * picked on, and the ones they created AND are a named side of. Being in the bet's group, or only
+ * organizing the bet, is not enough. One indexed read, plus one for bets the viewer created without a pick.
  */
 export async function amountBetSlugs(db: PrismaClient, viewerId: string | null | undefined, items: { bet?: BetRef | null }[]): Promise<Set<string>> {
   const bets = new Map<string, BetRef>();
@@ -50,8 +51,20 @@ export async function amountBetSlugs(db: PrismaClient, viewerId: string | null |
   if (!viewerId || !bets.size) return new Set();
   const picked = await db.pick.findMany({ where: { userId: viewerId, bet: { slug: { in: [...bets.keys()] } } }, select: { bet: { select: { slug: true } } } });
   const pickedSlugs = new Set(picked.map((p) => p.bet.slug));
+  const created = [...bets.values()].filter((b) => b.creatorId === viewerId && !pickedSlugs.has(b.slug)).map((b) => b.slug);
+  const sidesBySlug = new Map<string, { creatorName: string; sides: string[] }>();
+  if (created.length) {
+    const rows = await db.bet.findMany({
+      where: { slug: { in: created } },
+      select: { slug: true, input: true, creator: { select: { username: true } }, markets: { select: { outcomes: { select: { label: true } } } } },
+    });
+    for (const r of rows)
+      sidesBySlug.set(r.slug, { creatorName: r.creator.username, sides: betSideNames(r.input, r.markets.flatMap((m) => m.outcomes.map((o) => o.label))) });
+  }
   return new Set(
-    [...bets.values()].filter((b) => canSeeAmounts({ viewerId, creatorId: b.creatorId, pickerIds: pickedSlugs.has(b.slug) ? [viewerId] : [] })).map((b) => b.slug),
+    [...bets.values()]
+      .filter((b) => canSeeAmounts({ viewerId, creatorId: b.creatorId, pickerIds: pickedSlugs.has(b.slug) ? [viewerId] : [], ...sidesBySlug.get(b.slug) }))
+      .map((b) => b.slug),
   );
 }
 

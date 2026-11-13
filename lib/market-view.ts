@@ -180,14 +180,65 @@ export function slipOutcome(stakeAmount: number, odds: number, stakeType: string
 // ---------- Amount visibility (§4.6) ----------
 
 /**
- * Who may see stake amounts, nets and win/lose numbers on a bet (§4.6): the people IN the bet, i.e.
- * its creator and anyone with a pick on it. Members of the bet's group who aren't on it still see
- * the bet, its sides and prices, but no amounts; so do public-link visitors and signed-out viewers.
- * The bet page decides once with this and passes amounts to client components only when true.
+ * Who may see stake amounts, nets and win/lose numbers on a bet (§4.6, P1 from QA at 3f37507): the
+ * people ON the bet's sides, i.e.
+ *  - anyone with a pick on it, and
+ *  - its creator only when they are a side themselves: they picked, or they are one of the bet's
+ *    named sides (a participant in the bet input or an outcome label, matched to their username;
+ *    "me" in the composer becomes the creator's username, see lib/nl/repair.ts).
+ * A creator who only organizes or referees ("Lefty vs Righty", no pick) sees no amounts, and
+ * neither do members of the bet's group who aren't on it, public-link visitors or signed-out viewers.
+ * The bet page and the feed decide with this and load amounts only when true.
  */
-export function canSeeAmounts(a: { viewerId: string | null | undefined; creatorId: string; pickerIds: readonly string[] }): boolean {
+export function canSeeAmounts(a: {
+  viewerId: string | null | undefined;
+  creatorId: string;
+  /** Users with a pick on the bet (NOT participantsOf(), which always adds the creator). */
+  pickerIds: readonly string[];
+  /** The creator's username, to match against `sides`. Omit when the creator isn't the viewer. */
+  creatorName?: string | null;
+  /** The bet's named sides: betSideNames(). */
+  sides?: readonly string[];
+}): boolean {
   if (!a.viewerId) return false;
-  return a.viewerId === a.creatorId || a.pickerIds.includes(a.viewerId);
+  if (a.pickerIds.includes(a.viewerId)) return true;
+  return a.viewerId === a.creatorId && !!a.creatorName && (a.sides ?? []).some((s) => sameSide(s, a.creatorName!));
+}
+
+/** Case- and spacing-insensitive name match; a side label's trailing spread ("TJ -2") and possessive ("TJ's") don't count. */
+const sideKey = (s: string) =>
+  sideName(s)
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\u2019']s$/, "")
+    .replace(/^@/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+function sameSide(side: string, username: string): boolean {
+  const k = sideKey(side);
+  return k.length > 0 && k === sideKey(username);
+}
+
+/**
+ * A bet's named sides, for canSeeAmounts: the participants of its input (any template: participants,
+ * playerA/B, sideA/B) plus its outcome labels. `input` is Bet.input (JSON string) or the parsed object.
+ */
+export function betSideNames(input: unknown, outcomeLabels: readonly string[] = []): string[] {
+  let v: unknown = input;
+  if (typeof v === "string") {
+    try {
+      v = JSON.parse(v);
+    } catch {
+      v = null;
+    }
+  }
+  const out: string[] = [];
+  if (v && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    if (Array.isArray(o.participants)) for (const x of o.participants) if (typeof x === "string") out.push(x);
+    for (const k of ["playerA", "playerB", "sideA", "sideB"]) if (typeof o[k] === "string") out.push(o[k] as string);
+  }
+  return [...out, ...outcomeLabels];
 }
 
 /** The line a pick slip shows in place of amounts for viewers who can't see them. */

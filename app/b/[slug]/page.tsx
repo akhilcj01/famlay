@@ -27,7 +27,7 @@ import { prisma } from "@/lib/db";
 import { readHoldNonceHash } from "@/lib/hold-cookie";
 import { lineHistory, stamp } from "@/lib/line-history";
 import { ensureShareToken, holdStateFor, resolveInviter, tokenMatches } from "@/lib/invite";
-import { canSeeAmounts, categoryText, fmtOdds, fmtSideLabel, minus, settleRuleText, shortDate, sourceTagLabel, stakeSummary, streakText, whySourceLabel } from "@/lib/market-view";
+import { betSideNames, canSeeAmounts, categoryText, fmtOdds, fmtSideLabel, minus, settleRuleText, shortDate, sourceTagLabel, stakeSummary, streakText, whySourceLabel } from "@/lib/market-view";
 import { sparkPoints } from "@/lib/odds/live";
 import { storedOddsSource } from "@/lib/odds/source";
 import type { Research } from "@/lib/odds/types";
@@ -94,8 +94,17 @@ export default async function BetPage({ params, searchParams }: { params: Promis
 
   const participantIds = participantsOf(bet);
   const groupMember = me && bet.groupId ? await prisma.groupMember.findUnique({ where: { userId_groupId: { userId: me.id, groupId: bet.groupId } }, select: { userId: true } }) : null;
-  /** §4.6: only people IN the bet (creator, pickers) see amounts. The bet's group sees the bet and its sides, not amounts. */
-  const insider = canSeeAmounts({ viewerId: me?.id, creatorId: bet.creatorId, pickerIds: participantIds });
+  /**
+   * §4.6 (P1 3f37507): amounts only for people with a pick, and the creator when they're a side (picked,
+   * or named as one). A refereeing creator, the bet's group, and link visitors see the bet and its sides, not amounts.
+   */
+  const insider = canSeeAmounts({
+    viewerId: me?.id,
+    creatorId: bet.creatorId,
+    pickerIds: bet.markets.flatMap((m) => m.picks.map((p) => p.userId)),
+    creatorName: bet.creator.username,
+    sides: betSideNames(bet.input, bet.markets.flatMap((m) => m.outcomes.map((o) => o.label))),
+  });
   const isParticipant = !!me && participantIds.includes(me.id);
   // Stake, nets and transfer amounts are read only for insiders; everyone else's page never has them.
   const amounts = insider ? await betAmounts(prisma, bet.id) : null;

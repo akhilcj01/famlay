@@ -218,18 +218,20 @@ async function seed(): Promise<SurfaceFixtures> {
     data: { name: "Sweep crew", inviteCode: `${tag}inv`, members: { create: [{ userId: owner.id }, { userId: rival.id }, { userId: member.id }] } },
   });
 
-  const bet = async (stakeType: "MONEY" | "MEALS", stakeAmount: number, groupId: string | null, settle: boolean) => {
-    const b = await createBet(db, { creatorId: rival.id, title: "Lefty vs Righty", input, groupId, markets: [market()], why: [], stakeType, stakeAmount });
+  const bet = async (stakeType: "MONEY" | "MEALS", stakeAmount: number, groupId: string | null, settle: boolean, creatorId = rival.id) => {
+    const b = await createBet(db, { creatorId, title: "Lefty vs Righty", input, groupId, markets: [market()], why: [], stakeType, stakeAmount });
     const [oa, ob] = b.markets[0].outcomes;
     await placePick(db, { userId: owner.id, outcomeId: oa.id });
     await placePick(db, { userId: rival.id, outcomeId: ob.id });
-    if (settle) await settleBet(db, { userId: rival.id, betId: b.id, results: { [b.markets[0].id]: "a" } });
+    if (settle) await settleBet(db, { userId: creatorId, betId: b.id, results: { [b.markets[0].id]: "a" } });
     return { id: b.id, slug: b.slug, shareToken: await ensureShareToken(db, b.id) };
   };
   const groupMoney = await bet("MONEY", MONEY, group.id, true);
   const groupMeals = await bet("MEALS", MEALS, group.id, true);
   const loneMoney = await bet("MONEY", MONEY, null, true);
   const openMoney = await bet("MONEY", MONEY, null, false);
+  // The member organizes and settles this one ("Lefty vs Righty"), with no pick: a referee, not a side.
+  const refMoney = await bet("MONEY", MONEY, group.id, true, member.id);
 
   // The visitor knows the owner through a points bet, so the owner's non-group activity reaches their feed.
   const pts = await createBet(db, { creatorId: owner.id, title: "Points side bet", input, groupId: null, markets: [market()], why: [], stakeType: "POINTS", stakeAmount: 100 });
@@ -252,6 +254,7 @@ async function seed(): Promise<SurfaceFixtures> {
     groupMeals,
     loneMoney,
     openMoney,
+    refMoney,
     owner: { id: owner.id, username: owner.username },
     visitor: { id: visitor.id, username: visitor.username },
     member: { id: member.id, username: member.username },
@@ -334,7 +337,7 @@ async function firstEvent(res: Response): Promise<string> {
 
 beforeAll(async () => {
   f = await seed();
-  needles = await buildNeedles([f.groupMoney.id, f.groupMeals.id, f.loneMoney.id, f.openMoney.id]);
+  needles = await buildNeedles([f.groupMoney.id, f.groupMeals.id, f.loneMoney.id, f.openMoney.id, f.refMoney.id]);
   cookies.visitor = await session(f.visitor.id);
   cookies.owner = await session(f.owner.id);
   cookies.member = await session(f.member.id);
@@ -357,6 +360,14 @@ describe("privacy sweep: fixtures", () => {
     expect(await db.bet.count({ where: { id: { in: ids }, groupId: f.group.id } })).toBe(2);
     expect(await db.bet.count({ where: { id: { in: ids }, creatorId: f.member.id } })).toBe(0);
     expect(await db.pick.count({ where: { betId: { in: ids }, userId: f.member.id } })).toBe(0);
+  });
+
+  it("the member created and settled refMoney without being a side of it (referee)", async () => {
+    const b = await db.bet.findUniqueOrThrow({ where: { id: f.refMoney.id }, select: { creatorId: true, status: true, groupId: true, input: true, stakeType: true } });
+    expect(b).toMatchObject({ creatorId: f.member.id, status: "SETTLED", groupId: f.group.id, stakeType: "MONEY" });
+    expect(await db.pick.count({ where: { betId: f.refMoney.id, userId: f.member.id } })).toBe(0);
+    expect(b.input).not.toContain(f.member.username);
+    expect(await db.transfer.count({ where: { betId: f.refMoney.id } })).toBeGreaterThan(0);
   });
 
   it("seeded real money and meals amounts to leak", () => {

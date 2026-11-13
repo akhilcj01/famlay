@@ -22,7 +22,8 @@ import { groupStory, userStory, wrappedCardData } from "./wrapped-data";
 
 /**
  * Who looks: nobody signed in, a signed-in user who is on none of the money bets, a member of the
- * bet's group who is on none of its money / meals bets, or the share's subject (on every bet).
+ * bet's group who is on none of its money / meals bets' sides (and created one only to referee it),
+ * or the share's subject (on every bet).
  */
 export type ViewerKind = "anon" | "visitor" | "member" | "owner";
 
@@ -37,11 +38,17 @@ export type SurfaceFixtures = {
   loneMoney: SweepBet;
   /** OPEN MONEY bet with locked picks (invite landing, open board). */
   openMoney: SweepBet;
+  /**
+   * Settled MONEY bet in the group that the MEMBER created and settled but isn't a side of (no pick,
+   * not a named participant): the organizer / referee. Owner and rival picked. P1 3f37507: its
+   * creator sees no amounts.
+   */
+  refMoney: SweepBet;
   /** The winner on every money / meals bet: the profile and Wrapped subject. */
   owner: { id: string; username: string };
   /** Signed in, not on any money / meals bet, not in the group; knows the owner from a points bet. */
   visitor: { id: string; username: string };
-  /** In the group, not on its money / meals bets (created and picked on none of them). */
+  /** In the group, on none of its money / meals bets' sides: no pick, never named; only refMoney's organizer. */
   member: { id: string; username: string };
   group: { id: string; inviteCode: string };
   /** Public rivalry links (/r/[token]) between the owner and the rival, who played the money and meals bets. */
@@ -74,7 +81,7 @@ export type PublicSurface = {
 };
 
 const viewerId = (f: SurfaceFixtures, v: ViewerKind) => (v === "anon" ? null : f[v].id);
-const allBets = (f: SurfaceFixtures) => [f.groupMoney, f.groupMeals, f.loneMoney, f.openMoney];
+const allBets = (f: SurfaceFixtures) => [f.groupMoney, f.groupMeals, f.loneMoney, f.openMoney, f.refMoney];
 const TITLE = "Lefty vs Righty";
 /** Wrapped decks are at most ~12 slides; the OG route clamps the index, so this covers every card. */
 const CARD_SIZES = ["og", "square", "story"] as const;

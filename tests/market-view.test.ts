@@ -212,14 +212,36 @@ describe("friends price ladder", () => {
 });
 
 describe("amount visibility (§4.6, pick slip)", () => {
-  const bet = { creatorId: "c", pickerIds: ["c", "p1"] };
-  it("lets the creator and pickers see amounts, nobody else (not even the bet's group)", async () => {
+  // P1 3f37507: amounts only for people with a pick, and the creator when they're a side.
+  const referee = { creatorId: "c", creatorName: "cam", pickerIds: ["p1", "p2"], sides: ["Lefty", "Righty", "Lefty", "Righty"] };
+  it("shows amounts to pickers, never to a group member who isn't on the bet", async () => {
     const { canSeeAmounts } = await import("@/lib/market-view");
-    expect(canSeeAmounts({ viewerId: "c", ...bet })).toBe(true);
-    expect(canSeeAmounts({ viewerId: "p1", ...bet })).toBe(true);
-    expect(canSeeAmounts({ viewerId: "x", ...bet })).toBe(false);
-    expect(canSeeAmounts({ viewerId: null, ...bet })).toBe(false);
-    expect(canSeeAmounts({ viewerId: undefined, ...bet })).toBe(false);
+    expect(canSeeAmounts({ viewerId: "p1", ...referee })).toBe(true);
+    expect(canSeeAmounts({ viewerId: "p2", ...referee })).toBe(true);
+    expect(canSeeAmounts({ viewerId: "member", ...referee })).toBe(false);
+    expect(canSeeAmounts({ viewerId: null, ...referee })).toBe(false);
+    expect(canSeeAmounts({ viewerId: undefined, ...referee })).toBe(false);
+  });
+
+  it("hides amounts from a creator who only organizes / referees the bet", async () => {
+    const { canSeeAmounts } = await import("@/lib/market-view");
+    expect(canSeeAmounts({ viewerId: "c", ...referee })).toBe(false);
+    expect(canSeeAmounts({ viewerId: "c", creatorId: "c", pickerIds: [] })).toBe(false);
+    // A side that merely contains the name isn't the creator ("Cameron" isn't "cam").
+    expect(canSeeAmounts({ viewerId: "c", ...referee, sides: ["Cameron", "TJ"] })).toBe(false);
+  });
+
+  it("shows amounts to a creator who is a side: a pick, a named participant or an outcome", async () => {
+    const { betSideNames, canSeeAmounts } = await import("@/lib/market-view");
+    expect(canSeeAmounts({ viewerId: "c", ...referee, pickerIds: ["c", "p1"] })).toBe(true);
+    const named = betSideNames(JSON.stringify({ template: "ANY", prompt: "me vs TJ at pool", participants: ["Cam", "TJ"], category: "games" }), ["Cam", "TJ"]);
+    expect(canSeeAmounts({ viewerId: "c", ...referee, sides: named })).toBe(true);
+    // Template inputs and spread labels: "cam -2" is cam's side.
+    expect(betSideNames({ template: "H2H", playerA: "cam", playerB: "TJ" })).toEqual(["cam", "TJ"]);
+    expect(canSeeAmounts({ viewerId: "c", ...referee, sides: betSideNames("{}", ["cam −2", "TJ +2"]) })).toBe(true);
+    // Being named doesn't let anyone else in: only the creator is matched by name.
+    expect(canSeeAmounts({ viewerId: "member", ...referee, sides: named })).toBe(false);
+    expect(betSideNames("not json")).toEqual([]);
   });
 
   it("gives outsiders a private slip: no amounts, units, win/lose or switch nudge", async () => {

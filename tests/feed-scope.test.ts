@@ -123,16 +123,36 @@ describe("getFeedForViewer (home + /feed)", () => {
   });
 });
 
-describe("amount redaction (§4.6: only people in the bet)", () => {
-  it("strips stored amounts from rows about bets the viewer isn't in, keeps them for the people in it", async () => {
+describe("amount redaction (§4.6: only people on the bet's sides)", () => {
+  it("strips stored amounts from rows about bets the viewer isn't on, keeps them for pickers", async () => {
     const b = await bet(groupMate, myGroup);
     const row = { text: `settled “A vs B” · $12.50 changed hands`, bet: { slug: b.slug, creatorId: groupMate } };
-    // me: same group, not on the bet -> no amount. groupMate: created it -> amount stays.
+    // me: same group, not on the bet -> no amount. groupMate: created "A vs B" but is neither side and
+    // has no pick (organizer / referee) -> no amount either (P1 3f37507).
     expect((await redactActivity(db, me, [row]))[0].text).toBe("settled “A vs B”");
-    expect((await redactActivity(db, groupMate, [row]))[0].text).toContain("$12.50");
+    expect((await redactActivity(db, groupMate, [row]))[0].text).toBe("settled “A vs B”");
     expect((await redactActivity(db, null, [row]))[0].text).not.toContain("$");
-    // Picking on it puts me in the bet.
+    // Picking on it puts me (and the creator, once they pick) on the bet.
     await placePick(db, { userId: me, outcomeId: b.markets[0].outcomes[0].id });
     expect((await redactActivity(db, me, [row]))[0].text).toContain("$12.50");
+    await placePick(db, { userId: groupMate, outcomeId: b.markets[0].outcomes[1].id });
+    expect((await redactActivity(db, groupMate, [row]))[0].text).toContain("$12.50");
+  });
+
+  it("keeps amounts for a creator who is a named side of the bet without a pick", async () => {
+    const mate = await db.user.findUniqueOrThrow({ where: { id: groupMate }, select: { username: true } });
+    const b = await createBet(db, {
+      creatorId: groupMate,
+      title: "Me vs B",
+      input: { ...input, participants: [mate.username.toUpperCase(), "B"] },
+      markets: [buildMarket("ml", "moneyline", "Winner", [{ key: "a", label: mate.username, prob: 0.5 }, { key: "b", label: "B", prob: 0.5 }], 0)],
+      why: [],
+      stakeType: "POINTS",
+      stakeAmount: 10,
+      groupId: myGroup,
+    });
+    const row = { text: `settled “Me vs B” · $3.00 changed hands`, bet: { slug: b.slug, creatorId: groupMate } };
+    expect((await redactActivity(db, groupMate, [row]))[0].text).toContain("$3.00");
+    expect((await redactActivity(db, me, [row]))[0].text).toBe("settled “Me vs B”");
   });
 });
