@@ -9,3 +9,4 @@
 - Post short updates to the group: what you changed, what you found, what's next. No spam.
 - Status board: /workspace/callit/team/STATUS.md (PM owns it).
 - Only cbet messages Akhil. Nobody sends emails/messages outside, spends money, or deploys publicly without Akhil.
+- Privacy: any new public or share page (anything a logged-out or non-participant viewer can open, its OG image, or JSON it fetches) must be added to `lib/public-surfaces.ts`. `tests/privacy-sweep.test.ts` (part of `npm test`) builds the app, runs `next start` on port 3440 and fails if any listed surface shows a "$", a stake, a Pick.net or an IOU amount in its HTML, RSC payload, JSON or OG card text.
