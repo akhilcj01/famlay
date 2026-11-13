@@ -195,7 +195,7 @@ const LEAGUES = /\b(nfl|nba|mlb|nhl|mls|wnba|ncaa|college football|college baske
 const PRONOUN_OPPONENT = /\b(?:vs\.?|v\.?|versus|against)\s+(him|her|them|this guy|that guy|this dude|that dude)\b/i;
 
 /** Words (and numbers other than the stated line, e.g. "21" in "game to 21") that describe an event. */
-function contentWords(text: string, ctx: BehaviorCtx): string[] {
+export function contentWords(text: string, ctx: BehaviorCtx): string[] {
   const names = new Set([ctx.me, ...(ctx.friends ?? [])].filter(Boolean).map((n) => n!.toLowerCase()));
   const line = statedNumber(text);
   const isLine = (w: string) => line != null && Math.abs(Number(w)) === Math.abs(Number(line));

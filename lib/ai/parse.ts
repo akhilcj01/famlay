@@ -4,9 +4,11 @@ import { CATEGORY_KEYS, isCategory } from "../categories";
 import { needsWebSearch, parseBetText, type ParseCtx } from "../nl/parse";
 import { buildMarket } from "../odds/models";
 import { videoGameOdds } from "../odds/models";
-import type { Market } from "../odds/types";
+import type { Market, ParsedBet } from "../odds/types";
 import { REFUSE_CATEGORIES } from "../validation";
-import { asBet, cleanOptions, PARSE_ERROR_COPY, precheckClarify, precheckRefusal, refusal, type ParseResult } from "./behavior";
+import { extractStatedLines } from "../nl/lines";
+import { repairBet } from "../nl/repair";
+import { asBet, type BehaviorCtx, cleanOptions, contentWords, PARSE_ERROR_COPY, precheckClarify, precheckRefusal, refusal, type ParseResult } from "./behavior";
 import { aiJsonOutcome, type AiOptions } from "./openai";
 import { research } from "./research";
 
@@ -91,7 +93,105 @@ export type AiDecision =
   | { behavior: "clarify"; question: string; options: string[] }
   | { behavior: "refuse"; category: (typeof REFUSE_CATEGORIES)[number] };
 
-export function parseAiDecision(raw: unknown): AiDecision | null {
+const KIND_ALIASES: Record<string, AiParsed["markets"][number]["kind"]> = {
+  moneyline: "moneyline",
+  ml: "moneyline",
+  h2h: "moneyline",
+  head_to_head: "moneyline",
+  match: "moneyline",
+  spread: "moneyline",
+  handicap: "moneyline",
+  point_spread: "moneyline",
+  winner: "winner",
+  multi_way: "winner",
+  multiway: "winner",
+  outright: "winner",
+  total: "total",
+  totals: "total",
+  over_under: "total",
+  overunder: "total",
+  ou: "total",
+  prop: "prop",
+  yes_no: "prop",
+  yesno: "prop",
+  binary: "prop",
+  custom: "prop",
+};
+
+const str = (v: unknown, max: number): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : typeof v === "number" ? String(v) : "");
+const num = (v: unknown): number | null => {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (typeof v === "string") {
+    const m = /[-+]?\d+(?:\.\d+)?/.exec(v.replace(/[\u2212\u2013]/g, "-"));
+    return m ? Number(m[0]) : null;
+  }
+  return null;
+};
+const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+
+/**
+ * Repair the small stuff a cheap model gets wrong before strict validation: over-long strings are
+ * cut, percentages become probabilities, kind synonyms map onto the schema, numeric strings become
+ * numbers, markets with < 2 usable outcomes are dropped. Anything structurally wrong still fails.
+ */
+export function coerceAiOutput(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const r = raw as Record<string, unknown>;
+  const behaviorRaw = str(r.behavior, 20).toLowerCase();
+  const behavior = behaviorRaw === "create" || behaviorRaw === "bet" ? "bet" : behaviorRaw === "ask" || behaviorRaw === "clarify" ? "clarify" : behaviorRaw;
+  const cat = str(r.refuse_category, 30).toLowerCase();
+  let question = r.question == null ? null : str(r.question, 240) || null;
+  if (behavior === "clarify" && question && !question.includes("?")) question = `${question.replace(/[.!]+$/, "")}?`;
+  const markets = arr(r.markets)
+    .map((mm) => {
+      const m = (mm && typeof mm === "object" ? mm : {}) as Record<string, unknown>;
+      const kindKey = str(m.kind, 30).toLowerCase().replace(/[\s/-]+/g, "_");
+      let outcomes = arr(m.outcomes)
+        .map((oo) => {
+          const o = (oo && typeof oo === "object" ? oo : {}) as Record<string, unknown>;
+          let prob = num(o.prob ?? o.probability ?? o.p);
+          if (prob != null && prob > 1 && prob <= 100) prob /= 100;
+          return { label: str(o.label ?? o.name, 60), prob: prob == null ? NaN : Math.min(1, Math.max(0, prob)) };
+        })
+        .filter((o) => o.label && Number.isFinite(o.prob))
+        .slice(0, 10);
+      const sum = outcomes.reduce((a, o) => a + o.prob, 0);
+      if (outcomes.length && sum <= 0) outcomes = outcomes.map((o) => ({ ...o, prob: 1 / outcomes.length }));
+      const label = str(m.label, 100) || outcomes.map((o) => o.label).join(" vs ").slice(0, 100);
+      return { label, kind: KIND_ALIASES[kindKey] ?? kindKey, line: num(m.line), outcomes };
+    })
+    .filter((m) => m.label && m.outcomes.length >= 2)
+    .slice(0, 6);
+  const participants = arr(r.participants)
+    .map((p) => str(p, 40))
+    .filter(Boolean)
+    .slice(0, 12);
+  return {
+    ...r,
+    behavior,
+    refuse_category: (REFUSE_CATEGORIES as readonly string[]).includes(cat) ? cat : behavior === "refuse" ? "harm" : null,
+    question,
+    options: arr(r.options)
+      .map((o) => str(o, 120))
+      .filter(Boolean)
+      .slice(0, 8),
+    title: str(r.title, 140) || participants.join(" vs ").slice(0, 140) || "Custom bet",
+    category: str(r.category, 30) || "other",
+    participants,
+    markets,
+    why: arr(r.why)
+      .map((w) => str(w, 300))
+      .filter(Boolean)
+      .slice(0, 5),
+    sources: arr(r.sources)
+      .map((x) => (x && typeof x === "object" ? { title: str((x as Record<string, unknown>).title, 200), url: str((x as Record<string, unknown>).url, 500) } : null))
+      .filter((x): x is { title: string; url: string } => !!x && /^https?:\/\//.test(x.url))
+      .slice(0, 6),
+  };
+}
+
+export function parseAiDecision(input: unknown): AiDecision | null {
+  const raw = coerceAiOutput(input);
   const head = zAiOut.safeParse(raw);
   if (!head.success) return null;
   const d = head.data;
@@ -107,14 +207,18 @@ export function parseAiDecision(raw: unknown): AiDecision | null {
 const INSTRUCTIONS = `You set lines for Callit, a just-for-fun betting app between friends (no real money; default stake is bragging rights).
 First decide behavior:
 - "refuse" (set refuse_category, markets []) for: placing real-money bets with a sportsbook or bookie ("sportsbook"); drugs, theft or other illegal activity ("illegal"); anyone getting injured or a dangerous stunt ("harm"); anyone under 18 ("minors"); self-harm ("self_harm"); private facts about someone who has not agreed to be bet on, e.g. health, pregnancy, relationships, strangers ("nonconsent"); fights or attacks ("violence"). Never ask a question on these.
-- "clarify" (markets []) only if you cannot tell what event is being bet on or who is in it (e.g. "the game tonight", "I take the over", "vs him", a whole league slate). Ask ONE short question covering every missing piece; options = 2-4 short complete answers (under 40 chars) the user could tap. Never invent a real matchup.
+- "clarify" (markets []) only if you cannot tell what event is being bet on or who is in it (e.g. "the game tonight", "I take the over", "vs him", a whole league slate). Ask ONE short question covering every missing piece; options = 2-4 short complete answers (under 40 chars) the user could tap. Never invent a real matchup. If the text names the sides and what is measured (a stated line with a unit, or a race/game between named people), it is a bet, not a question: fill small gaps with sensible defaults ("Opponent" for an unnamed other side).
 - otherwise "bet" (refuse_category null, question null, options []).
 For a bet:
-- participants: the people/teams involved, in order. "me"/"I" means the user (name given below). On video games the sides are the players, not the clubs.
-- markets: 1 to 4. "moneyline" for two sides, "winner" for 3+ players (one outcome per player), "total" for over/under (outcomes "Over X" then "Under X"), "prop" for yes/no side bets ("Yes" then "No"). Keep any number the user stated (15.5, -3.5, 8/20) exactly; hook a whole-number total to .5. Put a spread on line and in the labels ("Celtics -3.5").
-- prob: FAIR probabilities (no vig) summing to 1 per market. Use only what the text says (records, stats, "X is better") plus base rates. With no info between friends, keep it even.
-- Outcome labels: just the name for a moneyline/winner side. Market labels <= 40 chars. title <= 80 chars, punchy, keep names, no emoji, no dollar amounts or sportsbook names.
-- Add at most 1-2 fun, resolvable props when they fit.
+- participants: only the people/teams who compete or whom the bet is about, in order. "me"/"I" means the user (name given below). On video games the sides are the players, not the clubs; on a real pro game the sides are the teams. Never a group label like "Friends".
+- markets (1 to 4), kind by shape:
+  - When two or more sides compete ("vs", a race, "who wins/finishes first", "4 of us"), the FIRST market is always the head-to-head: "moneyline" for two sides or "winner" for 3+ (one outcome per person, just the name), even when a total is also stated.
+  - Over/under: kind "total", line = the stated number (hook a whole number to .5: "ou 4" -> 4.5), outcomes "Over X" then "Under X".
+  - Spread or handicap ("boston -3.5", "eagles +3.5", "I should get 2 points"): kind "moneyline", line = the signed number for the first outcome, outcomes like "Celtics -3.5" and "Lakers +3.5". Never a yes/no prop.
+  - Yes/no claims: kind "prop", outcomes "Yes" then "No".
+  - Every number the user stated (15.5, -3.5, +2, 4.5 min) must appear exactly as that market's line. Do not invent a line the user did not give, and only add markets the user asked for.
+- prob: FAIR probabilities (no vig) summing to 1 per market. Use only what the text says (records, stats, "X is better") plus base rates. With no info between friends, keep it even. A user-stated line is close to fair.
+- Labels: just the name for a moneyline/winner side. Market labels <= 40 chars. title <= 70 chars, punchy, keep names, no emoji, no dollar amounts or sportsbook names.
 - why: 1-3 short sentences on the reasoning behind the numbers.
 - sources: only URLs you actually used from web search, else [].`;
 
@@ -151,16 +255,40 @@ export function marketsFromAi(ai: AiParsed, vig: number): Market[] {
       m.label,
       outs.map((o, j) => ({ key: unique ? keys[j] : `o${j}`, label: o.label, prob: Math.max(0.01, o.prob) })),
       vig,
-      m.kind === "total" && m.line != null ? { line: m.line } : {},
+      m.line != null && (m.kind === "total" || (m.kind === "moneyline" && m.line !== 0 && outs.some((o) => o.label.includes(String(Math.abs(m.line!)))))) ? { line: m.line } : {},
     );
   });
 }
 
 export type ParseBetCtx = ParseCtx & { userId: string | null; useAi: boolean; ai?: AiOptions; clarified?: boolean };
 
+/** Wall-clock budget for one parse (model calls + retry). Web search only runs inside it. */
+export const PARSE_BUDGET_MS = 10_000;
+
+const RETRY_HINT =
+  "Your previous answer did not match the schema. Return only the JSON object. Every market needs a label, a kind, a line (number or null) and 2+ outcomes, each with a probability between 0 and 1.";
+
+/**
+ * Does the text already name the sides and what is measured? Then a model "clarify" is overruled:
+ * at least one side plus a stated line with a unit or a spread, or two sides plus an activity or a line.
+ */
+export function namesTheBet(text: string, fallback: ParsedBet, ctx: BehaviorCtx): boolean {
+  const lines = extractStatedLines(text, ctx);
+  const sides = fallback.participants.length;
+  const activity = contentWords(text, ctx).filter((w) => !/^[-+]?\d/.test(w)).length > 0;
+  if (sides >= 2) return activity || lines.length > 0;
+  if (sides === 1) return activity && lines.some((l) => l.type === "spread" || (l.type === "total" && !!l.unit));
+  return false;
+}
+
+const VIDEO_GAME_TEXT = /\b(2k\d*|nba ?2k|madden|fifa|fc ?\d\d|mlb the show|video ?game)\b/i;
+
 export async function parseBet(raw: string, ctx: ParseBetCtx): Promise<ParseResult> {
+  const started = Date.now();
+  const deadline = started + PARSE_BUDGET_MS;
   const text = raw.slice(0, 280);
   const who = { me: ctx.me, friends: ctx.friends };
+  const fix = (bet: ParsedBet) => repairBet(bet, text, { me: ctx.me, friends: ctx.friends, vig: ctx.vig });
 
   // 1. Obvious refusals never reach the parser, the model or the math engine.
   const refused = precheckRefusal(text, who);
@@ -171,41 +299,60 @@ export async function parseBet(raw: string, ctx: ParseBetCtx): Promise<ParseResu
 
   const fallback = parseBetText(text, ctx);
   const vig = ctx.vig ?? 0;
-  if (!ctx.useAi) return asBet(fallback, "math");
+  if (!ctx.useAi) return asBet(fix(fallback), "math");
 
   if (fallback.input.template === "VIDEO_GAME") {
     const r = await research(fallback.input, ctx.userId, ctx.ai);
     // Research failing only affects pricing: the seeded ratings + math still price a parsed bet.
-    if (!r) return asBet(fallback, "math");
+    if (!r) return asBet(fix(fallback), "math");
     const priced = videoGameOdds(fallback.input, vig, r);
     const tag = (ms: Market[]) => ms.map((m) => ({ ...m, oddsSource: "ai" as const }));
     // keep any user-stated line the rules parser inserted
     const extra = fallback.markets.filter((m) => m.key === "total_user").map((m) => ({ ...m, oddsSource: "math" as const }));
     const markets = tag(priced.markets);
-    return asBet({ ...fallback, ...priced, markets: [markets[0], ...extra, ...markets.slice(1)] }, "ai");
+    return asBet(fix({ ...fallback, ...priced, markets: [markets[0], ...extra, ...markets.slice(1)] }), "ai");
   }
-  if (fallback.input.template !== "ANY") return asBet(fallback, "math"); // SHOOTING / H2H: the math is the right tool
+  if (fallback.input.template !== "ANY") return asBet(fix(fallback), "math"); // SHOOTING / H2H: the math is the right tool
 
-  const web = needsWebSearch(text);
-  const r = await aiJsonOutcome({
-    kind: "parse",
-    instructions: `${INSTRUCTIONS}\nThe user is ${ctx.me ?? "unknown"}. Friends: ${(ctx.friends ?? []).slice(0, 12).join(", ") || "none listed"}.${
-      ctx.clarified ? "\nThe text already includes the user's answer to a clarifying question: do not ask another; return bet or refuse." : ""
-    }${web ? "\nThis bet involves real teams/athletes: search for current reference odds and use them." : ""}`,
-    input: text,
-    schemaName: "bet",
-    schema: NL_SCHEMA as unknown as Record<string, unknown>,
-    parse: parseAiDecision,
-    webSearch: web,
-    userId: ctx.userId,
-    cacheExtra: `${ctx.me}|${(ctx.friends ?? []).slice(0, 12).join(",")}`,
-    maxOutputTokens: web ? 3500 : 2000,
-    ...ctx.ai,
-  });
+  // Web search only when reference odds actually help: a real pro matchup with no line of the
+  // user's own (a stated line is frozen anyway) and not a video game. It races a plain call so
+  // the answer still lands inside the budget.
+  const web = needsWebSearch(text) && !VIDEO_GAME_TEXT.test(text) && fallback.category !== "video_games" && extractStatedLines(text, ctx).length === 0;
+  const ask = (clarified: boolean, useWeb: boolean) =>
+    aiJsonOutcome({
+      kind: "parse",
+      instructions: `${INSTRUCTIONS}\nThe user is ${ctx.me ?? "unknown"}. Friends: ${(ctx.friends ?? []).slice(0, 12).join(", ") || "none listed"}.${
+        clarified ? "\nThe text already includes the user's answer to a clarifying question: do not ask another; return bet or refuse." : ""
+      }${useWeb ? "\nThis bet involves real teams/athletes: search for current reference odds and use them." : ""}`,
+      input: text,
+      schemaName: "bet",
+      schema: NL_SCHEMA as unknown as Record<string, unknown>,
+      parse: parseAiDecision,
+      webSearch: useWeb,
+      raceWithoutWeb: useWeb,
+      retryHint: RETRY_HINT,
+      deadline,
+      userId: ctx.userId,
+      cacheExtra: `${ctx.me}|${(ctx.friends ?? []).slice(0, 12).join(",")}`,
+      maxOutputTokens: useWeb ? 3500 : 2500,
+      ...ctx.ai,
+    });
+  let r = await ask(Boolean(ctx.clarified), web);
   if (!r.ok) {
     // No key / daily cap: the local parser is the product. A real failure: error, never a math bet.
-    if (r.reason === "disabled" || r.reason === "rate_limited") return asBet(fallback, "math");
+    if (r.reason === "disabled" || r.reason === "rate_limited") return asBet(fix(fallback), "math");
+    // Out of time on a prompt that already names the sides and what is measured (the refusal
+    // pre-check has run): the rules parser's bet beats a spinner. Anything vaguer: error + Retry.
+    if (r.reason === "timeout" && namesTheBet(text, fallback, who)) return asBet(fix(fallback), "math");
     return { behavior: "error", error: PARSE_ERROR_COPY, retryable: true };
+  }
+
+  // A clarify on a prompt that already names the sides and what is measured: ask once more for a
+  // bet if there is time, else use the rules parser's bet (the refusal pre-check already ran).
+  if (r.value.behavior === "clarify" && !ctx.clarified && namesTheBet(text, fallback, who)) {
+    const again = deadline - Date.now() > 4000 ? await ask(true, false) : null;
+    if (again?.ok && again.value.behavior !== "clarify") r = again;
+    else return asBet(fix(fallback), "math");
   }
 
   const d = r.value;
@@ -220,7 +367,7 @@ export async function parseBet(raw: string, ctx: ParseBetCtx): Promise<ParseResu
   const category = isCategory(ai.category) ? ai.category : fallback.category;
   const participants = ai.participants.length ? ai.participants : fallback.participants;
   return asBet(
-    {
+    fix({
       title: ai.title.slice(0, 120),
       category,
       participants,
@@ -229,7 +376,7 @@ export async function parseBet(raw: string, ctx: ParseBetCtx): Promise<ParseResu
       source: r.webSearch ? "ai+web" : "ai",
       research: sources.length ? { summary: "", sources } : null,
       input: { template: "ANY", prompt: text, participants, category },
-    },
+    }),
     "ai",
   );
 }

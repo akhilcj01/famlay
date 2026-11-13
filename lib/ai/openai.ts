@@ -64,6 +64,18 @@ export type AiCall<T> = AiOptions & {
   userId?: string | null;
   /** Extra cache-key material (e.g. the day, for daily-rotating content). */
   cacheExtra?: string;
+  /**
+   * Wall-clock deadline (epoch ms) for the whole call, retries included. Each request's timeout is
+   * cut to what is left and the SDK's own retries are off, so the caller's latency stays bounded.
+   */
+  deadline?: number;
+  /** On a failed/invalid answer, retry once without web search (with this hint appended) if time is left. */
+  retryHint?: string;
+  /**
+   * With webSearch: also run the same request without the tool in parallel, and use the web answer
+   * only if it is valid and arrives before the deadline. Bounds latency at the cost of one cheap call.
+   */
+  raceWithoutWeb?: boolean;
 };
 
 export type AiResult<T> = { value: T; cached: boolean; webSearch: boolean; sources: Source[] };
@@ -71,13 +83,19 @@ export type AiResult<T> = { value: T; cached: boolean; webSearch: boolean; sourc
 type Cached<T> = { value: T; webSearch: boolean; sources: Source[] };
 
 /** Why an AI call produced no value. Only "error" / "invalid" mean the call genuinely failed. */
-export type AiFailure = "disabled" | "rate_limited" | "error" | "invalid";
+export type AiFailure = "disabled" | "rate_limited" | "error" | "invalid" | "timeout";
 export type AiOutcome<T> = ({ ok: true } & AiResult<T>) | { ok: false; reason: AiFailure };
 
 /** Like aiJsonOutcome, but collapses every failure to null (callers that always fall back to math). */
 export async function aiJson<T>(c: AiCall<T>): Promise<AiResult<T> | null> {
   const r = await aiJsonOutcome(c);
   return r.ok ? r : null;
+}
+
+class IncompleteError extends Error {
+  constructor(reason: string) {
+    super(`incomplete: ${reason}`);
+  }
 }
 
 export async function aiJsonOutcome<T>(c: AiCall<T>): Promise<AiOutcome<T>> {
@@ -107,11 +125,13 @@ export async function aiJsonOutcome<T>(c: AiCall<T>): Promise<AiOutcome<T>> {
     }
   }
 
-  const call = async (web: boolean) => {
+  const left = () => (c.deadline ? c.deadline - Date.now() : Infinity);
+  const call = async (web: boolean, instructions: string, signal?: AbortSignal) => {
+    const timeout = Math.max(500, Math.min(web ? 60_000 : 30_000, left()));
     const res = await openai().responses.create(
       {
         model,
-        instructions: c.instructions,
+        instructions,
         input: c.input,
         reasoning: { effort: "low" },
         max_output_tokens: c.maxOutputTokens ?? (web ? 3000 : 1600),
@@ -120,10 +140,10 @@ export async function aiJsonOutcome<T>(c: AiCall<T>): Promise<AiOutcome<T>> {
         ...(web ? { tools: [{ type: "web_search" as const, search_context_size: "low" as const }], tool_choice: "required" as const } : {}),
         store: false,
       },
-      { timeout: web ? 60_000 : 30_000 },
+      { timeout, ...(signal ? { signal } : {}), ...(c.deadline ? { maxRetries: 0 } : {}) },
     );
     if (c.onUsage && res.usage) c.onUsage({ inputTokens: res.usage.input_tokens ?? 0, outputTokens: res.usage.output_tokens ?? 0, webSearch: web });
-    if (res.status === "incomplete") throw new Error(`incomplete: ${res.incomplete_details?.reason ?? "unknown"}`);
+    if (res.status === "incomplete") throw new IncompleteError(res.incomplete_details?.reason ?? "unknown");
     const sources: Source[] = [];
     for (const item of res.output) {
       if (item.type !== "message") continue;
@@ -138,23 +158,60 @@ export async function aiJsonOutcome<T>(c: AiCall<T>): Promise<AiOutcome<T>> {
     return { text: res.output_text, sources };
   };
 
-  try {
+  type Attempt = { ok: true; value: T; sources: Source[]; web: boolean } | { ok: false; reason: "error" | "invalid"; toolError?: boolean };
+  const attempt = async (web: boolean, instructions = c.instructions, signal?: AbortSignal): Promise<Attempt> => {
     let out: { text: string; sources: Source[] };
-    let usedWeb = Boolean(c.webSearch);
     try {
-      out = await call(usedWeb);
+      out = await call(web, instructions, signal);
     } catch (e) {
-      if (!usedWeb) throw e;
-      // Some small models don't support the web_search tool; retry once without it.
-      console.warn("[ai] web search call failed, retrying without tools:", e instanceof Error ? e.message : e);
-      usedWeb = false;
-      out = await call(false);
+      if (!signal?.aborted) console.warn(`[ai] ${c.kind}${web ? " (web)" : ""} failed:`, e instanceof Error ? e.message : e);
+      // An answer cut off by the token cap is a malformed answer: worth one retry.
+      return { ok: false, reason: e instanceof IncompleteError ? "invalid" : "error", toolError: web && !(e instanceof IncompleteError) };
     }
-    const value = c.parse(JSON.parse(out.text));
+    let json: unknown;
+    try {
+      json = JSON.parse(out.text);
+    } catch {
+      console.warn(`[ai] ${c.kind}: model output was not JSON`);
+      return { ok: false, reason: "invalid" };
+    }
+    const value = c.parse(json);
     if (!value) {
       console.warn(`[ai] ${c.kind}: model output failed validation`);
       return { ok: false, reason: "invalid" };
     }
+    return { ok: true, value, sources: out.sources, web };
+  };
+
+  try {
+    let res: Attempt;
+    if (c.webSearch && c.raceWithoutWeb) {
+      const ac = new AbortController();
+      const webP = attempt(true, c.instructions, ac.signal);
+      const plain = await attempt(false);
+      const wait = Math.max(0, Number.isFinite(left()) ? left() : 60_000);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const web = await Promise.race([webP, new Promise<null>((r) => (timer = setTimeout(() => r(null), wait)))]);
+      clearTimeout(timer);
+      if (web?.ok) res = web;
+      else {
+        ac.abort();
+        res = plain;
+      }
+    } else if (c.webSearch) {
+      res = await attempt(true);
+      // Some small models don't support the web_search tool; retry once without it.
+      if (!res.ok && res.toolError && left() > 2500) res = await attempt(false);
+    } else {
+      res = await attempt(false);
+    }
+    // One cheap retry without web search when the answer was malformed (or the call failed) and time is left.
+    if (!res.ok && c.retryHint != null && left() > 2500) res = await attempt(false, `${c.instructions}\n${c.retryHint}`);
+    // Out of time (the caller's budget ran out mid-call) is reported apart from a real failure.
+    if (!res.ok) return { ok: false, reason: res.reason === "error" && c.deadline && left() <= 250 ? "timeout" : res.reason };
+    const usedWeb = res.web;
+    const value = res.value;
+    const out = { sources: res.sources };
     const sources = out.sources.slice(0, 4);
     const payload: Cached<unknown> = { value, webSearch: usedWeb, sources };
     if (c.noCache) return { ok: true, value, cached: false, webSearch: usedWeb, sources };
