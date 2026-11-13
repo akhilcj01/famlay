@@ -28,6 +28,9 @@ function fromEnv(raw: string | undefined): string | null {
   }
 }
 
+/** Dev server (port 3100) reached as either loopback name, e.g. by the QA harness on 127.0.0.1. Development only. */
+export const DEV_LOOPBACK_HOSTS = ["localhost:3100", "127.0.0.1:3100"] as const;
+
 export const isLoopbackHost = (hostname: string) => LOOPBACK_RE.test(hostname);
 
 /**

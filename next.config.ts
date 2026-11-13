@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
-import { PHASE_PRODUCTION_BUILD, PHASE_PRODUCTION_SERVER } from "next/constants";
-import { checkPublicAppUrl, deployIntended } from "./lib/app-url";
+import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_BUILD, PHASE_PRODUCTION_SERVER } from "next/constants";
+import { DEV_LOOPBACK_HOSTS, checkPublicAppUrl, deployIntended } from "./lib/app-url";
 
 const appHost = (() => {
   try {
@@ -70,7 +70,26 @@ const nextConfig: NextConfig = {
   },
 };
 
+/**
+ * Dev only: the QA harness drives the dev server at 127.0.0.1:3100 while NEXT_PUBLIC_APP_URL says
+ * localhost:3100. Allow both (and the app host) for dev resources (HMR, chunks) and Server Actions.
+ */
+function devConfig(): NextConfig {
+  const appHostname = appHost ? new URL(`http://${appHost}`).hostname : null;
+  return {
+    ...nextConfig,
+    allowedDevOrigins: [...new Set(["127.0.0.1", "localhost", ...(appHostname ? [appHostname] : [])])],
+    experimental: {
+      ...nextConfig.experimental,
+      serverActions: {
+        ...nextConfig.experimental?.serverActions,
+        allowedOrigins: [...new Set([...(appHost ? [appHost] : []), ...DEV_LOOPBACK_HOSTS])],
+      },
+    },
+  };
+}
+
 export default function config(phase: string): NextConfig {
   assertPublicAppUrl(phase);
-  return nextConfig;
+  return phase === PHASE_DEVELOPMENT_SERVER ? devConfig() : nextConfig;
 }

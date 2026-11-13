@@ -1,5 +1,6 @@
 import "server-only";
 import { headers } from "next/headers";
+import { DEV_LOOPBACK_HOSTS } from "./app-url";
 
 /**
  * CSRF defence in depth. Next.js already rejects Server Actions whose Origin doesn't match the
@@ -26,6 +27,8 @@ function allowedHosts(h: Headers): Set<string> {
       /* ignore */
     }
   }
+  // Dev only: localhost:3100 and 127.0.0.1:3100 are the same dev server (QA harness uses 127.0.0.1).
+  if (process.env.NODE_ENV === "development") for (const dh of DEV_LOOPBACK_HOSTS) hosts.add(dh);
   return hosts;
 }
 
