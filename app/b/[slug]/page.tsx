@@ -5,6 +5,8 @@ import { notFound } from "next/navigation";
 import { BetBoard } from "@/components/BetBoard";
 import { Celebrate } from "@/components/Celebrate";
 import { DebtList } from "@/components/DebtList";
+import { InviteLanding, type InviteHold } from "@/components/invite/InviteLanding";
+import { InviteClosed, InviteLocked } from "@/components/invite/InviteStates";
 import type { PendingLine } from "@/components/LinePanel";
 import { Live } from "@/components/Live";
 import { LeadMarket } from "@/components/market/LeadMarket";
@@ -16,13 +18,16 @@ import { ShareButton } from "@/components/ShareBar";
 import { getCurrentUser } from "@/lib/auth";
 import { APP } from "@/lib/config";
 import { CLOSED_LINE_STATUSES, canUnmarkPaid, participantsOf } from "@/lib/bets";
+import { coldStartIdeas } from "@/lib/cold-start";
 import { prisma } from "@/lib/db";
+import { readHoldNonceHash } from "@/lib/hold-cookie";
+import { ensureShareToken, holdStateFor, resolveInviter, tokenMatches } from "@/lib/invite";
 import { categoryText, fmtOdds, fmtSideLabel, minus, settleRuleText, shortDate, sourceTagLabel, stakeSummary, streakText, whySourceLabel } from "@/lib/market-view";
 import { sparkPoints } from "@/lib/odds/live";
 import { storedOddsSource } from "@/lib/odds/source";
 import type { Research } from "@/lib/odds/types";
 import { betCardPath, shareMetadata, SHARE_ROBOTS } from "@/lib/og";
-import { IOU_DISCLAIMER, formatStake, isIouStake } from "@/lib/stakes";
+import { IOU_DISCLAIMER, STAKES, formatStake, isIouStake, isStakeType } from "@/lib/stakes";
 import { rivalStreaksFor, streakLabel } from "@/lib/stats";
 import { absoluteUrl, appUrl } from "@/lib/url";
 import { cn, safeJson, timeAgo } from "@/lib/util";
@@ -58,9 +63,17 @@ async function load(slug: string) {
   });
 }
 
-export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+type SP = { new?: string; pick?: string; s?: string | string[]; i?: string | string[]; in?: string };
+/** The invite token, if the URL carries one (`?s=`). "" for a malformed repeat, undefined for none. */
+const inviteToken = (sp: SP) => (sp.s === undefined ? undefined : typeof sp.s === "string" ? sp.s : "");
+const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : null);
+
+export async function generateMetadata({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<SP> }): Promise<Metadata> {
   const { slug } = await params;
-  const bet = await prisma.bet.findUnique({ where: { slug }, select: { title: true, status: true, updatedAt: true } });
+  const token = inviteToken(await searchParams);
+  const bet = await prisma.bet.findUnique({ where: { slug }, select: { title: true, status: true, updatedAt: true, shareToken: true } });
+  // A dead invite link says nothing about the bet (or whether the slug exists).
+  if (token !== undefined && (!bet || !tokenMatches(bet.shareToken, token))) return { title: "This link is closed", robots: SHARE_ROBOTS };
   if (!bet) return { title: "Bet not found", robots: SHARE_ROBOTS };
   const done = bet.status === "SETTLED" || bet.status === "VOID";
   return shareMetadata({
@@ -78,11 +91,22 @@ function names(xs: string[]): string {
   return `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 }
 
-export default async function BetPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ new?: string; pick?: string }> }) {
+/** Stake type only, never an amount (invite landing, §4.12). */
+function inviteStake(stakeType: string): { chip: string; iou: string | null } {
+  if (!isStakeType(stakeType) || stakeType === "POINTS") return { chip: "For bragging rights", iou: null };
+  return { chip: STAKES[stakeType].label, iou: isIouStake(stakeType) ? IOU_DISCLAIMER : null };
+}
+
+export default async function BetPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<SP> }) {
   const { slug } = await params;
-  const { new: isNew, pick } = await searchParams;
-  const [bet, me, shareUrl] = await Promise.all([load(slug), getCurrentUser(), absoluteUrl(`/b/${slug}`)]);
+  const sp = await searchParams;
+  const { new: isNew, pick } = sp;
+  const token = inviteToken(sp);
+  const [bet, me] = await Promise.all([load(slug), getCurrentUser()]);
+  // Invite link (R13): a bad, rotated or missing token -- or an unknown slug -- is one closed state.
+  if (token !== undefined && (!bet || !tokenMatches(bet.shareToken, token))) return <InviteClosed signedIn={!!me} />;
   if (!bet) notFound();
+  const invite = token !== undefined;
 
   const why = safeJson<string[]>(bet.why, []);
   const research = safeJson<Research | null>(bet.research, null);
@@ -95,6 +119,11 @@ export default async function BetPage({ params, searchParams }: { params: Promis
   /** §4.6: creator, pickers and the bet's group see amounts; public-link visitors don't. */
   const insider = !!me && (participantIds.includes(me.id) || !!groupMember);
   const isParticipant = !!me && participantIds.includes(me.id);
+
+  // Share links carry the invite token (+ who shared it) for people on the bet; a visitor who came
+  // in on a valid token can forward it, but without an inviter.
+  const shareToken = insider ? await ensureShareToken(prisma, bet.id) : invite ? token : null;
+  const shareUrl = await absoluteUrl(shareToken ? `/b/${slug}?s=${shareToken}${insider && me ? `&i=${encodeURIComponent(me.username)}` : ""}` : `/b/${slug}`);
 
   const active = bet.markets.filter((m) => m.status === "ACTIVE");
   const offeredById: Record<string, string> = {};
@@ -126,6 +155,79 @@ export default async function BetPage({ params, searchParams }: { params: Promis
       })),
     };
   });
+
+  // ---- Invite landing (DIRECTION §4.12 A) ----
+  let inviteBoard: { token: string; oneTap: boolean; expired: boolean; heldOutcomeId: string | null } | null = null;
+  if (invite && token) {
+    const activeMarkets = bet.markets.filter((m) => m.status === "ACTIVE");
+    // State 5: locked before you joined. Never a pick; share-safe names and sides only.
+    if (!open && !isParticipant && !isCreator) {
+      const seen = new Set<string>();
+      const takers = activeMarkets.flatMap((m) =>
+        m.picks
+          .filter((p) => (seen.has(p.userId) ? false : (seen.add(p.userId), true)))
+          .map((p) => ({ id: p.user.id, username: p.user.username, side: fmtSideLabel(m.outcomes.find((o) => o.id === p.outcomeId)?.label ?? "a side") })),
+      );
+      const idea = coldStartIdeas({ inviteCategory: bet.category, count: 3 })[0];
+      const compose = idea ? `/new?q=${encodeURIComponent(idea.prompt)}&go=1` : "/new";
+      return (
+        <InviteLocked
+          title={bet.title}
+          takers={takers}
+          makeHref={me ? compose : `/welcome?mode=signup&next=${encodeURIComponent(compose)}`}
+          resultHref={bet.status === "SETTLED" ? `/b/${slug}` : null}
+          signedIn={!!me}
+        />
+      );
+    }
+    const held = await holdStateFor(prisma, { betId: bet.id, shareToken: token, nonceHash: await readHoldNonceHash() });
+    if (!me && open && markets[0]) {
+      // States 1-4, logged out.
+      const lead = markets[0];
+      const inviterName = one(sp.i);
+      const inviter = await resolveInviter(prisma, bet, inviterName);
+      const notes: Record<string, string> = {};
+      for (const o of lead.outcomes) {
+        const byInviter = inviter && o.pickers.some((p) => p.id === inviter.id);
+        if (byInviter) notes[o.id] = `${inviter.username} took ${fmtSideLabel(o.label)}`;
+        else if (o.pickers.length) notes[o.id] = `${o.pickers.length} already on this side`;
+      }
+      const stake = inviteStake(bet.stakeType);
+      const initialHold: InviteHold =
+        held.state === "held" && held.hold.marketId === lead.id
+          ? { state: "held", holdId: held.hold.id, outcomeId: held.hold.outcomeId, expiresAt: held.hold.expiresAt.toISOString() }
+          : held.state === "expired"
+            ? { state: "expired" }
+            : { state: "pick" };
+      return (
+        <InviteLanding
+          slug={slug}
+          token={token}
+          inviter={inviter}
+          inviterParam={inviter ? inviterName : null}
+          title={bet.title}
+          stakeChip={stake.chip}
+          iouNote={stake.iou}
+          market={lead}
+          notes={notes}
+          moreLines={markets.length - 1}
+          initialHold={initialHold}
+          serverNow={Date.now()}
+        />
+      );
+    }
+    // State 6: signed in. The standard D2 page; with no pick yet, one tap locks.
+    const hasPick = bet.markets.some((m) => m.picks.some((p) => p.userId === me?.id));
+    inviteBoard = {
+      token,
+      oneTap: !!me && open && !isCreator && !hasPick,
+      expired: held.state === "expired" && !hasPick && open,
+      heldOutcomeId: held.state === "held" && !hasPick ? held.hold.outcomeId : null,
+    };
+  }
+  const joinedMarket = sp.in === "1" ? markets.find((m) => m.myOutcomeId) : undefined;
+  const joinedSide = joinedMarket?.outcomes.find((o) => o.id === joinedMarket.myOutcomeId)?.label;
+  const offerGroup = isCreator && !bet.groupId && me ? (await prisma.groupMember.count({ where: { userId: me.id } })) === 0 : false;
 
   const pendingLines: PendingLine[] = bet.markets
     .filter((m) => m.status === "PROPOSED")
@@ -204,7 +306,7 @@ export default async function BetPage({ params, searchParams }: { params: Promis
         )}
         {bet.settleMode === "VOTE" && <span className="hidden text-micro text-ink-3 min-[400px]:inline">Group vote</span>}
         <span className="ml-auto">
-          <ShareButton url={shareUrl} title={bet.title} imageUrl={imageUrl} defaultOpen={isNew === "1"} />
+          <ShareButton url={shareUrl} title={bet.title} imageUrl={imageUrl} defaultOpen={isNew === "1"} betId={bet.id} canReset={isCreator} offerGroup={offerGroup} defaultGroupName={me ? `${me.username.slice(0, 31)}'s group` : ""} />
         </span>
       </div>
 
@@ -385,7 +487,9 @@ export default async function BetPage({ params, searchParams }: { params: Promis
         shareUrl={shareUrl}
         title={bet.title}
         imageUrl={imageUrl}
-        initialPick={pick ?? null}
+        initialPick={inviteBoard?.oneTap ? null : (pick ?? null)}
+        invite={inviteBoard}
+        initialToast={joinedSide ? `You're in on ${fmtSideLabel(joinedSide)}.` : null}
         before={header}
         after={after}
       />

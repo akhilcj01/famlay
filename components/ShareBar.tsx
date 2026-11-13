@@ -1,8 +1,10 @@
 "use client";
 
-import { CheckIcon, CopyIcon, ExportIcon } from "@phosphor-icons/react";
+import { CheckIcon, CopyIcon, ExportIcon, UsersThreeIcon } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "framer-motion";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { createGroupAndSendAction, rotateShareTokenAction } from "@/app/actions";
 import { DUR, EASE_OUT } from "@/lib/motion";
 import { Sheet } from "./market/Sheet";
 
@@ -161,8 +163,56 @@ export function ShareBar({ url, title, imageUrl, highlight = false }: { url: str
  * Bet page share: an icon button in the header that opens a sheet with the card preview,
  * Copy link and native Share. `defaultOpen` right after a bet is posted from the composer.
  */
-export function ShareButton({ url, title, imageUrl, defaultOpen = false }: { url: string; title: string; imageUrl?: string; defaultOpen?: boolean }) {
+export function ShareButton({
+  url: initialUrl,
+  title,
+  imageUrl,
+  defaultOpen = false,
+  betId,
+  canReset = false,
+  offerGroup = false,
+  defaultGroupName = "",
+}: {
+  url: string;
+  title: string;
+  imageUrl?: string;
+  defaultOpen?: boolean;
+  betId?: string;
+  /** creator: "Reset link" rotates the invite token (old links close, held picks clear) */
+  canReset?: boolean;
+  /** creator with no group yet: "Create group and send" (§4.12 B), one confirm, default name */
+  offerGroup?: boolean;
+  defaultGroupName?: string;
+}) {
   const [open, setOpen] = useState(defaultOpen);
+  const [url, setUrl] = useState(initialUrl);
+  useEffect(() => setUrl(initialUrl), [initialUrl]);
+  const router = useRouter();
+  const [busy, start] = useTransition();
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const sendToGroup = () =>
+    betId &&
+    start(async () => {
+      const r = await createGroupAndSendAction(betId);
+      if (r.error || !r.group) setNote(r.error ?? "Couldn't create the group.");
+      else {
+        setSentTo(r.group.name);
+        router.refresh();
+      }
+    });
+  const reset = () =>
+    betId &&
+    start(async () => {
+      const r = await rotateShareTokenAction(betId);
+      setConfirmReset(false);
+      if (r.error || !r.url) setNote(r.error ?? "Couldn't reset the link.");
+      else {
+        setUrl(r.url);
+        setNote("New link ready. Old links now show “This link is closed.”");
+      }
+    });
   useEffect(() => {
     // Drop ?new=1 so a reload doesn't reopen the sheet.
     if (!defaultOpen) return;
@@ -183,9 +233,54 @@ export function ShareButton({ url, title, imageUrl, defaultOpen = false }: { url
           // eslint-disable-next-line @next/next/no-img-element
           <img src={imageUrl} alt={`Share card: ${title}`} className="mt-4 aspect-[1200/630] w-full rounded-[10px] border border-line bg-surface-2 object-cover" />
         )}
+        {(offerGroup || sentTo) && betId && (
+          <div className="mt-4" aria-live="polite">
+            {sentTo ? (
+              <p className="flex items-center gap-2 text-label text-ink">
+                <CheckIcon size={16} weight="bold" aria-hidden />
+                Sent to {sentTo}. Add friends with the link.
+              </p>
+            ) : (
+              <button
+                type="button"
+                onClick={sendToGroup}
+                disabled={busy}
+                className="press flex h-[52px] w-full items-center justify-center gap-2 rounded-[10px] bg-ink text-body font-semibold text-bg disabled:opacity-60"
+              >
+                <UsersThreeIcon size={18} weight="bold" aria-hidden />
+                {busy ? "Creating…" : "Create group and send"}
+              </button>
+            )}
+            {!sentTo && <p className="mt-1.5 text-center text-label text-ink-3">Starts “{defaultGroupName}”. Rename it any time.</p>}
+          </div>
+        )}
         <div className="mt-4">
           <ShareActions url={url} title={title} imageUrl={imageUrl} />
         </div>
+        {canReset && betId && (
+          <div className="mt-4 border-t border-line pt-3 text-label text-ink-2">
+            {confirmReset ? (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span>Old links stop working and held picks are cleared.</span>
+                <button type="button" onClick={reset} disabled={busy} className="min-h-11 font-semibold text-no">
+                  {busy ? "Resetting…" : "Reset link"}
+                </button>
+                <button type="button" onClick={() => setConfirmReset(false)} className="min-h-11 font-semibold text-ink-2 hover:text-ink">
+                  Keep it
+                </button>
+              </div>
+            ) : (
+              <button type="button" onClick={() => setConfirmReset(true)} className="min-h-11 hover:text-ink">
+                Reset link
+              </button>
+            )}
+          </div>
+        )}
+        {note && (
+          <p className="mt-2 text-label text-ink-2" role="status">
+            {note}
+          </p>
+        )}
       </Sheet>
     </>
   );

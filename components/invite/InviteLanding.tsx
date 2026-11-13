@@ -1,0 +1,350 @@
+"use client";
+
+import { SignInIcon } from "@phosphor-icons/react";
+import { motion, useReducedMotion } from "framer-motion";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useActionState, useCallback, useEffect, useId, useMemo, useState, useTransition } from "react";
+import { holdPickAction, signInAction, signUpAction, type ActionResult } from "@/app/actions";
+import { MarketTile } from "@/components/market/MarketTile";
+import { Monogram } from "@/components/market/Monogram";
+import { Sheet } from "@/components/market/Sheet";
+import type { MarketView } from "@/components/market/types";
+import { fmtSideLabel } from "@/lib/market-view";
+import { DUR } from "@/lib/motion";
+import { cn } from "@/lib/util";
+
+export type InviteHold = { state: "pick" } | { state: "held"; holdId: string; outcomeId: string; expiresAt: string } | { state: "expired" };
+
+/** "Expires in 23h 59m": whole minutes, no seconds, no urgency (§4.12 motion). */
+export function expiresIn(expiresAt: string | Date, now: number): string {
+  const ms = Math.max(0, new Date(expiresAt).getTime() - now);
+  const m = Math.floor(ms / 60_000);
+  return `Expires in ${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+}
+
+/**
+ * The logged-out invite landing on /b/{slug}?s={token} (DIRECTION §4.12 A, states 1-4).
+ * Tap a side -> a 24h server-side hold + the sign-up sheet over the bet. "Create account" (tap 2)
+ * redeems the hold inside signUpAction. Sign in flips the sheet and keeps the hold.
+ */
+export function InviteLanding({
+  slug,
+  token,
+  inviter,
+  inviterParam,
+  title,
+  stakeChip,
+  iouNote,
+  market,
+  notes,
+  moreLines,
+  initialHold,
+  serverNow,
+}: {
+  slug: string;
+  token: string;
+  inviter: { id: string; username: string } | null;
+  /** the raw ?i= value, carried into sign-up so friend_joined can credit the inviter */
+  inviterParam: string | null;
+  title: string;
+  stakeChip: string;
+  iouNote: string | null;
+  market: MarketView;
+  notes: Record<string, string>;
+  moreLines: number;
+  initialHold: InviteHold;
+  serverNow: number;
+}) {
+  const router = useRouter();
+  const reduce = useReducedMotion();
+  const [hold, setHold] = useState<InviteHold>(initialHold);
+  const [pendingSide, setPendingSide] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<null | "signup" | "signin">(null);
+  const [holdError, setHoldError] = useState<string | null>(null);
+  const [announce, setAnnounce] = useState("");
+  const [holding, startHold] = useTransition();
+  const [now, setNow] = useState(serverNow);
+
+  // Countdown: about once a minute.
+  useEffect(() => {
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+
+  const selected = pendingSide ?? (hold.state === "held" ? hold.outcomeId : null);
+  const side = useMemo(() => {
+    const o = market.outcomes.find((x) => x.id === selected);
+    return o ? fmtSideLabel(o.label) : null;
+  }, [market.outcomes, selected]);
+
+  const tapSide = useCallback(
+    (outcomeId: string) => {
+      setHoldError(null);
+      setPendingSide(outcomeId);
+      setSheet("signup");
+      startHold(async () => {
+        const r = await holdPickAction({ slug, token, outcomeId, inviter: inviterParam ?? undefined, localHour: new Date().getHours() });
+        if ("error" in r && r.error) {
+          setHoldError("Couldn't hold your pick. Try again.");
+          setPendingSide(null);
+          return;
+        }
+        if (r.state === "held") {
+          setHold({ state: "held", holdId: r.hold.id, outcomeId: r.hold.outcomeId, expiresAt: r.hold.expiresAt });
+          setPendingSide(null);
+        } else {
+          // locked, invalid (rotated) or already signed in: the server page knows which state to show.
+          setSheet(null);
+          router.refresh();
+        }
+      });
+    },
+    [slug, token, inviterParam, router],
+  );
+
+  const closeSheet = useCallback(() => {
+    setSheet(null);
+    if (hold.state === "held") setAnnounce("Your pick is held for 24 hours.");
+  }, [hold.state]);
+
+  const next = `/b/${slug}?s=${encodeURIComponent(token)}${inviterParam ? `&i=${encodeURIComponent(inviterParam)}` : ""}`;
+
+  return (
+    <div data-invite-landing className="lg:-mx-14 lg:w-[560px]">
+      {/* Top-right "Sign in" sits in the app header slot (the header's Join is hidden on this page). */}
+      <div className="pointer-events-none fixed inset-x-0 top-0 z-40">
+        <div className="mx-auto flex h-[52px] max-w-md items-center justify-end px-4 lg:max-w-[1040px]">
+          <button type="button" onClick={() => setSheet("signin")} className="pointer-events-auto flex h-11 items-center gap-1.5 text-label font-semibold text-ink hover:text-ink-2">
+            <SignInIcon size={18} aria-hidden />
+            Sign in
+          </button>
+        </div>
+      </div>
+
+      <p className="flex items-center gap-2.5 text-body">
+        {inviter ? <Monogram id={inviter.id} name={inviter.username} size={32} /> : <span className="h-8 w-8 rounded-[9px] bg-surface-2" aria-hidden />}
+        <span>{inviter ? `${inviter.username} invited you` : "A friend invited you"}</span>
+      </p>
+
+      <div className="raised mt-4 rounded-[14px] border border-line bg-surface-1">
+        <div className="px-4 pt-4">
+          <h1 className="title-lg line-clamp-3">{title}</h1>
+          <p className="mt-3 flex flex-wrap items-center gap-2">
+            <span className="rounded-[6px] border border-line px-2 py-1 text-micro text-ink">{stakeChip}</span>
+            {iouNote && <span className="text-micro text-ink-3">{iouNote}</span>}
+          </p>
+        </div>
+        <MarketTile market={market} open selectedOutcomeId={selected} onPick={holding ? undefined : tapSide} notes={notes} hideMeta className="pt-3" />
+      </div>
+      {moreLines > 0 && <p className="mt-2 text-label text-ink-3">{moreLines === 1 ? "1 more line" : `${moreLines} more lines`} on the bet once you&apos;re in.</p>}
+
+      <div className="mt-4 min-h-[64px]" aria-live="polite">
+        {holdError ? (
+          <p className="text-label text-no">{holdError}</p>
+        ) : hold.state === "held" && side ? (
+          <motion.div initial={reduce ? { opacity: 0 } : { opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: DUR[3] }}>
+            <p className="text-body">
+              Your pick: <span className="font-semibold">{side}</span> — lock it with an account
+            </p>
+            <p className="mt-1 text-label text-ink-2">
+              Your pick is held for 24h · <span className="num">{expiresIn(hold.expiresAt, now)}</span>
+            </p>
+            {!sheet && (
+              <button type="button" onClick={() => setSheet("signup")} className="press mt-3 h-11 w-full rounded-[10px] bg-ink text-label font-semibold text-bg">
+                Lock in {side}
+              </button>
+            )}
+          </motion.div>
+        ) : hold.state === "expired" && !pendingSide ? (
+          <div>
+            <p className="text-body">This hold expired.</p>
+            <p className="mt-1 text-label text-ink-2">Pick a side again.</p>
+          </div>
+        ) : (
+          <p className="text-body text-ink-2">Pick a side to lock it in.</p>
+        )}
+        <p className="sr-only">{announce}</p>
+      </div>
+
+      {hold.state !== "held" && (
+        <button type="button" onClick={() => setSheet("signup")} className="mt-1 min-h-11 text-label text-ink-2 underline decoration-line-strong underline-offset-2 hover:text-ink">
+          Create account first
+        </button>
+      )}
+
+      <p className="mt-6 text-micro text-ink-3">For fun and IOU tracking only — no real-money gambling.</p>
+
+      <AuthSheet
+        mode={sheet}
+        onMode={setSheet}
+        onClose={closeSheet}
+        side={side}
+        holdId={hold.state === "held" && !pendingSide ? hold.holdId : undefined}
+        holding={holding}
+        expiresAt={hold.state === "held" ? hold.expiresAt : null}
+        now={now}
+        next={next}
+        slug={slug}
+        token={token}
+        inviterParam={inviterParam}
+      />
+    </div>
+  );
+}
+
+const field = "mt-1.5 h-12 w-full rounded-[10px] border border-line bg-surface-2 px-3.5 text-body outline-none focus:border-ink";
+
+/**
+ * The account sheet over the bet (§4.12 state 2). Username, Email, Password (8+); no avatar.
+ * "That email already has an account" flips to sign-in with the email and the hold kept.
+ */
+function AuthSheet({
+  mode,
+  onMode,
+  onClose,
+  side,
+  holdId,
+  holding,
+  expiresAt,
+  now,
+  next,
+  slug,
+  token,
+  inviterParam,
+}: {
+  mode: null | "signup" | "signin";
+  onMode: (m: "signup" | "signin") => void;
+  onClose: () => void;
+  side: string | null;
+  holdId?: string;
+  holding: boolean;
+  expiresAt: string | null;
+  now: number;
+  next: string;
+  slug: string;
+  token: string;
+  inviterParam: string | null;
+}) {
+  const [upState, upAction, upPending] = useActionState<ActionResult, FormData>(signUpAction, undefined);
+  const [inState, inAction, inPending] = useActionState<ActionResult, FormData>(signInAction, undefined);
+  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
+  const [hour, setHour] = useState("");
+  const [flipped, setFlipped] = useState(false);
+  const id = useId();
+  useEffect(() => setHour(String(new Date().getHours())), []);
+
+  // Existing email: flip to sign-in, keep the email and the hold.
+  useEffect(() => {
+    if (upState?.code === "email_taken") {
+      setFlipped(true);
+      onMode("signin");
+    }
+  }, [upState, onMode]);
+
+  const signup = mode === "signup";
+  const pending = signup ? upPending : inPending;
+  const state = signup ? upState : inState;
+  const error = signup ? state?.error : (state?.error ?? (flipped ? "That email already has an account. Sign in instead." : null));
+  const title = side ? (signup ? `Lock in ${side} — create your account` : `Lock in ${side} — sign in`) : signup ? "Create your account" : "Sign in";
+  const busy = pending || holding;
+
+  const hidden = (
+    <>
+      <input type="hidden" name="next" value={next} />
+      {holdId && <input type="hidden" name="holdId" value={holdId} />}
+      <input type="hidden" name="inviteSlug" value={slug} />
+      <input type="hidden" name="inviteToken" value={token} />
+      {inviterParam && <input type="hidden" name="inviter" value={inviterParam} />}
+      {hour && <input type="hidden" name="localHour" value={hour} />}
+    </>
+  );
+
+  return (
+    <Sheet open={mode !== null} onClose={onClose} title={title} variant="dialog">
+      {side && <p className="text-label text-ink-2">{signup ? "Your pick locks in when you create your account." : "Your pick locks in when you sign in."}</p>}
+      {side && expiresAt && (
+        <p className="mt-1 text-label text-ink-2" aria-live="polite">
+          Your pick is held for 24h · <span className="num">{expiresIn(expiresAt, now)}</span>
+        </p>
+      )}
+      <form key={mode ?? "x"} action={signup ? upAction : inAction} className="mt-4 space-y-4">
+        {hidden}
+        {signup && (
+          <label className="block" htmlFor={`${id}-u`}>
+            <span className="text-label font-semibold">Username</span>
+            <input
+              id={`${id}-u`}
+              name="username"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              required
+              minLength={2}
+              maxLength={20}
+              autoComplete="username"
+              data-autofocus
+              className={field}
+            />
+          </label>
+        )}
+        <label className="block" htmlFor={`${id}-e`}>
+          <span className="text-label font-semibold">Email</span>
+          <input
+            id={`${id}-e`}
+            name="email"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+            autoComplete="email"
+            inputMode="email"
+            {...(!signup ? { "data-autofocus": true } : {})}
+            className={field}
+          />
+        </label>
+        <label className="block" htmlFor={`${id}-p`}>
+          <span className="text-label font-semibold">Password{signup ? " (8+)" : ""}</span>
+          <input
+            id={`${id}-p`}
+            name="password"
+            type="password"
+            required
+            minLength={signup ? 8 : 1}
+            maxLength={128}
+            autoComplete={signup ? "new-password" : "current-password"}
+            className={field}
+          />
+        </label>
+        {error && (
+          <p className="rounded-[10px] bg-no-tint px-3 py-2 text-label text-no" role="alert">
+            {error}
+          </p>
+        )}
+        <button disabled={busy} className={cn("press h-[52px] w-full rounded-[10px] bg-ink text-body font-semibold text-bg disabled:opacity-60")}>
+          {pending ? "One sec…" : holding ? "Holding your pick…" : signup ? "Create account" : "Sign in"}
+        </button>
+        <p className="text-center text-label text-ink-2">
+          {signup ? "Have an account? " : "New here? "}
+          <button type="button" onClick={() => onMode(signup ? "signin" : "signup")} className="min-h-11 font-semibold text-ink underline decoration-line-strong underline-offset-2">
+            {signup ? "Sign in" : "Create account"}
+          </button>
+        </p>
+        {signup && (
+          <p className="text-center text-micro leading-relaxed text-ink-3">
+            By joining you agree to the{" "}
+            <Link href="/terms" className="underline">
+              Terms
+            </Link>{" "}
+            and{" "}
+            <Link href="/privacy" className="underline">
+              Privacy Policy
+            </Link>
+            . For fun and IOU tracking only — no real-money gambling.
+          </p>
+        )}
+      </form>
+    </Sheet>
+  );
+}

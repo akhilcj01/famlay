@@ -244,3 +244,9 @@ input[type="range"] {
   .live-dot, .skeleton { animation: none; }
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* Invite landing (DIRECTION §4.12): pre-auth, so no bottom nav and the header's Join gives way to "Sign in". */
+body:has([data-invite-landing]) [data-bottom-nav],
+body:has([data-invite-landing]) [data-header-join] {
+  display: none;
+}

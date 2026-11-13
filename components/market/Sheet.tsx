@@ -22,11 +22,27 @@ export function useIsDesktop(query = "(min-width: 768px)") {
   return match;
 }
 
-export function Sheet({ open, onClose, title, children, footer }: { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode }) {
+export function Sheet({
+  open,
+  onClose,
+  title,
+  children,
+  footer,
+  variant = "drawer",
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  children: ReactNode;
+  footer?: ReactNode;
+  /** desktop: "drawer" slides in from the right; "dialog" is a centered 400px dialog over the dimmed page (invite sign-up, §4.12) */
+  variant?: "drawer" | "dialog";
+}) {
   const reduce = useReducedMotion();
   const desktop = useIsDesktop();
-  const off = desktop ? { x: "100%" } : { y: "100%" };
-  const on = desktop ? { x: 0 } : { y: 0 };
+  const dialog = variant === "dialog";
+  const off = desktop ? (dialog ? { opacity: 0, scale: 0.97 } : { x: "100%" }) : { y: "100%" };
+  const on = desktop ? (dialog ? { opacity: 1, scale: 1 } : { x: 0 }) : { y: 0 };
   const id = useId();
   const panel = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(null);
@@ -35,7 +51,9 @@ export function Sheet({ open, onClose, title, children, footer }: { open: boolea
     if (!open) return;
     opener.current = document.activeElement;
     const t = setTimeout(() => {
-      const el = panel.current?.querySelector<HTMLElement>("[data-autofocus], input, textarea, button:not([data-close])");
+      const el =
+        panel.current?.querySelector<HTMLElement>("[data-autofocus]") ??
+        panel.current?.querySelector<HTMLElement>("input:not([type=hidden]), textarea, button:not([data-close])");
       (el ?? panel.current)?.focus();
     }, 30);
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -66,7 +84,11 @@ export function Sheet({ open, onClose, title, children, footer }: { open: boolea
             aria-modal="true"
             aria-labelledby={id}
             tabIndex={-1}
-            className="raised absolute inset-x-0 bottom-0 flex max-h-[88dvh] flex-col rounded-t-[14px] border-t border-line bg-surface-1 outline-none md:inset-y-0 md:left-auto md:right-0 md:max-h-none md:w-[420px] md:rounded-none md:border-l md:border-t-0"
+            className={
+              dialog
+                ? "raised absolute inset-x-0 bottom-0 flex max-h-[88dvh] flex-col rounded-t-[14px] border-t border-line bg-surface-1 outline-none md:inset-x-auto md:bottom-auto md:left-1/2 md:top-1/2 md:max-h-[85dvh] md:w-[400px] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-[14px] md:border"
+                : "raised absolute inset-x-0 bottom-0 flex max-h-[88dvh] flex-col rounded-t-[14px] border-t border-line bg-surface-1 outline-none md:inset-y-0 md:left-auto md:right-0 md:max-h-none md:w-[420px] md:rounded-none md:border-l md:border-t-0"
+            }
             initial={reduce ? { opacity: 0 } : off}
             animate={reduce ? { opacity: 1 } : on}
             exit={reduce ? { opacity: 0 } : { ...off, transition: { duration: DUR[3], ease: EASE_IN } }}

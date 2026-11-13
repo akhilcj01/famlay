@@ -3,7 +3,9 @@
 import { CheckIcon, ExportIcon, PlusIcon } from "@phosphor-icons/react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
+import { invitePickAction } from "@/app/actions";
 import { DUR, EASE_OUT } from "@/lib/motion";
 import { BLANK_LINE, LineSheet, PendingLines, draftFrom, type LineDraft, type PendingLine } from "./LinePanel";
 import { MarketTile } from "./market/MarketTile";
@@ -38,6 +40,8 @@ export function BetBoard({
   title,
   imageUrl,
   initialPick,
+  invite,
+  initialToast,
   before,
   after,
 }: {
@@ -60,6 +64,10 @@ export function BetBoard({
   title: string;
   imageUrl: string;
   initialPick?: string | null;
+  /** signed-in visitor on a valid invite token (§4.12 state 6): one tap locks, no slip */
+  invite?: { token: string; oneTap: boolean; expired: boolean; heldOutcomeId: string | null } | null;
+  /** e.g. "You're in on Over 3.5." after a held pick locked at sign-up */
+  initialToast?: string | null;
   before?: ReactNode;
   after?: ReactNode;
 }) {
@@ -72,7 +80,20 @@ export function BetBoard({
     return m && o && !m.myOutcomeId ? { marketId: m.id, outcomeId: o.id, seenOdds: o.odds } : null;
   });
   const [ticket, setTicket] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(initialToast ?? null);
+  const router = useRouter();
+  const [locking, startLock] = useTransition();
+  const [lockingId, setLockingId] = useState<string | null>(null);
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  useEffect(() => {
+    // Drop ?in=1 so a reload doesn't replay the toast.
+    if (!initialToast) return;
+    const u = new URL(window.location.href);
+    if (u.searchParams.has("in")) {
+      u.searchParams.delete("in");
+      window.history.replaceState(window.history.state, "", u.pathname + u.search + u.hash);
+    }
+  }, [initialToast]);
   const [sheet, setSheet] = useState<{ draft: LineDraft; counter: PendingLine | null } | null>(null);
   const { share } = useShareLink(shareUrl, title, imageUrl);
 
@@ -100,10 +121,24 @@ export function BetBoard({
       const m = markets.find((x) => x.id === marketId);
       const o = m?.outcomes.find((x) => x.id === outcomeId);
       if (!m || !o || !open || m.myOutcomeId || m.result) return;
+      if (invite?.oneTap) {
+        // Invite, signed in, no pick yet: the tap is the lock.
+        if (locking) return;
+        setInviteError(null);
+        setLockingId(outcomeId);
+        startLock(async () => {
+          const r = await invitePickAction({ slug, token: invite.token, outcomeId, localHour: new Date().getHours() });
+          setLockingId(null);
+          if ("ok" in r) setToast(`You're in on ${r.side}.`);
+          else if ("error" in r) setInviteError(r.error);
+          router.refresh();
+        });
+        return;
+      }
       setTicket(null);
       setSel((s) => (s?.outcomeId === outcomeId ? null : { marketId, outcomeId, seenOdds: o.odds }));
     },
-    [markets, open],
+    [markets, open, invite, locking, slug, router],
   );
 
   const offeredFor = (m: MarketView): OfferedLine[] =>
@@ -118,13 +153,26 @@ export function BetBoard({
 
   const list = (
     <div className="mt-6">
+      {invite?.oneTap && (
+        <div className="mb-3" aria-live="polite">
+          {invite.expired ? (
+            <>
+              <p className="text-body">This hold expired.</p>
+              <p className="mt-1 text-label text-ink-2">Pick a side again.</p>
+            </>
+          ) : (
+            <p className="text-body text-ink-2">{locking ? "Locking it in…" : "Pick a side to lock it in."}</p>
+          )}
+          {inviteError && <p className="mt-1 text-label text-no">{inviteError}</p>}
+        </div>
+      )}
       {isCreator && pending.length > 0 && <h2 className="mb-2 title-md">Waiting on you</h2>}
       <PendingLines lines={pending} isCreator={isCreator} open={open} creatorName={creatorName} onCounter={(l) => setSheet({ draft: draftFrom({ ...l, outcomes: l.outcomes }), counter: l })} onToast={setToast} />
       <div className={pending.length ? "mt-3" : ""}>
         <div className="raised divide-y divide-line rounded-[14px] border border-line bg-surface-1">
           {markets.map((m) => (
             <div key={m.id}>
-              <MarketTile market={m} open={open} meId={meId} offeredById={offeredById[m.id]} selectedOutcomeId={sel?.outcomeId} onPick={(oid) => pick(m.id, oid)} dimmed={status === "VOID"}>
+              <MarketTile market={m} open={open} meId={meId} offeredById={offeredById[m.id]} selectedOutcomeId={invite?.oneTap ? (lockingId ?? invite.heldOutcomeId) : sel?.outcomeId} onPick={(oid) => pick(m.id, oid)} dimmed={status === "VOID"}>
                 {open && (
                   <PriceLadder
                     market={m}

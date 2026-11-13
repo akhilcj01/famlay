@@ -75,7 +75,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 </Link>
               </div>
             ) : (
-              <Link href="/welcome" className="press flex h-9 items-center rounded-[10px] bg-ink px-3 text-label font-semibold text-bg">
+              <Link href="/welcome" data-header-join className="press flex h-9 items-center rounded-[10px] bg-ink px-3 text-label font-semibold text-bg">
                 Join
               </Link>
             )}

@@ -22,6 +22,8 @@ export function MarketTile({
   dimmed,
   meId,
   offeredById,
+  notes,
+  hideMeta,
   children,
   className,
 }: {
@@ -32,6 +34,10 @@ export function MarketTile({
   dimmed?: boolean;
   meId?: string | null;
   offeredById?: string | null;
+  /** per-outcome note under the label (invite landing: "TJ took this side") */
+  notes?: Record<string, string>;
+  /** hide the source tag (invite landing keeps only the settle rule) */
+  hideMeta?: boolean;
   children?: ReactNode;
   className?: string;
 }) {
@@ -95,13 +101,14 @@ export function MarketTile({
             locked={market.myOutcomeId === o.id}
             disabled={!canPick}
             state={settled && market.result !== "PUSH" ? (market.result === o.key ? "won" : "lost") : null}
+            note={notes?.[o.id]}
             onPick={canPick ? () => onPick?.(o.id) : undefined}
           />
         ))}
       </div>
 
       <div className="mt-2 space-y-1.5">
-        <SourceTag label={market.sourceTag} />
+        {!hideMeta && <SourceTag label={market.sourceTag} />}
         <SettleRule text={market.rule} />
       </div>
       {children}

@@ -20,6 +20,7 @@ export function OutcomeRow({
   locked,
   disabled,
   state,
+  note,
   onPick,
 }: {
   outcome: OutcomeView;
@@ -29,6 +30,8 @@ export function OutcomeRow({
   disabled?: boolean;
   /** settled state of this outcome */
   state?: "won" | "lost" | null;
+  /** a quiet line under the label, e.g. "TJ took this side" on an invite */
+  note?: string | null;
   onPick?: () => void;
 }) {
   const move = moveFromHistory(outcome.history, outcome.prob);
@@ -41,6 +44,7 @@ export function OutcomeRow({
             <span className="truncate text-body font-semibold">{fmtSideLabel(outcome.label)}</span>
             {state === "won" && <span className="shrink-0 rounded-[4px] border border-yes/60 px-1 text-micro font-semibold text-yes">WON</span>}
           </div>
+          {note && <p className="mt-0.5 truncate text-label text-ink-2">{note}</p>}
           <div className="mt-1 flex h-5 items-center gap-2">
             <AvatarStack people={outcome.pickers} />
             {move && <Sparkline values={outcome.history} height={16} className="w-14" label={`${outcome.label} price history`} />}
