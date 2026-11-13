@@ -343,3 +343,63 @@ describe("web search is never attached for gpt-5-nano (parse, odds research, the
     expect(sdk.bodies.some(hasWebTool)).toBe(true);
   });
 });
+
+/**
+ * Cold-start tile "fc26-corners-cards" (lib/bet-catalog.json) with the model timing out: the
+ * "Model line" draft keeps every market the tile states (DIRECTION §4.11): the O/U 8.5 corners
+ * total AND the red-card yes/no, with people on the sides (the user and "A friend"), never clubs.
+ */
+describe("catalog tile on AI timeout: FC 26, O/U 8.5 corners and will there be a red card", () => {
+  const FC_TILE = "FC 26, O/U 8.5 corners and will there be a red card";
+
+  async function tileWithTimeout(id: string) {
+    const { catalogTemplate, A_FRIEND } = await import("@/lib/catalog-bet");
+    const { parseCatalogTemplate } = await import("@/lib/ai/parse");
+    const t = catalogTemplate(id)!;
+    vi.useFakeTimers();
+    sdk.create = hangThenTimeout;
+    const p = parseCatalogTemplate(t.prompt, { me: "Zoe", friends: [], otherSide: A_FRIEND, userId: null, useAi: true, ai: { noCache: true, noDailyCap: true } });
+    await vi.advanceTimersByTimeAsync(PARSE_BUDGET_MS + 2_000);
+    return { prompt: t.prompt, r: bet(await p) };
+  }
+
+  it("is the catalog's exact text", async () => {
+    const { catalogTemplate } = await import("@/lib/catalog-bet");
+    expect(catalogTemplate("fc26-corners-cards")?.prompt).toBe(FC_TILE);
+  });
+
+  it("keeps the corners total and the red-card yes/no, sides are people", async () => {
+    const { r } = await tileWithTimeout("fc26-corners-cards");
+    expect(sdk.bodies.length).toBeGreaterThan(0); // the model really was asked, and timed out
+    isModelLineDraft(r);
+
+    const totals = r.markets.filter((m) => m.kind === "total");
+    expect(totals).toHaveLength(1);
+    expect(totals[0].line).toBe(8.5);
+    expect(totals[0].label).toMatch(/corners/i);
+    expect(totals[0].label).not.toMatch(/goals/i);
+    expect(totals[0].outcomes.map((o) => o.label)).toEqual(["Over 8.5", "Under 8.5"]);
+
+    const red = r.markets.filter((m) => /red card/i.test(m.label));
+    expect(red).toHaveLength(1);
+    expect(red[0].outcomes.map((o) => o.label)).toEqual(["Yes", "No"]);
+    expect(red[0].outcomes[0].prob).toBeLessThan(0.5); // a red card is rare: No is the favourite
+
+    // Sides: the user and "A friend". No club, no "Opponent" placeholder, no example name.
+    expect(r.participants).toEqual(["Zoe", "A friend"]);
+    for (const m of r.markets.filter((x) => x.kind === "moneyline")) expect(m.outcomes.map((o) => o.label)).toEqual(["Zoe", "A friend"]);
+    const shown = [r.title, ...r.participants, ...r.markets.flatMap((m) => [m.label, ...m.outcomes.map((o) => o.label)])].join(" | ");
+    expect(shown).not.toMatch(/Opponent|Barcelona|Madrid|Arsenal|City|\b(AJ|Rishi|TJ|Akhil)\b/);
+  });
+
+  it("the timeout draft is exactly the rules draft (so the no-model all-tiles test covers timeouts)", async () => {
+    const { parseCatalogTemplate } = await import("@/lib/ai/parse");
+    const { A_FRIEND } = await import("@/lib/catalog-bet");
+    for (const id of ["fc26-corners-cards", "watch-soccer-match"]) {
+      const { prompt, r } = await tileWithTimeout(id);
+      vi.useRealTimers();
+      const rules = await parseCatalogTemplate(prompt, { me: "Zoe", friends: [], otherSide: A_FRIEND, userId: null, useAi: false });
+      expect(JSON.parse(JSON.stringify(r)), id).toEqual(JSON.parse(JSON.stringify(rules)));
+    }
+  });
+});

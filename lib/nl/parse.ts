@@ -16,6 +16,7 @@ import { buildMarket, h2hOdds, pooledRate, resolveTeam, shootingOdds, shrinkRate
 import type { TeamRating } from "../odds/teams";
 import type { BetInput, H2HInput, Market, ParsedBet, Research, ShootingInput, VideoGameInput } from "../odds/types";
 import { extractStatedLines, type StatedTotal } from "./lines";
+import { PRO_TEAM_LIST, type ProTeam } from "./proteams";
 import {
   assignTeams,
   BTTS_ASK,
@@ -326,14 +327,17 @@ export function statedTotal(key: string, ou: NonNullable<Extracted["ou"]>, vig: 
 
 /**
  * The two people of an FC / FIFA head-to-head, or null when the bet is not one: an FC text (or a
- * video game naming two clubs) with exactly two people, or two clubs and at most one person (the
- * user, else "Opponent", fills the open seat). Clubs never fill a seat (eval-012/063-066).
+ * video game naming two clubs) with exactly two people, or at most one person and either two clubs
+ * or an FC market fcPeopleBet prices (a red card / penalty / own goal..., both teams to score, first
+ * to score, "my 88 rated squad vs his 91"): the user, else "Opponent", fills the open seat ("FC 26, O/U 8.5 corners and will there
+ * be a red card" is still you vs a friend). Clubs never fill a seat (eval-012/063-066).
  */
 function fcSides(x: Extracted, ctx: ParseCtx): string[] | null {
   const fc = FC_TEXT.test(x.text) || (x.videoGame && x.teams.length >= 2);
   if (!fc || x.stats.length >= 2 || x.record) return null;
   const people = [...x.participants];
-  if (x.teams.length >= 2 && people.length < 2) {
+  const fcAsk = FC_TEXT.test(x.text) && (fcEvent(x.text) != null || BTTS_ASK.test(x.text) || FIRST_SCORE.test(x.text) || x.squads != null);
+  if ((x.teams.length >= 2 || fcAsk) && people.length < 2) {
     if (ctx.me && !people.includes(ctx.me)) people.unshift(ctx.me);
     if (people.length < 2) people.push("Opponent");
     if (people.length < 2) people.unshift("Player A");
@@ -483,10 +487,11 @@ function fcPeopleBet(x: Extracted, people: string[], title: string, ctx: ParseCt
     why.push(edge === 0 ? `No edge given, so ${a} vs ${b} opens even. A draw pushes.` : `${a} ${formatPct(g.pA)}, ${b} ${formatPct(1 - g.pA)}; a draw pushes.`);
   }
   if (x.ou) {
-    markets.push(statedTotal("total", { ...x.ou, unit: x.ou.unit || "goals" }, vig));
-    const t = markets[markets.length - 1];
-    t.label = `Total goals ${x.ou.line}`;
-    why.push(`O/U ${x.ou.line} goals is your number, treated as the fair line.`);
+    // A goals line unless the text names another count ("O/U 8.5 corners" stays corners).
+    const unit = x.ou.unit || "goals";
+    markets.push(statedTotal("total", { ...x.ou, unit }, vig));
+    if (/^goals?$/i.test(unit)) markets[markets.length - 1].label = `Total goals ${x.ou.line}`;
+    why.push(`O/U ${x.ou.line} ${unit} is your number, treated as the fair line.`);
   }
 
   const game = /\bfc ?(\d\d)\b/i.exec(x.text);
@@ -505,6 +510,61 @@ function fcPeopleBet(x: Extracted, people: string[], title: string, ctx: ParseCt
   return { markets, why, input };
 }
 
+const THREE_WAY = /\b(?:3|three)[- ]?way\b/i;
+const NAME = String.raw`[\p{Lu}][\p{L}\p{N}.'’-]*(?:\s+[\p{Lu}][\p{L}\p{N}.'’-]*){0,2}`;
+const VS_PAIR = new RegExp(String.raw`(?:^|[,;]\s*)(${NAME})\s+(?:vs\.?|v\.?|versus|at|@)\s+(${NAME})`, "u");
+/** A typical full-game total per league: the draft's line when the text asks for "the under" with no number. */
+const LEAGUE_TOTAL: Record<ProTeam["league"], number> = { nfl: 44.5, nba: 224.5, mlb: 8.5, nhl: 6.5 };
+const TOTAL_WORD = /\b(over|under|total|o\s*\/\s*u)\b/i;
+
+/**
+ * A matchup between two real teams with no people on the sides ("Cowboys at Eagles this Sunday",
+ * "City vs Arsenal, 3-way"): two pro teams the text names (lib/nl/proteams.ts), or any "A vs B" pair
+ * when the text asks for a 3-way result. Never a video game (there the people are the sides), and
+ * never beside a stated spread.
+ */
+function teamMatchup(x: Extracted, ctx: ParseCtx): { a: string; b: string; threeWay: boolean; league: ProTeam["league"] | null } | null {
+  if (x.videoGame || FC_TEXT.test(x.text) || x.participants.length >= 2 || x.stats.length || x.record) return null;
+  // A stated spread ("I will take Boston -3.5") already has its own path (repair builds it).
+  if (extractStatedLines(x.text, ctx).some((l) => l.type === "spread")) return null;
+  const threeWay = THREE_WAY.test(x.text);
+  const pros = [...new Map(proMentions(x.text).map((m) => [m.key, m])).values()];
+  if (pros.length >= 2) {
+    const team = PRO_TEAM_LIST.find((t) => t.nickname === pros[0].label);
+    return { a: pros[0].label, b: pros[1].label, threeWay, league: team?.league ?? null };
+  }
+  const m = threeWay ? VS_PAIR.exec(x.text) : null;
+  return m ? { a: m[1].trim(), b: m[2].trim(), threeWay, league: null } : null;
+}
+
+/** "I throw at least one" -> "Zoe throws at least one" (third person once the user has a name). */
+function asSubject(clause: string, me: string | undefined): string {
+  const m = /^i\s+(\S+)(.*)$/i.exec(clause);
+  if (!m || !me) return cap(clause);
+  const v = m[1].toLowerCase();
+  const verb = /(?:s|sh|ch|x|z)$/.test(v) ? `${v}es` : `${v}s`;
+  return `${me} ${verb}${m[2]}`;
+}
+
+const CLAIM = /^(?:can\s+)?(we|i|our team|my team)\s+(?:still\s+)?(win|wins|finish|throw|beat|clear|break|make|hit|get)\b/i;
+
+/**
+ * Extra yes/no markets the text states next to its main market: a first-person claim in its own
+ * clause ("our team wins", "can we finish top 10", "I throw at least one", "I beat Akhil's score").
+ * Only beside a real market (a stated line, a winner), never as the bet itself, and never the clause
+ * that holds the line.
+ */
+function statedClaims(text: string, me: string | undefined): string[] {
+  const out: string[] = [];
+  for (const raw of text.split(/\s*(?:[,;]|\band\b)\s*/i)) {
+    const c = raw.trim().replace(/[.!?]+$/, "");
+    if (!CLAIM.test(c) || TOTAL_WORD.test(c)) continue;
+    const label = asSubject(c.replace(/^can\s+/i, ""), me);
+    if (!out.includes(label)) out.push(label);
+  }
+  return out.slice(0, 2);
+}
+
 export function parseBetText(raw: string, ctx: ParseCtx = {}, opts: { research?: Research | null } = {}): ParsedBet {
   const x = extract(raw, ctx);
   const vig = ctx.vig ?? 0;
@@ -515,6 +575,7 @@ export function parseBetText(raw: string, ctx: ParseCtx = {}, opts: { research?:
   let people: string[] | null = null;
   const [pA, pB] = x.participants;
   const fcPeople = fcSides(x, ctx);
+  const matchup = fcPeople ? null : teamMatchup(x, ctx);
 
   // 1) Shooting challenge with stats -> binomial model
   if (x.stats.length >= 2) {
@@ -582,7 +643,67 @@ export function parseBetText(raw: string, ctx: ParseCtx = {}, opts: { research?:
     input = r.input;
     people = fcPeople;
   }
-  // 4) Generic: winner market among N players, or a yes/no claim, plus any stated line.
+  // 4) Two real teams, nobody named on the sides: the result (2-way, or 3-way with the draw), the
+  //    asked total (the stated number, else a typical one for the league), both teams to score.
+  else if (matchup) {
+    const { a, b } = matchup;
+    if (matchup.threeWay) {
+      markets.push(
+        buildMarket(
+          "result",
+          "winner",
+          "Result (3-way)",
+          [
+            { key: "a", label: a, prob: 0.37 },
+            { key: "draw", label: "Draw", prob: 0.26 },
+            { key: "b", label: b, prob: 0.37 },
+          ],
+          vig,
+        ),
+      );
+      why.push(`3-way: ${a}, a draw or ${b}. With no odds given it opens near a typical match (draw about 26%).`);
+    } else {
+      markets.push(
+        buildMarket(
+          "ml",
+          "moneyline",
+          "Winner",
+          [
+            { key: "a", label: a, prob: 0.5 },
+            { key: "b", label: b, prob: 0.5 },
+          ],
+          vig,
+        ),
+      );
+      why.push(`${a} vs ${b} with no odds given opens even. Edit the line to the price you want.`);
+    }
+    if (x.ou) {
+      markets.push(statedTotal("total", x.ou, vig));
+      why.push(`O/U ${x.ou.line} is your number, treated as the fair line.`);
+    } else if (matchup.league && TOTAL_WORD.test(x.text)) {
+      const line = LEAGUE_TOTAL[matchup.league];
+      markets.push(statedTotal("total", { line, unit: "points", of: null }, vig));
+      markets[markets.length - 1].label = `Total ${line}`;
+      why.push(`No number given for the total, so it opens at ${line}, a typical ${matchup.league.toUpperCase()} game. Edit it to your line.`);
+    }
+    if (BTTS_ASK.test(x.text)) {
+      markets.push(
+        buildMarket(
+          "btts",
+          "prop",
+          "Both teams score",
+          [
+            { key: "yes", label: "Yes", prob: 0.5 },
+            { key: "no", label: "No", prob: 0.5 },
+          ],
+          vig,
+        ),
+      );
+    }
+    input = { template: "ANY", prompt: x.text, participants: [a, b], category: x.category };
+    people = [a, b];
+  }
+  // 5) Generic: winner market among N players, or a yes/no claim, plus any stated line.
   else {
     let people = [...x.participants];
     if (x.nPlayers && people.length < x.nPlayers) {
@@ -715,6 +836,25 @@ export function parseBetText(raw: string, ctx: ParseCtx = {}, opts: { research?:
         vig,
       ),
     );
+  }
+  // A claim stated next to a real market ("O/U 8.5 turns, our team wins") is its own yes/no.
+  if (markets.length && !markets.some((m) => m.kind === "custom")) {
+    for (const [i, label] of statedClaims(x.text, ctx.me).entries()) {
+      if (markets.some((m) => m.label.toLowerCase() === label.toLowerCase())) continue;
+      const p = YES_PRIOR[x.category];
+      markets.push(
+        buildMarket(
+          `claim${i ? i + 1 : ""}`,
+          "prop",
+          label,
+          [
+            { key: "yes", label: "Yes", prob: p },
+            { key: "no", label: "No", prob: 1 - p },
+          ],
+          vig,
+        ),
+      );
+    }
   }
   if (x.category === "eating" && x.participants.length >= 2 && markets.length < 3) {
     markets.push(

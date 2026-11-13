@@ -20,6 +20,9 @@ const BY_ID = new Map<string, CatalogEntry>((catalog.templates as CatalogEntry[]
 
 export const A_FRIEND = "A friend";
 
+/** The seat the rules parser fills when a 1v1 prompt names nobody else (lib/nl/parse.ts fcSides). */
+const OPPONENT = "Opponent";
+
 /** The example people catalog prompts are written with. The first one stands for the user. */
 export const EXAMPLE_PEOPLE = ["AJ", "Rishi", "TJ", "Akhil"] as const;
 
@@ -105,5 +108,8 @@ export function examplePeopleMap(bet: Relabelable, a: { me: string; otherSide: s
       otherUsed = true;
     } else map[n] = `Friend ${extra++}`;
   }
+  // The rules parser's empty seat ("Opponent", e.g. an FC prompt naming nobody) is the other side too.
+  // (Repair drops it from participants as a non-name, so look for it in the labels.)
+  if (!otherUsed && a.otherSide !== OPPONENT && !(a.keep ?? []).includes(OPPONENT) && new RegExp(`(?<![\\p{L}\\p{N}])${OPPONENT}(?![\\p{L}\\p{N}])`, "u").test(hay)) map[OPPONENT] = a.otherSide;
   return map;
 }

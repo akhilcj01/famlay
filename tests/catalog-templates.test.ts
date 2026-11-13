@@ -201,6 +201,60 @@ describe("catalog tiles never ask a question", () => {
     expect(templatePromptFor(ref.tryInsteadId!, ref.tryInstead, { me: ME, friends: ["Maya"] })).toBe(ref.tryInstead);
   });
 
+  /**
+   * Every catalog tile that states more than one market keeps all of them in the draft a model
+   * timeout falls back to (DIRECTION §4.11). On timeout parseBet returns exactly the rules draft
+   * (tests/ai-fallback.test.ts proves that with the model mocked to time out), so this checks the
+   * rules path for each tile. Each entry: a market matched by kind + label, optional line and sides.
+   */
+  describe("multi-market tiles keep every stated market on AI timeout (rules draft)", () => {
+    type Want = { kind?: string; label?: RegExp; line?: number; sides?: string[] };
+    const STATED: Record<string, Want[]> = {
+      "fc26-corners-cards": [{ kind: "total", label: /corners/i, line: 8.5 }, { kind: "prop", label: /red card/i, sides: ["Yes", "No"] }, { kind: "moneyline", sides: [ME, A_FRIEND] }],
+      "fc26-both-teams-score": [{ label: /both teams score/i, sides: ["Yes", "No"] }, { kind: "total", line: 3.5 }],
+      "fc26-clubs-1v1": [{ kind: "moneyline", sides: [`${ME} (BAR)`, `${A_FRIEND} (RMA)`] }, { kind: "total", line: 3.5 }],
+      "fc26-ultimate-team": [{ kind: "moneyline", sides: [ME, A_FRIEND] }, { kind: "total", line: 3.5 }],
+      "watch-soccer-match": [{ kind: "winner", sides: ["City", "Draw", "Arsenal"] }, { kind: "total", line: 2.5 }, { label: /both teams score/i, sides: ["Yes", "No"] }],
+      "watch-nfl-game": [{ kind: "moneyline", sides: ["Cowboys", "Eagles"] }, { kind: "total" }],
+      "watch-nba-game": [{ label: /spread/i, line: -3.5 }, { kind: "total", line: 224.5 }],
+      "pickup-threes-makes-out-of-20": [{ kind: "moneyline", sides: [ME, A_FRIEND] }, { kind: "total", line: 15.5 }],
+      "pickup-5v5-full-court": [{ kind: "moneyline", sides: ["shirts", "skins"] }, { kind: "total", line: 28.5 }],
+      "eat-burrito-speed": [{ kind: "moneyline", sides: [ME, A_FRIEND] }, { kind: "total", line: 4.5 }],
+      "drink-smoothie-speed": [{ kind: "moneyline", sides: [ME, A_FRIEND] }, { kind: "total", line: 5.5 }],
+      "catan-four-player": [{ kind: "winner" }, { kind: "total", line: 75.5 }],
+      "codenames-team-game": [{ label: /our team wins/i, sides: ["Yes", "No"] }, { kind: "total", line: 8.5 }],
+      "league-of-legends-game": [{ label: /^we win$/i, sides: ["Yes", "No"] }, { kind: "total", line: 32.5 }],
+      "fortnite-duos-placement": [{ label: /top 10/i, sides: ["Yes", "No"] }, { kind: "total", line: 4.5 }],
+      "flag-football-touchdowns": [{ label: new RegExp(`^${ME} throws at least one$`), sides: ["Yes", "No"] }, { kind: "total", line: 5.5 }],
+      "trivia-geoguessr-round": [{ label: new RegExp(`^${ME} beats ${A_FRIEND}'s score$`), sides: ["Yes", "No"] }, { kind: "total", line: 18500.5 }],
+      "fitness-steps-today": [{ label: /10000 steps/, sides: ["Yes", "No"] }, { kind: "total", line: 11500.5 }],
+    };
+    const matches = (m: { kind: string; label: string; line?: number | null; outcomes: { label: string }[] }, w: Want) =>
+      (!w.kind || m.kind === w.kind) && (!w.label || w.label.test(m.label)) && (w.line == null || m.line === w.line) && (!w.sides || JSON.stringify(m.outcomes.map((o) => o.label)) === JSON.stringify(w.sides));
+
+    for (const [id, wants] of Object.entries(STATED)) {
+      it(`${id}: ${wants.length} stated markets`, async () => {
+        const { prompt } = tapTile(id);
+        const r = await parseCatalogTemplate(prompt, { me: ME, friends: [], otherSide: A_FRIEND, userId: null, useAi: false });
+        expectSendReady(r, id, A_FRIEND);
+        if (r.behavior !== "bet") return;
+        const shown = r.markets.map((m) => `${m.kind}:${m.label}@${m.line}[${m.outcomes.map((o) => o.label).join("/")}]`).join(" ; ");
+        for (const w of wants) expect(r.markets.some((m) => matches(m, w)), `${id} is missing ${JSON.stringify({ ...w, label: w.label?.source })}: ${shown}`).toBe(true);
+      });
+    }
+
+    it("every tile with a stated O/U keeps that exact line", async () => {
+      const { extractStatedLines } = await import("@/lib/nl/lines");
+      for (const t of CATALOG) {
+        const totals = extractStatedLines(t.prompt).filter((l) => l.type === "total");
+        if (!totals.length) continue;
+        const r = await parseCatalogTemplate(t.prompt, { me: ME, friends: [], otherSide: A_FRIEND, userId: null, useAi: false });
+        if (r.behavior !== "bet") throw new Error(`${t.id}: ${r.behavior}`);
+        for (const l of totals) expect(r.markets.some((m) => m.kind === "total" && m.line === l.line), `${t.id}: O/U ${l.line}`).toBe(true);
+      }
+    });
+  });
+
   it("edited text is not a template: the composer parses it normally", () => {
     expect(templatePromptFor("chores-dishwasher-unloaded-morning", "Dishwasher is unloaded before I leave for work, vs him", { me: ME })).toBeNull();
     expect(templatePromptFor("not-a-template", "anything", { me: ME })).toBeNull();

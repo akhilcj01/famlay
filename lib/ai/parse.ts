@@ -483,5 +483,11 @@ export async function parseCatalogTemplate(prompt: string, ctx: ParseBetCtx & { 
   const r = await parseBet(prompt, { ...ctx, friends: [...new Set([...EXAMPLE_PEOPLE, ...realFriends])], template: true });
   if (r.behavior !== "bet") return r;
   const otherSide = ctx.otherSide?.trim() || A_FRIEND;
-  return relabelBet(r, examplePeopleMap(r, { me: ctx.me, otherSide, keep: realFriends }));
+  const out = relabelBet(r, examplePeopleMap(r, { me: ctx.me, otherSide, keep: realFriends }));
+  // A side that only lives in the outcome labels (the rules parser's empty seat, which repair keeps
+  // out of participants) is still a person on the bet: "zoe vs A friend", never just "zoe".
+  const onBoard = out.markets.some((m) => m.kind === "moneyline" && m.outcomes.some((o) => o.label === otherSide || o.label.startsWith(`${otherSide} (`)));
+  if (!onBoard || out.participants.includes(otherSide)) return out;
+  const participants = [...out.participants, otherSide];
+  return { ...out, participants, input: out.input.template === "ANY" ? { ...out.input, participants } : out.input };
 }

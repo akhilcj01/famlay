@@ -35,7 +35,8 @@ export const OTHER = "\u0000other";
 
 export type LinesCtx = { me?: string };
 
-const NUM = String.raw`(\d{1,4}(?:\.\d+)?)`;
+// Up to 6 digits: "O/U 11500 steps" and "O/U 18500 combined" are lines too (4 digits cut them to 1150).
+const NUM = String.raw`(\d{1,6}(?:\.\d+)?)`;
 const POINT_UNITS = String.raw`(?:points?|pts?|goals?|runs?|strokes?|buckets?|baskets?|kills?|kos?|games?|frames?|holes?|shots?)`;
 
 /** Words that never name a side or a unit. */
