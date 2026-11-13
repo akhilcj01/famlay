@@ -6,9 +6,13 @@ import { BetCard, betCardInclude } from "@/components/BetCard";
 import { Live } from "@/components/Live";
 import { StakeNumber } from "@/components/StakeNumber";
 import { StreakFlame } from "@/components/StreakFlame";
+import { SuggestedBets } from "@/components/SuggestedBets";
 import { ButtonLink, Card, Empty, ResultDots, SectionTitle } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
+import { BADGE_BY_ID, BADGES } from "@/lib/badges";
 import { prisma } from "@/lib/db";
+import { aiEnabled } from "@/lib/env";
+import { loadSuggestions } from "@/lib/personalize";
 import { formatAmerican } from "@/lib/odds/american";
 import { STAKES, STAKE_TYPES } from "@/lib/stakes";
 import { userRecord } from "@/lib/stats";
@@ -24,7 +28,7 @@ export default async function Home() {
   const visible = {
     OR: [{ creatorId: user.id }, { groupId: { in: groupIds } }, { picks: { some: { userId: user.id } } }],
   };
-  const [rec, open, recent, activity, myPicks] = await Promise.all([
+  const [rec, open, recent, activity, myPicks, { suggestions }, badges, owed] = await Promise.all([
     userRecord(prisma, user.id),
     prisma.bet.findMany({ where: { status: "OPEN", ...visible }, include: betCardInclude, orderBy: { createdAt: "desc" }, take: 20 }),
     prisma.bet.findMany({ where: { status: { not: "OPEN" }, ...visible }, include: betCardInclude, orderBy: { settledAt: "desc" }, take: 5 }),
@@ -35,7 +39,11 @@ export default async function Home() {
       take: 6,
     }),
     prisma.pick.findMany({ where: { userId: user.id }, select: { betId: true, net: true } }),
+    loadSuggestions(prisma, user, 4),
+    prisma.userBadge.findMany({ where: { userId: user.id }, orderBy: { unlockedAt: "desc" } }),
+    prisma.transfer.count({ where: { paidAt: null, OR: [{ fromId: user.id }, { toId: user.id }], stakeType: { in: ["MONEY", "MEALS", "CENTS"] } } }),
   ]);
+  const isNew = groupIds.length === 0 && open.length === 0 && recent.length === 0;
   const netByBet = new Map<string, number>();
   myPicks.forEach((p) => netByBet.set(p.betId, (netByBet.get(p.betId) ?? 0) + p.net));
   const needsSettle = open.filter((b) => b.creatorId === user.id);
@@ -114,6 +122,32 @@ export default async function Home() {
         + Call a new bet
       </ButtonLink>
 
+      {isNew && (
+        <Card className="mt-4 p-4">
+          <p className="text-sm font-bold">Get your crew in</p>
+          <p className="mt-1 text-xs text-mute">Bets are better with friends. Start a group and drop the invite link in your group chat.</p>
+          <ButtonLink href="/groups" variant="ghost" className="mt-3 w-full">
+            ◆ Start a group
+          </ButtonLink>
+        </Card>
+      )}
+
+      {owed > 0 && (
+        <Link href="/rivals" className="mt-4 flex items-center justify-between rounded-xl border border-gold/30 bg-gold/5 px-3.5 py-3 text-sm">
+          <span className="font-semibold">
+            {owed} open debt{owed > 1 ? "s" : ""} to settle up
+          </span>
+          <span className="text-xs font-bold text-gold">Settle up →</span>
+        </Link>
+      )}
+
+      {suggestions.length > 0 && (
+        <>
+          <SectionTitle>Suggested bets for you</SectionTitle>
+          <SuggestedBets initial={suggestions} ai={aiEnabled()} />
+        </>
+      )}
+
       {needsSettle.length > 0 && (
         <>
           <SectionTitle>Waiting on you to settle</SectionTitle>
@@ -132,6 +166,30 @@ export default async function Home() {
       <div className="space-y-2.5">
         {open.length ? open.map((b) => <BetCard key={b.id} bet={b} template={b.template} />) : <Empty>Nothing open. Start one.</Empty>}
       </div>
+
+      <SectionTitle action={<Link href="/badges" className="text-xs font-semibold text-yes">All →</Link>}>
+        Badges · {badges.length}/{BADGES.length}
+      </SectionTitle>
+      <div className="flex items-center gap-2">
+        {badges.slice(0, 6).map((b) => {
+          const d = BADGE_BY_ID.get(b.badge);
+          return d ? (
+            <Link key={b.id} href="/badges" title={d.name} className="grid h-11 w-11 place-items-center rounded-full border border-gold/30 bg-panel-2 text-xl">
+              {d.icon}
+            </Link>
+          ) : null;
+        })}
+        {badges.length === 0 && <Empty>Lock in your first pick to earn a badge.</Empty>}
+      </div>
+
+      <Link href="/wrapped" className="mt-4 flex items-center gap-3 rounded-2xl border border-line bg-panel p-4 hover:border-yes/40">
+        <span className="grid h-11 w-11 place-items-center rounded-xl bg-yes text-lg font-black text-black">W</span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-bold">Your Callit Wrapped</span>
+          <span className="block text-xs text-mute">Win rate, biggest hit, your nemesis. Share the cards.</span>
+        </span>
+        <span className="text-yes">→</span>
+      </Link>
 
       <SectionTitle action={<Link href="/feed" className="text-xs font-semibold text-yes">All →</Link>}>Live activity</SectionTitle>
       <ActivityList items={activity} />

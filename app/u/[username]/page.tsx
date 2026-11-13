@@ -4,22 +4,32 @@ import { signOutAction } from "@/app/actions";
 import { AnimatedNumber } from "@/components/AnimatedNumber";
 import { BetCard, betCardInclude } from "@/components/BetCard";
 import { StakeNumber } from "@/components/StakeNumber";
+import { BadgeGrid } from "@/components/BadgeGrid";
 import { StreakFlame } from "@/components/StreakFlame";
 import { Avatar, ButtonLink, Card, Empty, ResultDots, SectionTitle } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
+import { badgeViews } from "@/lib/badges-view";
 import { prisma } from "@/lib/db";
 import { STAKES, type StakeType } from "@/lib/stakes";
 import { userRecord } from "@/lib/stats";
 
 export const dynamic = "force-dynamic";
 
+export async function generateMetadata({ params }: { params: Promise<{ username: string }> }) {
+  const { username } = await params;
+  return { title: decodeURIComponent(username) };
+}
+
 export default async function Profile({ params }: { params: Promise<{ username: string }> }) {
   const { username } = await params;
   const name = decodeURIComponent(username);
-  const [u, me] = await Promise.all([prisma.user.findUnique({ where: { username: name } }), getCurrentUser()]);
+  const [u, me] = await Promise.all([
+    prisma.user.findUnique({ where: { username: name }, select: { id: true, username: true, emoji: true, createdAt: true } }),
+    getCurrentUser(),
+  ]);
   if (!u) notFound();
   const isMe = me?.id === u.id;
-  const [rec, created, bets, picks] = await Promise.all([
+  const [rec, created, bets, picks, badges] = await Promise.all([
     userRecord(prisma, u.id),
     prisma.bet.count({ where: { creatorId: u.id } }),
     prisma.bet.findMany({
@@ -29,7 +39,9 @@ export default async function Profile({ params }: { params: Promise<{ username: 
       take: 12,
     }),
     prisma.pick.findMany({ where: { userId: u.id }, select: { betId: true, net: true, result: true } }),
+    badgeViews(prisma, u.id),
   ]);
+  const unlocked = badges.filter((b) => b.unlockedAt);
   const netByBet = new Map<string, number>();
   picks.forEach((p) => netByBet.set(p.betId, (netByBet.get(p.betId) ?? 0) + p.net));
   const pendingPicks = picks.filter((p) => p.result === "PENDING").length;
@@ -72,6 +84,18 @@ export default async function Profile({ params }: { params: Promise<{ username: 
         </Stat>
       </div>
 
+      {isMe && (
+        <ButtonLink href="/wrapped" variant="ghost" className="mt-2 w-full">
+          🎁 My Callit Wrapped
+        </ButtonLink>
+      )}
+
+      <div id="badges" />
+      <SectionTitle action={isMe ? <Link href="/badges" className="text-xs font-semibold text-yes">All →</Link> : undefined}>
+        Badges · {unlocked.length}
+      </SectionTitle>
+      {unlocked.length ? <BadgeGrid badges={unlocked.slice(0, 6)} /> : <Empty>No badges yet.</Empty>}
+
       <SectionTitle>Net by stake</SectionTitle>
       {Object.keys(rec.net).length ? (
         <div className="grid grid-cols-2 gap-2">
@@ -105,14 +129,9 @@ export default async function Profile({ params }: { params: Promise<{ username: 
       </div>
 
       {isMe && (
-        <div className="mt-8 flex gap-2">
-          <Link href="/welcome" className="flex-1 rounded-xl border border-line py-3 text-center text-sm font-semibold text-mute">
-            Switch user
-          </Link>
-          <form action={signOutAction} className="flex-1">
-            <button className="w-full rounded-xl border border-line py-3 text-sm font-semibold text-mute">Sign out</button>
-          </form>
-        </div>
+        <form action={signOutAction} className="mt-8">
+          <button className="w-full rounded-xl border border-line py-3 text-sm font-semibold text-mute">Sign out</button>
+        </form>
       )}
     </div>
   );

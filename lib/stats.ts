@@ -100,11 +100,20 @@ export async function rivalry(db: PrismaClient, meId: string, themId: string) {
         { fromId: themId, toId: meId },
       ],
     },
+    include: {
+      from: { select: { id: true, username: true, emoji: true } },
+      to: { select: { id: true, username: true, emoji: true } },
+      bet: { select: { title: true, slug: true } },
+    },
+    orderBy: { createdAt: "desc" },
   });
+  /** All-time net (paid or not) and what's still outstanding. */
   const net: NetByStake = {};
+  const outstanding: NetByStake = {};
   for (const t of transfers) {
     const sign = t.toId === meId ? 1 : -1;
     net[t.stakeType] = (net[t.stakeType] ?? 0) + sign * t.amount;
+    if (!t.paidAt) outstanding[t.stakeType] = (outstanding[t.stakeType] ?? 0) + sign * t.amount;
   }
 
   const myPicks = await db.pick.findMany({
@@ -139,7 +148,8 @@ export async function rivalry(db: PrismaClient, meId: string, themId: string) {
   games.sort((a, b) => b.at.getTime() - a.at.getTime());
   const wins = games.filter((g) => g.result === "W").length;
   const losses = games.filter((g) => g.result === "L").length;
-  return { net, wins, losses, open, games, last10: games.slice(0, 10) };
+  const unpaid = transfers.filter((t) => !t.paidAt);
+  return { net, outstanding, unpaid, wins, losses, open, games, last10: games.slice(0, 10) };
 }
 
 /** Everyone you've taken the other side against, or exchanged stakes with. */

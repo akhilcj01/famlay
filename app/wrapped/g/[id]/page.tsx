@@ -1,0 +1,41 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { WrappedStory } from "@/components/WrappedStory";
+import { ButtonLink } from "@/components/ui";
+import { PERIODS } from "@/lib/wrapped";
+import { PERIOD_OPTIONS, groupStory, parsePeriod, parseSlide } from "@/lib/wrapped-data";
+
+export const dynamic = "force-dynamic";
+
+type P = { params: Promise<{ id: string }>; searchParams: Promise<{ period?: string; slide?: string }> };
+
+/** Public share page for a group's Wrapped (the group id is an unguessable capability). */
+export async function generateMetadata({ params, searchParams }: P): Promise<Metadata> {
+  const { id } = await params;
+  const sp = await searchParams;
+  const period = parsePeriod(sp.period);
+  const story = await groupStory(id, period);
+  if (!story) return { title: "Wrapped" };
+  const title = `${story.group.emoji} ${story.group.name} · Callit Wrapped · ${PERIODS[period].label}`;
+  const image = `/api/og/wrapped?g=${id}&period=${period}&slide=${parseSlide(sp.slide)}`;
+  return { title, openGraph: { title, images: [{ url: image, width: 1200, height: 630 }] }, twitter: { card: "summary_large_image", title, images: [image] } };
+}
+
+export default async function SharedGroupWrapped({ params, searchParams }: P) {
+  const { id } = await params;
+  const sp = await searchParams;
+  const period = parsePeriod(sp.period);
+  const story = await groupStory(id, period);
+  if (!story) notFound();
+  return (
+    <div>
+      <h1 className="mb-3 text-2xl font-black tracking-tight">
+        {story.group.emoji} {story.group.name}
+      </h1>
+      <WrappedStory slides={story.slides} sharePath={`/wrapped/g/${id}`} periods={PERIOD_OPTIONS} period={period} basePath={`/wrapped/g/${id}`} startAt={parseSlide(sp.slide)} />
+      <ButtonLink href="/welcome" variant="ghost" className="mt-4 w-full">
+        Start your own group on Callit
+      </ButtonLink>
+    </div>
+  );
+}

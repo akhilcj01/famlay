@@ -12,14 +12,28 @@ export type ActivityItem = {
   group?: { id: string } | null;
 };
 
-const ICON: Record<string, string> = { PICK: "🔒", SETTLED: "⚖️", BET_CREATED: "📣", JOINED: "👋", GROUP_JOINED: "🤝", GROUP_CREATED: "🏁" };
+const ICON: Record<string, string> = {
+  PICK: "🔒",
+  SETTLED: "⚖️",
+  BET_CREATED: "📣",
+  JOINED: "👋",
+  GROUP_JOINED: "🤝",
+  GROUP_CREATED: "🏁",
+  LINE_ADDED: "✍️",
+  LINE_PROPOSED: "✍️",
+  PROPOSAL: "🗳",
+  VOTE: "✅",
+  DISPUTE: "⚠️",
+  PAID: "🤝",
+  BADGE: "🏅",
+};
 
 export function ActivityList({ items }: { items: ActivityItem[] }) {
   if (!items.length) return <Empty>No action yet. Call something.</Empty>;
   return (
     <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-panel">
       {items.map((a) => {
-        const href = a.bet ? `/b/${a.bet.slug}` : a.group ? `/groups/${a.group.id}` : `/u/${encodeURIComponent(a.user.username)}`;
+        const href = a.bet ? `/b/${a.bet.slug}` : a.group ? `/groups/${a.group.id}` : a.type === "BADGE" ? `/u/${encodeURIComponent(a.user.username)}#badges` : `/u/${encodeURIComponent(a.user.username)}`;
         return (
           <li key={a.id}>
             <Link href={href} className="flex items-start gap-3 px-3.5 py-3 hover:bg-white/[0.02]">

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CATEGORIES, isCategory } from "@/lib/categories";
 import { formatAmerican } from "@/lib/odds/american";
 import { STAKES, formatStake, type StakeType } from "@/lib/stakes";
 import { cn, timeAgo } from "@/lib/util";
@@ -10,6 +11,8 @@ export type BetCardData = {
   status: string;
   stakeType: string;
   stakeAmount: number;
+  category: string;
+  disputed?: boolean;
   createdAt: Date;
   creator: { username: string; emoji: string };
   group?: { name: string; emoji: string } | null;
@@ -17,9 +20,7 @@ export type BetCardData = {
   _count: { picks: number };
 };
 
-const TEMPLATE_ICON: Record<string, string> = { VIDEO_GAME: "🎮", SHOOTING: "🏀", H2H: "🥊", CUSTOM: "✨" };
-
-export function BetCard({ bet, template, myNet }: { bet: BetCardData; template?: string; myNet?: number | null }) {
+export function BetCard({ bet, myNet }: { bet: BetCardData; template?: string; myNet?: number | null }) {
   const m = bet.markets[0];
   const stake = STAKES[bet.stakeType as StakeType];
   return (
@@ -28,7 +29,7 @@ export function BetCard({ bet, template, myNet }: { bet: BetCardData; template?:
         <Avatar emoji={bet.creator.emoji} size="sm" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-[15px] font-semibold leading-tight">
-            {template && <span className="mr-1">{TEMPLATE_ICON[template]}</span>}
+            <span className="mr-1">{isCategory(bet.category) ? CATEGORIES[bet.category].icon : "✨"}</span>
             {bet.title}
           </p>
           <p className="mt-0.5 truncate text-[11px] text-mute">
@@ -36,7 +37,9 @@ export function BetCard({ bet, template, myNet }: { bet: BetCardData; template?:
             {bet.group ? ` · ${bet.group.emoji} ${bet.group.name}` : ""} · {bet._count.picks} picks
           </p>
         </div>
-        {bet.status === "OPEN" ? (
+        {bet.disputed ? (
+          <Pill tone="no">Disputed</Pill>
+        ) : bet.status === "OPEN" ? (
           <Pill tone="yes">
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-yes" /> Open
           </Pill>
@@ -50,8 +53,8 @@ export function BetCard({ bet, template, myNet }: { bet: BetCardData; template?:
       </div>
       {m && (
         <div className="mt-3 flex gap-1.5">
-          {m.outcomes.map((o, i) => {
-            const tone = o.key === "draw" ? "draw" : i === 0 ? "yes" : i === m.outcomes.length - 1 ? "no" : "draw";
+          {m.outcomes.slice(0, 4).map((o, i) => {
+            const tone = o.key === "draw" ? "draw" : i === 0 ? "yes" : m.outcomes.length <= 3 && i === m.outcomes.length - 1 ? "no" : "draw";
             const won = m.result === o.key;
             const lost = m.result && m.result !== "PUSH" && !won;
             return (
@@ -76,6 +79,6 @@ export function BetCard({ bet, template, myNet }: { bet: BetCardData; template?:
 export const betCardInclude = {
   creator: { select: { username: true, emoji: true } },
   group: { select: { name: true, emoji: true } },
-  markets: { orderBy: { sort: "asc" as const }, include: { outcomes: { orderBy: { sort: "asc" as const } } } },
+  markets: { where: { status: "ACTIVE" }, orderBy: { sort: "asc" as const }, include: { outcomes: { orderBy: { sort: "asc" as const } } } },
   _count: { select: { picks: true } },
 };

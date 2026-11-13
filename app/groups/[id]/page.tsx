@@ -46,7 +46,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
       <SectionTitle>Invite link</SectionTitle>
       <ShareBar path={`/join/${group.inviteCode}`} title={`Join ${group.name}`} highlight={isNew === "1"} />
 
-      <SectionTitle>Leaderboard</SectionTitle>
+      <SectionTitle action={<Link href={`/groups/${id}/wrapped`} className="text-xs font-semibold text-yes">Wrapped →</Link>}>Leaderboard</SectionTitle>
       <Leaderboard rows={board} meId={user.id} />
 
       <SectionTitle action={<ButtonLink href="/new" className="!px-3 !py-1.5 text-xs">+ New</ButtonLink>}>Open bets</SectionTitle>

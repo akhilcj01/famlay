@@ -1,0 +1,190 @@
+"use client";
+
+import { AnimatePresence, motion } from "framer-motion";
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Slide } from "@/lib/wrapped-slides";
+import { cn } from "@/lib/util";
+import { winConfetti } from "./confetti";
+
+const toneText: Record<Slide["tone"], string> = { yes: "text-yes", no: "text-no", gold: "text-gold", ink: "text-ink" };
+const toneGlow: Record<Slide["tone"], string> = {
+  yes: "shadow-[0_0_120px_-30px_#00f08a]",
+  no: "shadow-[0_0_120px_-30px_#ff3d63]",
+  gold: "shadow-[0_0_120px_-30px_#ffc940]",
+  ink: "shadow-[0_0_120px_-40px_#ffffff]",
+};
+const SLIDE_MS = 5200;
+
+/** Story-style recap: tap right/left to move, hold to pause, auto-advances. */
+export function WrappedStory({
+  slides,
+  sharePath,
+  periods,
+  period,
+  basePath,
+  startAt = 0,
+}: {
+  slides: Slide[];
+  /** public share page for this story, without query (e.g. /wrapped/u/Akhil) */
+  sharePath: string;
+  periods: { id: string; label: string }[];
+  period: string;
+  /** where period chips link to */
+  basePath: string;
+  startAt?: number;
+}) {
+  const [i, setI] = useState(Math.min(Math.max(0, startAt), slides.length - 1));
+  const [paused, setPaused] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const holdStart = useRef(0);
+  const s = slides[i];
+
+  const next = useCallback(() => setI((x) => Math.min(slides.length - 1, x + 1)), [slides.length]);
+  const prev = useCallback(() => setI((x) => Math.max(0, x - 1)), []);
+
+  useEffect(() => {
+    if (paused || i >= slides.length - 1) return;
+    const t = setTimeout(next, SLIDE_MS);
+    return () => clearTimeout(t);
+  }, [i, paused, next, slides.length]);
+
+  useEffect(() => {
+    if (s?.id === "biggest" || s?.id === "outro" || s?.id === "champ") winConfetti();
+  }, [s?.id]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "ArrowRight") next();
+      if (e.key === "ArrowLeft") prev();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [next, prev]);
+
+  async function share() {
+    const url = `${window.location.origin}${sharePath}?period=${period}&slide=${i}`;
+    const text = `${s.kicker}: ${s.big} ${s.headline}`;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: "Callit Wrapped", text, url });
+        return;
+      } catch {
+        /* cancelled */
+      }
+    }
+    await navigator.clipboard?.writeText(url).catch(() => {});
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1600);
+  }
+
+  if (!s) return null;
+  return (
+    <div>
+      <div className="no-scrollbar -mx-4 mb-3 flex gap-1.5 overflow-x-auto px-4">
+        {periods.map((p) => (
+          <Link
+            key={p.id}
+            href={`${basePath}?period=${p.id}`}
+            replace
+            className={cn("shrink-0 rounded-full border px-3 py-1.5 text-xs font-semibold", p.id === period ? "border-yes bg-yes-dim text-yes" : "border-line text-mute")}
+          >
+            {p.label}
+          </Link>
+        ))}
+      </div>
+
+      <div
+        className={cn("relative aspect-[9/14] w-full select-none overflow-hidden rounded-3xl border border-line bg-panel", toneGlow[s.tone])}
+        onPointerDown={() => {
+          holdStart.current = Date.now();
+          setPaused(true);
+        }}
+        onPointerUp={(e) => {
+          setPaused(false);
+          if (Date.now() - holdStart.current > 300) return; // it was a hold, not a tap
+          const r = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
+          if (e.clientX - r.left < r.width / 3) prev();
+          else next();
+        }}
+        onPointerLeave={() => setPaused(false)}
+        role="region"
+        aria-roledescription="carousel"
+        aria-label={`Wrapped slide ${i + 1} of ${slides.length}`}
+      >
+        <div className="absolute inset-x-3 top-3 z-10 flex gap-1">
+          {slides.map((x, j) => (
+            <div key={x.id} className="h-1 flex-1 overflow-hidden rounded-full bg-white/15">
+              {j < i ? (
+                <div className="h-full w-full bg-ink" />
+              ) : j === i ? (
+                <div
+                  key={i}
+                  className="h-full bg-ink"
+                  style={
+                    i === slides.length - 1
+                      ? { width: "100%" }
+                      : { width: 0, animation: `wrapfill ${SLIDE_MS}ms linear forwards`, animationPlayState: paused ? "paused" : "running" }
+                  }
+                />
+              ) : null}
+            </div>
+          ))}
+        </div>
+
+        <div className="pointer-events-none absolute inset-0 opacity-[0.07] [background-image:radial-gradient(circle_at_1px_1px,#fff_1px,transparent_0)] [background-size:18px_18px]" />
+
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={s.id}
+            initial={{ opacity: 0, y: 24 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -24 }}
+            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+            className="absolute inset-0 flex flex-col justify-center px-7"
+          >
+            <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-mute">{s.kicker}</p>
+            {s.emoji && (
+              <motion.p initial={{ scale: 0, rotate: -20 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: "spring", stiffness: 300, damping: 14, delay: 0.1 }} className="mt-4 text-4xl">
+                {s.emoji}
+              </motion.p>
+            )}
+            <motion.p
+              initial={{ scale: 0.6, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ type: "spring", stiffness: 260, damping: 18, delay: 0.15 }}
+              className={cn("num mt-3 break-words text-[clamp(44px,15vw,80px)] font-black leading-[0.95] tracking-tight", toneText[s.tone])}
+            >
+              {s.big}
+            </motion.p>
+            <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="mt-3 text-2xl font-black leading-tight">
+              {s.headline}
+            </motion.p>
+            <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.45 }} className="mt-2 text-sm text-ink/70">
+              {s.sub}
+            </motion.p>
+          </motion.div>
+        </AnimatePresence>
+
+        <div className="absolute inset-x-0 bottom-0 flex items-center justify-between px-5 pb-4 text-[11px] font-bold uppercase tracking-[0.2em] text-mute">
+          <span>Callit</span>
+          <span className="num">
+            {i + 1}/{slides.length}
+          </span>
+        </div>
+      </div>
+
+      <div className="mt-3 flex gap-2">
+        <button onClick={prev} disabled={i === 0} className="rounded-xl border border-line px-4 py-3 text-sm font-semibold text-mute disabled:opacity-30" aria-label="Previous slide">
+          ←
+        </button>
+        <motion.button whileTap={{ scale: 0.98 }} onClick={share} className="flex-1 rounded-xl bg-yes py-3 text-sm font-black uppercase tracking-wider text-black">
+          {copied ? "Link copied ✓" : "Share this card"}
+        </motion.button>
+        <button onClick={next} disabled={i === slides.length - 1} className="rounded-xl border border-line px-4 py-3 text-sm font-semibold text-mute disabled:opacity-30" aria-label="Next slide">
+          →
+        </button>
+      </div>
+    </div>
+  );
+}

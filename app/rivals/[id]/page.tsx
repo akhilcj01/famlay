@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AnimatedNumber } from "@/components/AnimatedNumber";
+import { DebtList, SettleUpAll } from "@/components/DebtList";
 import { StakeNumber } from "@/components/StakeNumber";
 import { Avatar, Card, Empty, SectionTitle } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { STAKES, type StakeType } from "@/lib/stakes";
+import { STAKES, formatStake, type StakeType } from "@/lib/stakes";
 import { rivalry } from "@/lib/stats";
 import { cn, timeAgo } from "@/lib/util";
 
@@ -50,21 +51,39 @@ export default async function Rivalry({ params }: { params: Promise<{ id: string
         </div>
       </Card>
 
-      <SectionTitle>Net balance</SectionTitle>
+      <SectionTitle>Balance</SectionTitle>
       {Object.keys(r.net).length ? (
         <div className="grid grid-cols-2 gap-2">
-          {Object.entries(r.net).map(([t, v]) => (
-            <Card key={t} className="p-4">
-              <p className="text-[11px] text-mute">
-                {STAKES[t as StakeType]?.emoji} {STAKES[t as StakeType]?.label}
-              </p>
-              <StakeNumber amount={v ?? 0} type={t} className="text-2xl font-black" />
-              <p className="mt-0.5 text-[11px] text-mute">{(v ?? 0) > 0 ? `${them.username} owes you` : (v ?? 0) < 0 ? `You owe ${them.username}` : "Square"}</p>
-            </Card>
-          ))}
+          {Object.entries(r.net).map(([t, v]) => {
+            const out = r.outstanding[t] ?? 0;
+            return (
+              <Card key={t} className="p-4">
+                <p className="text-[11px] text-mute">
+                  {STAKES[t as StakeType]?.emoji} {STAKES[t as StakeType]?.label} · all-time
+                </p>
+                <StakeNumber amount={v ?? 0} type={t} className="text-2xl font-black" />
+                <p className="mt-0.5 text-[11px] text-mute">
+                  {Math.abs(out) < 0.005 ? "All settled up ✓" : out > 0 ? `${them.username} owes you ${formatStake(out, t)}` : `You owe ${them.username} ${formatStake(-out, t)}`}
+                </p>
+              </Card>
+            );
+          })}
         </div>
       ) : (
         <Empty>No stakes have changed hands yet.</Empty>
+      )}
+
+      {r.unpaid.length > 0 && (
+        <>
+          <SectionTitle>Open debts</SectionTitle>
+          <DebtList
+            meId={me.id}
+            debts={r.unpaid.map((t) => ({ id: t.id, amount: t.amount, stakeType: t.stakeType, paidAt: null, from: t.from, to: t.to }))}
+          />
+          <div className="mt-3">
+            <SettleUpAll ids={r.unpaid.filter((t) => t.stakeType !== "POINTS").map((t) => t.id)} label={`🤝 Settled up with ${them.username}`} />
+          </div>
+        </>
       )}
 
       <SectionTitle>Last 10</SectionTitle>
