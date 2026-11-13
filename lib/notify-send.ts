@@ -14,6 +14,11 @@
  *  - Backoff: reminder types (catalog: invited_to_bet, settle/streak/recap/closing) back off push for
  *    7 days once the user has ignored that type's pushes on 7 different days without opening the
  *    app (an inbox visit or a push/inbox click). Transactional types never back off.
+ *  - Per-type toggles (settings, lib/notify-prefs.ts): a type the user turned off never pushes; the
+ *    row stays in the inbox as IN_APP (reason `type_off`).
+ *  - Daily cap: at most DAILY_PUSH_CAP pushes per recipient-local day (same timezone rule as quiet
+ *    hours). A coalesced push counts once. Over-cap rows stay in the inbox as IN_APP (reason
+ *    `daily_cap`) and are never sent later as a burst.
  *  - iOS: a subscription from a Safari tab (not standalone) is never pushed to.
  *  - Freshness: bet pushes are dropped to in-app if the bet is no longer OPEN, and invites if the
  *    user has already picked.
@@ -24,6 +29,7 @@
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { ACTIVATION_NOTICE_TYPES, clip } from "./notify";
+import { pushOffTypes } from "./notify-prefs";
 import { pushAllowedOn, type PushTransport, webPushTransport } from "./push";
 
 export const PUSH_TYPES: readonly string[] = ACTIVATION_NOTICE_TYPES;
@@ -35,6 +41,8 @@ export const QUIET_START_HOUR = 22;
 export const QUIET_END_HOUR = 8;
 export const BACKOFF_IGNORED_DAYS = 7;
 export const BACKOFF_MS = 7 * 24 * 60 * 60 * 1000;
+/** Catalog "daily budget": at most two pushes per recipient-local day. */
+export const DAILY_PUSH_CAP = 2;
 const STALE_CLAIM_MS = 5 * 60 * 1000;
 
 export type NoticeStatus = "QUEUED" | "SENDING" | "DEFERRED" | "SENT" | "GROUPED" | "IN_APP" | "SUPPRESSED";
@@ -280,7 +288,8 @@ export async function runNotificationSender(db: Db, opts: { now?: Date; transpor
 
     const subs = rcpt.subs.filter((s) => pushAllowedOn(s));
     let inAppReason: string | null = null;
-    if (!transport) inAppReason = "push_disabled";
+    if (rcpt.pushOff.has(live[0].type)) inAppReason = "type_off";
+    else if (!transport) inAppReason = "push_disabled";
     else if (!rcpt.subs.length) inAppReason = "no_subscription";
     else if (!subs.length) inAppReason = "ios_not_installed";
     else {
@@ -296,6 +305,13 @@ export async function runNotificationSender(db: Db, opts: { now?: Date; transpor
     if (inQuietHours(now, rcpt.tz)) {
       await finish(live, { status: "DEFERRED", reason: "quiet_hours", sendAfter: quietHoursEnd(now, rcpt.tz) });
       res.deferred += live.length;
+      continue;
+    }
+
+    // Daily cap, checked after quiet hours so an overnight backlog waits for the new day's budget.
+    if (pushesOnLocalDay(rcpt.pushTimes, now, rcpt.tz) >= DAILY_PUSH_CAP) {
+      await finish(live, { status: "IN_APP", reason: "daily_cap" });
+      res.inApp += live.length;
       continue;
     }
 
@@ -316,6 +332,7 @@ export async function runNotificationSender(db: Db, opts: { now?: Date; transpor
       continue;
     }
     res.pushes++;
+    rcpt.pushTimes.push(now);
     await finish([lead], { status: "SENT", sentAt: now });
     await finish(rest, { status: "GROUPED", sentAt: now, groupLeadId: lead.id });
     res.sent++;
@@ -327,8 +344,17 @@ export async function runNotificationSender(db: Db, opts: { now?: Date; transpor
   return res;
 }
 
+/**
+ * Pushes already sent on `now`'s local calendar day in `tz`. `pushTimes` are the leaders' sentAt
+ * (one per push: GROUPED followers rode the same push and aren't counted).
+ */
+export function pushesOnLocalDay(pushTimes: Date[], now: Date, tz: string | null | undefined): number {
+  const today = localDay(now, resolveTz(tz));
+  return pushTimes.filter((t) => t <= now && localDay(t, resolveTz(tz)) === today).length;
+}
+
 async function loadRecipient(db: Db, userId: string, now: Date) {
-  const [user, subs, sent, lastRead, lastOpened] = await Promise.all([
+  const [user, subs, sent, lastRead, lastOpened, recentPushes, pushOff] = await Promise.all([
     db.user.findUnique({ where: { id: userId }, select: { tz: true } }),
     db.pushSubscription.findMany({ where: { userId }, select: { id: true, endpoint: true, p256dh: true, auth: true, ios: true, standalone: true } }),
     db.notification.findMany({
@@ -337,6 +363,9 @@ async function loadRecipient(db: Db, userId: string, now: Date) {
     }),
     db.notification.findFirst({ where: { userId, readAt: { not: null } }, orderBy: { readAt: "desc" }, select: { readAt: true } }),
     db.notification.findFirst({ where: { userId, openedAt: { not: null } }, orderBy: { openedAt: "desc" }, select: { openedAt: true } }),
+    // Every push (SENT leader) in the last 48 h covers any local day in any timezone; filtered by local day below.
+    db.notification.findMany({ where: { userId, status: "SENT", sentAt: { gte: new Date(+now - 48 * 60 * 60 * 1000) } }, select: { sentAt: true } }),
+    pushOffTypes(db, userId),
   ]);
   const sentByType = new Map<string, Date[]>();
   for (const s of sent) if (s.sentAt) (sentByType.get(s.type) ?? sentByType.set(s.type, []).get(s.type)!).push(s.sentAt);
@@ -345,6 +374,8 @@ async function loadRecipient(db: Db, userId: string, now: Date) {
     tz: resolveTz(user?.tz),
     subs,
     sentByType,
+    pushTimes: recentPushes.map((r) => r.sentAt).filter((d): d is Date => !!d),
+    pushOff,
     lastOpenAt: opens.length ? new Date(Math.max(...opens.map((d) => +d))) : null,
   };
 }

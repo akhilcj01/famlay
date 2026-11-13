@@ -9,10 +9,12 @@ import {
   inQuietHours,
   markOpened,
   planBatches,
+  pushesOnLocalDay,
   quietHoursEnd,
   resolveTz,
   runNotificationSender,
 } from "@/lib/notify-send";
+import { pushPrefSchema, pushPrefs, setPushPref } from "@/lib/notify-prefs";
 import { isIosUserAgent, pushAllowedOn, type PushTransport } from "@/lib/push";
 import { buildMarket } from "@/lib/odds/models";
 import type { AnyInput } from "@/lib/odds/types";
@@ -77,16 +79,17 @@ beforeAll(async () => {
 
 describe("type allowlist", () => {
   it("only invited_to_bet, friend_joined and other_side_taken are ever pushed; other types are SUPPRESSED", async () => {
-    const u = await user();
+    // One recipient per pushed type so the daily cap (2) doesn't interfere with this check.
+    const [u, u2, u3] = [await user(), await user(), await user()];
     const bet = await openBet(creator);
     const t0 = new Date(+DAY - 10 * 60 * S);
     await notice(u, "friend_joined", t0, { actor: "Maya" });
-    await notice(u, "invited_to_bet", new Date(+t0 + 1), { link: `/b/${bet.slug}`, actor: "TJ" });
-    await notice(u, "other_side_taken", new Date(+t0 + 2), { link: `/b/${bet.slug}`, actor: "AJ" });
+    await notice(u2, "invited_to_bet", new Date(+t0 + 1), { link: `/b/${bet.slug}`, actor: "TJ" });
+    await notice(u3, "other_side_taken", new Date(+t0 + 2), { link: `/b/${bet.slug}`, actor: "AJ" });
     for (const t of ["settled_result", "line_proposed", "badge_unlocked", "streak_at_risk", "weekly_recap_ready"]) await notice(u, t, t0);
 
     await runNotificationSender(db, { now: DAY, transport });
-    const out = await rows(u);
+    const out = [...(await rows(u)), ...(await rows(u2)), ...(await rows(u3))];
     const byType = Object.fromEntries(out.map((r) => [r.type, r]));
     for (const t of ["friend_joined", "invited_to_bet", "other_side_taken"]) expect(byType[t].status).toBe("SENT");
     for (const t of ["settled_result", "line_proposed", "badge_unlocked", "streak_at_risk", "weekly_recap_ready"]) {
@@ -302,5 +305,96 @@ describe("delivery edge cases", () => {
     expect(await t({ endpoint: "https://push.invalid/e", p256dh: "p", auth: "a" }, { title: "T", body: "B", link: "/", ids: ["1"], tag: "u|friend_joined" })).toBe("ok");
     expect(sendNotification).toHaveBeenCalledTimes(1);
     expect(webPushTransport(null)).toBeNull();
+  });
+});
+
+describe("daily cap: 2 pushes per recipient-local day", () => {
+  it("pure: counts pushes on the recipient's local day (America/New_York fallback)", () => {
+    // 00:30 ET Nov 13 and 23:30 ET Nov 13 are the same local day; 23:30 ET Nov 12 is not.
+    const t = (iso: string) => new Date(iso);
+    const times = [t("2026-11-13T05:30:00Z"), t("2026-11-14T04:30:00Z"), t("2026-11-13T04:30:00Z")];
+    expect(pushesOnLocalDay(times, t("2026-11-14T04:45:00Z"), null)).toBe(2);
+    expect(pushesOnLocalDay(times, t("2026-11-14T04:45:00Z"), "Bad/Zone")).toBe(2);
+    // In LA (UTC-8) 04:30Z Nov 14 is 20:30 Nov 13 and 05:30Z Nov 13 is 21:30 Nov 12.
+    expect(pushesOnLocalDay(times, t("2026-11-14T04:45:00Z"), "America/Los_Angeles")).toBe(1);
+  });
+
+  it("third push of the day stays in the inbox as daily_cap and is not sent later; a coalesced push counts once", async () => {
+    const u = await user();
+    const [b1, b2] = [await openBet(creator), await openBet(creator)];
+    const t0 = new Date(+DAY - 10 * 60 * S);
+    // Push 1: a burst of three friend_joined (coalesced → one push).
+    await notice(u, "friend_joined", t0, { actor: "Maya" });
+    await notice(u, "friend_joined", new Date(+t0 + 10 * S), { actor: "Rishi" });
+    await notice(u, "friend_joined", new Date(+t0 + 20 * S), { actor: "Sam" });
+    // Push 2 and the over-cap third.
+    await notice(u, "other_side_taken", new Date(+t0 + 30 * S), { link: `/b/${b1.slug}`, actor: "AJ" });
+    await notice(u, "other_side_taken", new Date(+t0 + 40 * S), { link: `/b/${b2.slug}`, actor: "TJ" });
+    await runNotificationSender(db, { now: DAY, transport });
+    expect(transport).toHaveBeenCalledTimes(2);
+    const out = await rows(u);
+    expect(out.map((r) => r.status)).toEqual(["SENT", "GROUPED", "GROUPED", "SENT", "IN_APP"]);
+    expect(out[4]).toMatchObject({ reason: "daily_cap", sentAt: null, sendAfter: null });
+
+    // Later the same local day: another event is capped too; the capped row is never retried as a burst.
+    await notice(u, "invited_to_bet", new Date(+DAY + 3600 * S), { link: `/b/${b2.slug}`, actor: "TJ" });
+    await runNotificationSender(db, { now: new Date(+DAY + 3600 * S + 130 * S), transport });
+    expect(transport).toHaveBeenCalledTimes(2);
+    expect((await rows(u)).at(-1)).toMatchObject({ status: "IN_APP", reason: "daily_cap" });
+
+    // Next local day: budget resets for new events only.
+    const tomorrow = new Date(+DAY + 86_400_000);
+    await notice(u, "friend_joined", new Date(+tomorrow - 300 * S), { actor: "Ava" });
+    await runNotificationSender(db, { now: tomorrow, transport });
+    expect(transport).toHaveBeenCalledTimes(3);
+    expect(transport.mock.calls[2][1].ids).toHaveLength(1);
+    expect((await rows(u)).filter((r) => r.reason === "daily_cap")).toHaveLength(2);
+  });
+
+  it("the overnight backlog uses the new day's budget, not yesterday's", async () => {
+    const u = await user();
+    // Two pushes in the evening (19:00 and 20:00 ET).
+    await notice(u, "friend_joined", new Date("2026-11-13T23:55:00Z"), { actor: "A" });
+    await runNotificationSender(db, { now: new Date("2026-11-14T00:00:00Z"), transport });
+    await notice(u, "friend_joined", new Date("2026-11-14T00:55:00Z"), { actor: "B" });
+    await runNotificationSender(db, { now: new Date("2026-11-14T01:00:00Z"), transport });
+    expect(transport).toHaveBeenCalledTimes(2);
+    // 23:00 ET: deferred to 08:00, then sent on the new day.
+    await notice(u, "friend_joined", new Date("2026-11-14T03:55:00Z"), { actor: "C" });
+    await runNotificationSender(db, { now: NIGHT, transport });
+    expect((await rows(u)).at(-1)?.status).toBe("DEFERRED");
+    await runNotificationSender(db, { now: new Date("2026-11-14T13:00:30Z"), transport });
+    expect(transport).toHaveBeenCalledTimes(3);
+    expect((await rows(u)).at(-1)?.status).toBe("SENT");
+  });
+});
+
+describe("per-type toggles", () => {
+  it("default ON; a toggled-off type never pushes but keeps its inbox row; other types still push", async () => {
+    const u = await user();
+    expect(await pushPrefs(db, u)).toEqual({ invited_to_bet: true, friend_joined: true, other_side_taken: true });
+    await setPushPref(db, u, { type: "friend_joined", push: "off" });
+    expect(await pushPrefs(db, u)).toMatchObject({ friend_joined: false, invited_to_bet: true });
+
+    const bet = await openBet(creator);
+    await notice(u, "friend_joined", new Date(+DAY - 300 * S), { actor: "Maya" });
+    await notice(u, "invited_to_bet", new Date(+DAY - 290 * S), { link: `/b/${bet.slug}`, actor: "TJ" });
+    await runNotificationSender(db, { now: DAY, transport });
+    expect(transport).toHaveBeenCalledTimes(1);
+    const out = Object.fromEntries((await rows(u)).map((r) => [r.type, r]));
+    expect(out.friend_joined).toMatchObject({ status: "IN_APP", reason: "type_off", sentAt: null });
+    expect(out.invited_to_bet.status).toBe("SENT");
+
+    // Turning it back on affects new rows only; the type_off row is never sent later.
+    await setPushPref(db, u, { type: "friend_joined", push: true });
+    await runNotificationSender(db, { now: new Date(+DAY + 600 * S), transport });
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects unknown types and junk values", async () => {
+    const u = await user();
+    await expect(setPushPref(db, u, { type: "settled_result" as never, push: false })).rejects.toThrow();
+    await expect(setPushPref(db, u, { type: "friend_joined", push: "maybe" as never })).rejects.toThrow();
+    expect(pushPrefSchema.safeParse({ type: "other_side_taken", push: "on" })).toMatchObject({ success: true, data: { push: true } });
   });
 });

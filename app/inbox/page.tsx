@@ -55,6 +55,9 @@ export default async function Inbox() {
       <h1 className="title-lg">Inbox</h1>
       {rows.length > 0 && <p className="mt-1 text-body text-ink-2">Invites, sides taken and friends who joined.</p>}
       <PushControl publicKey={vapid?.publicKey ?? null} />
+      <p className="mt-2 text-label text-ink-3">
+        <Link href="/settings">Notification settings</Link>
+      </p>
       {rows.length ? (
         <ul className="raised mt-4 divide-y divide-line overflow-hidden rounded-[14px] border border-line bg-surface-1">
           {rows.map((r) => {
