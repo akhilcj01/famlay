@@ -91,7 +91,8 @@ export const BADGES: BadgeDef[] = [
     icon: "🎯",
     tier: "gold",
     desc: "Win 60%+ over at least 20 decided picks.",
-    progress: (f) => (f.decided >= 20 && f.wins / f.decided >= 0.6 ? [1, 1] : [Math.min(f.decided, 20) / 20, 1]),
+    // Volume counts toward the bar, but it only completes with the hit rate.
+    progress: (f) => (f.decided >= 20 && f.wins / f.decided >= 0.6 ? [1, 1] : [Math.min(f.decided / 20, 0.95), 1]),
   },
   { id: "social", name: "Social Butterfly", icon: "🦋", tier: "silver", desc: "Take the other side against 5 different friends.", progress: (f) => count(f.opponents, 5) },
   { id: "founder", name: "Founder", icon: "🏁", tier: "bronze", desc: "Start a group.", progress: (f) => count(f.groupsCreated, 1) },
