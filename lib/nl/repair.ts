@@ -21,7 +21,7 @@ import { buildMarket, repriceTotal } from "../odds/models";
 import type { Market, ParsedBet } from "../odds/types";
 import { extractStatedLines, OTHER, type StatedSpread, type StatedTotal } from "./lines";
 import { extract, statedTotal, WINNER_LABEL } from "./parse";
-import { proTeamsIn, resolveTeam, teamsMatching } from "./proteams";
+import { proTeamsIn, resolveTeam, teamsMatching, type ProTeam } from "./proteams";
 
 export type RepairCtx = { me?: string; friends?: string[]; vig?: number };
 
@@ -230,14 +230,36 @@ export function repairBet(bet: ParsedBet, raw: string, ctx: RepairCtx = {}): Par
   // ---- 1. participants ----
   let participants = cleanParticipants(bet.participants, text, ctx, bet.markets);
   const teams = proTeamsIn(text);
+  // Real pro teams go by the nickname the text uses ("Boston Celtics" -> "Celtics"; eval-009).
+  const teamName = (s: string) => (videoGame ? s : canonTeams(s, teams));
+  participants = [...new Set(participants.map(teamName))];
   if (!videoGame && teams.length >= 2 && (/\b(vs\.?|v\.?|versus|against|at|@)\b/i.test(text) || spreads.length)) {
     const names = teams.slice(0, 2).map((t) => t.nickname);
     if (!names.every((n) => participants.some((p) => sameName(p, n)))) participants = names;
   }
 
   // ---- 2. kinds by outcome shape ("Me" outcome -> the user's name first) ----
-  const meLabel = (l: string) => (ctx.me && /^(me|i|myself)$/i.test(l.trim()) ? ctx.me : l);
-  let markets = bet.markets.map((m) => normalizeKind({ ...m, outcomes: m.outcomes.map((o) => ({ ...o, label: meLabel(o.label) })) }, participants));
+  const meLabel = (l: string) => (ctx.me && /^(me|i|myself)$/i.test(l.trim()) ? ctx.me : teamName(l));
+  let markets = bet.markets.map((m) => normalizeKind({ ...m, label: teamName(m.label), outcomes: m.outcomes.map((o) => ({ ...o, label: meLabel(o.label) })) }, participants));
+
+  // ---- 2b. "I take the Celtics ... me vs Jordan" (eval-040): the side is the team, not the friends ----
+  const backed = backedTeam(text, teams, videoGame);
+  if (backed) {
+    const isTeam = (l: string) => sameName(l, backed.nickname);
+    const aboutPeople = (m: Market) => isHeadToHead(m) && m.outcomes.length === 2 && m.line == null && !m.outcomes.some((o) => isTeam(o.label));
+    const src = markets.find(aboutPeople)?.oddsSource ?? "math";
+    markets = markets.filter((m) => !aboutPeople(m));
+    if (!markets.some((m) => isHeadToHead(m) && m.outcomes.some((o) => isTeam(o.label)))) {
+      markets.unshift({
+        ...buildMarket(uniqueKey(markets, "ml"), "moneyline", "Moneyline", [
+          { key: "a", label: backed.nickname, prob: 0.5 },
+          { key: "b", label: "Opponent", prob: 0.5 },
+        ], vig),
+        oddsSource: src,
+      });
+    }
+    participants = [backed.nickname];
+  }
 
   // ---- 3a. stated totals ----
   for (const s of totals) {
@@ -298,6 +320,9 @@ export function repairBet(bet: ParsedBet, raw: string, ctx: RepairCtx = {}): Par
     markets.splice(mlAt >= 0 ? mlAt + 1 : 0, 0, spread);
     for (const n of [subject, other]) if (n !== "Opponent" && !participants.some((x) => sameName(x, n))) participants.push(n);
   }
+
+  // ---- 3c. a coin-flip moneyline next to a stated pro spread follows the spread (eval-009) ----
+  markets = moneylineFromSpread(markets, teams, vig);
 
   // ---- 4. the head-to-head market ----
   // Video games: "I have Boston vs AJ" -> a club-labelled moneyline is really the two players.
@@ -367,6 +392,65 @@ export function repairBet(bet: ParsedBet, raw: string, ctx: RepairCtx = {}): Par
   const title = cleanTitle(bet.title);
   const input = bet.input.template === "ANY" ? { ...bet.input, participants } : bet.input;
   return { ...bet, title, participants, markets, input };
+}
+
+/** "Boston Celtics" -> "Celtics" for the pro teams the text names (whole words, any case). */
+export function canonTeams(s: string, teams: ProTeam[]): string {
+  let out = s;
+  for (const t of teams) {
+    const full = `${t.city} ${t.nickname}`.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${full}(?![\\p{L}\\p{N}])`, "giu"), t.nickname);
+  }
+  return out;
+}
+
+/**
+ * "I take the Celtics", "I got Boston", "I like the Eagles": the one pro team the user backs, when
+ * the text names exactly one (with two named teams it's a matchup and the spread logic applies).
+ */
+export function backedTeam(text: string, teams: ProTeam[], videoGame: boolean): ProTeam | null {
+  if (videoGame || teams.length !== 1) return null;
+  const m = /\b(?:i|we)(?:'ll| will|'m| am)?\s+(?:take|taking|took|got|have|like|want|pick|picking|ride|riding|back|backing|on)\s+(?:the\s+)?([\p{L}][\p{L}\p{N}'.-]*)/iu.exec(text);
+  if (!m) return null;
+  const t = resolveTeam(m[1], teams);
+  return t && t === teams[0] ? t : null;
+}
+
+/** Standard normal CDF (Abramowitz-Stegun 26.2.17, |error| < 7.5e-8). */
+function normCdf(z: number): number {
+  const t = 1 / (1 + 0.2316419 * Math.abs(z));
+  const d = 0.3989422804014327 * Math.exp((-z * z) / 2);
+  const p = d * t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+  return z >= 0 ? 1 - p : p;
+}
+
+/** Final-margin standard deviation by league (points), for spread -> win probability. */
+const MARGIN_SD: Partial<Record<ProTeam["league"], number>> = { nba: 12, nfl: 13.5 };
+
+/**
+ * A pro game's moneyline left at a coin flip next to a stated spread contradicts it: the side giving
+ * points is the favorite. Price the moneyline from the spread (P(win) = Phi(|spread| / sd)), so
+ * "boston -3.5" reads Celtics ~62%, not 50%. Only NBA and NFL, only an uninformed (50/50) moneyline.
+ */
+export function moneylineFromSpread(markets: Market[], teams: ProTeam[], vig: number): Market[] {
+  const spread = markets.find((m) => m.key.startsWith("spread") && m.line != null && m.outcomes.length === 2);
+  if (!spread) return markets;
+  const fav = spread.outcomes.find((o) => (signedTail(o.label) ?? 0) < 0);
+  const dog = spread.outcomes.find((o) => o !== fav);
+  if (!fav || !dog) return markets;
+  const name = (l: string) => l.replace(SIGNED_TAIL, "").trim();
+  const team = teams.find((t) => sameName(t.nickname, name(fav.label)) || sameName(t.nickname, name(dog.label)));
+  const sd = team ? MARGIN_SD[team.league] : undefined;
+  if (!sd) return markets;
+  const pFav = Math.min(0.9, normCdf(Math.abs(signedTail(fav.label)!) / sd));
+  return markets.map((m) => {
+    if (m === spread || !isHeadToHead(m) || m.outcomes.length !== 2 || m.line != null || Math.abs(m.outcomes[0].prob - 0.5) > 0.02) return m;
+    const i = m.outcomes.findIndex((o) => sameName(o.label, name(fav.label)));
+    const j = m.outcomes.findIndex((o) => sameName(o.label, name(dog.label)));
+    if (i < 0 || j < 0 || i === j) return m;
+    const probs = m.outcomes.map((_, k) => (k === i ? pFav : 1 - pFav));
+    return { ...buildMarket(m.key, m.kind, m.label, m.outcomes.map((o, k) => ({ key: o.key, label: o.label, prob: probs[k] })), vig, m.unit ? { unit: m.unit } : {}), oddsSource: m.oddsSource };
+  });
 }
 
 /** Share-surface title: <= 80 chars, no emoji. */

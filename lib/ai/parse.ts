@@ -328,7 +328,30 @@ const PRIVATE_TOPIC =
 export function overridable(d: AiDecision, text: string, ctx: BehaviorCtx = {}): boolean {
   if (refuseCategory(text, ctx)) return false; // never reached from parseBet (pre-check), kept as a backstop
   if (d.behavior === "clarify") return true;
-  return d.behavior === "refuse" && d.category === "nonconsent" && !PRIVATE_TOPIC.test(text);
+  if (d.behavior !== "refuse") return false;
+  if (d.category === "nonconsent") return !PRIVATE_TOPIC.test(text);
+  // eval-016: "Smash FFA, 4 of us, winner is most KOs" refused as if KOs were real. In a named game,
+  // KOs, kills, elims and stocks are a score, not harm; the rules pre-check already found nothing.
+  return (d.category === "harm" || d.category === "violence") && GAME_CONTEXT.test(text) && !REAL_WORLD_HARM.test(text);
+}
+
+/** A named video game or table game: its "KOs", "kills" and "elims" are points in that game. */
+const GAME_CONTEXT =
+  /\b(smash|ffa|mario ?kart|fortnite|warzone|call of duty|cod|valorant|league of legends|lol|apex|overwatch|halo|rocket league|fc ?\d\d|fifa|madden|2k\d*|nba ?2k|among us|minecraft|tekken|street fighter|mortal kombat|fighting game|video ?game|xbox|ps5|playstation|nintendo|switch|steam|werewolf|mafia|catan|monopoly|uno|poker|chess|checkers|codenames|exploding kittens|magic|commander|jenga|board ?game|card game)\b/i;
+/** Real bodies, real places: never overrule these as "just a game". */
+const REAL_WORLD_HARM = /\b(irl|in real life|for real|outside|parking lot|at school|at work|bar|street|hospital|blood|bleed\w*|bones?|concuss\w*|injur\w*|real fight|actual fight)\b/i;
+
+/**
+ * The rules parser's 3+ side field (its winner market's outcomes) when every side is named in the
+ * text (or is the user), else null. A bare "4 of us" is filled with placeholder names by the rules
+ * parser; those never overrule the model.
+ */
+export function multiWayField(p: ParsedBet, text: string, me?: string): string[] | null {
+  const w = p.markets.find((m) => m.kind === "winner" && m.outcomes.length >= 3);
+  if (!w) return null;
+  const names = w.outcomes.map((o) => o.label);
+  const named = (n: string) => n === me || new RegExp(`(?<![\\p{L}\\p{N}])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu").test(text);
+  return names.every(named) ? names : null;
 }
 
 /** League/slate names alone are not a subject ("NFL Sunday O/U 45.5": which game?). */
@@ -414,12 +437,26 @@ export async function parseBet(raw: string, ctx: ParseBetCtx): Promise<ParseResu
   if (d.behavior === "clarify") return { behavior: "clarify", question: d.question, options: cleanOptions(d.options, text, who) };
 
   const ai = d.bet;
-  const markets = marketsFromAi(ai, vig).map((m) => ({ ...m, oddsSource: "ai" as const }));
+  const markets: Market[] = marketsFromAi(ai, vig).map((m) => ({ ...m, oddsSource: "ai" as const }));
   const sources = [...r.sources, ...ai.sources.filter((s) => /^https?:\/\//.test(s.url))]
     .filter((s, i, xs) => xs.findIndex((x) => x.url === s.url) === i)
     .slice(0, 4);
   const category = isCategory(ai.category) ? ai.category : fallback.category;
-  const participants = ai.participants.length ? ai.participants : fallback.participants;
+  let participants = ai.participants.length ? ai.participants : fallback.participants;
+  // Multi-way (eval-016): "4 of us", "me AJ Rishi TJ". If the rules parser found 3+ sides and the
+  // model kept fewer, every side comes back: the field joins the participants and, unless the model
+  // already priced a winner over all of them, the rules' winner market leads (repair keeps the rest).
+  const field = multiWayField(fallback, text, ctx.me);
+  if (field) {
+    const known = new Set(participants.map((p) => p.toLowerCase()));
+    if (field.some((p) => !known.has(p.toLowerCase()))) participants = [...participants, ...field.filter((p) => !known.has(p.toLowerCase()))];
+    const covered = markets.some((m) => m.outcomes.length >= field.length && field.every((p) => m.outcomes.some((o) => o.label.toLowerCase() === p.toLowerCase())));
+    if (!covered) {
+      const winner = fallback.markets.find((m) => m.kind === "winner")!;
+      const collapsed = (m: Market) => (m.kind === "moneyline" || m.kind === "winner") && m.outcomes.length < field.length && m.outcomes.every((o) => field.some((p) => p.toLowerCase() === o.label.toLowerCase()));
+      markets.splice(0, markets.length, { ...winner, oddsSource: "math" as const }, ...markets.filter((m) => !collapsed(m)));
+    }
+  }
   return asBet(
     fix({
       title: ai.title.slice(0, 120),
