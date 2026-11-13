@@ -1,10 +1,10 @@
 # Callit Design Direction (D1)
 
-Owner: Callit Design. v1 Fri Nov 13, 2026, ~2:10 AM ET. v2 ~2:20 AM ET folds in Growth's `research/design-references.md` and `research/refs/`.
+Owner: Callit Design. v1 Fri Nov 13, 2026, ~2:10 AM ET. v2 ~2:20 AM ET folds in Growth's `research/design-references.md` and `research/refs/`. v6 ~5:20 AM ET adds §4.12 (D2a invite landing and cold start) from R13.
 Inputs: NORTH_STAR.md, TEAM_RULES.md, BACKLOG.md, research/inspiration.md, research/bet-catalog.md, research/legal-notes.md, research/design-references.md (plus the refs I checked against it: Yahoo swipe-matchups UI, Yahoo standings table, Kalshi market detail, Novig odds-screen docs, Splitwise and Venmo captures), and Akhil's direction relayed on Nov 13.
 Evidence: a live audit of the last good commit (`94c2aee`) with seed data, at 390x844 and 1280x800. Screens are in `team/shots/design-audit-*`. Product's `pm-error-*` shots are separate.
 
-This doc has six parts: changes from the references, the principles, the audit, the design system, the direction for each screen, and the D2 spec. The D2 spec is ready to hand to Claude.
+This doc has six parts: changes from the references, the principles, the audit, the design system, the direction for each screen, and the D2 spec. The D2a invite and cold-start spec is in §4.12, ready to hand to Claude.
 
 ---
 
@@ -22,6 +22,7 @@ This doc has six parts: changes from the references, the principles, the audit, 
 10. **v3: E5 and E7 are in cbet's pass 1, so both are fully designed, not hidden.** The Make a line sheet with proposed, accept, counter and decline states is in §4.2b. Settle up, with confirm, settled state, balance and feed effects, is in §3.4.
 11. **v4: retention moments** (§3.12) cover the rivalry flip and its card, the live tick tape, the "took the other side" state, lock-in and the lock card, the Settled tab, group vote, meaningful-action and rival streaks with a calm at-risk state, and clubhouses. Ethical limits are added to §2.8.
 12. **v5: composer responses.** The parse API's `{behavior: 'bet'|'clarify'|'refuse'}` states, including "Send to group," clarify chips, and refuse / self-harm treatment, are in §4.11.
+13. **v6: D2a invite landing and cold start.** The no-account share-link landing and the empty-home first session are in §4.12, built from R13.
 
 ---
 
@@ -323,6 +324,7 @@ A 6-8 card story at 9:16. Each card has one huge number in `num-hero` at a large
 
 ### 3.11 Welcome, join and auth (coordinate with E2)
 The wordmark, one line ("Bets with friends. Lines by AI. A ledger that remembers."), and auth. No avatar emoji grid, and no "Continue as" (E2 removes it). The join page shows the group or bet preview card with "Join to pick a side". An age gate per legal-notes (13+ minimum, 18+ to turn on IOUs). The disclaimer goes in the footer.
+The invite-link landing (pick a side, then a sign-up sheet over the bet, with hold, expired, and locked-before-you-joined states) and the cold-start screen are in §4.12.
 
 ---
 
@@ -430,6 +432,7 @@ Data (cbet's schema): a proposed line is a new `Market` with `proposerId` and `s
 - Tapping a PriceButton selects it (ink outline, dur-2) and raises a **bottom sheet slip** on mobile (spring-sheet, about 300px), or fills the **sticky right rail** on desktop:
   - Line 1: market label · outcome · odds "Over 3.5 · +148".
   - Stake control: the bet's stake type (read-only if the creator fixed it), the amount, and the line "If you win: +14.80 pts · If you lose: −10 pts". Use real stake math from `lib/settle.ts`/`lib/odds/american.ts`, with no new rules.
+  - **Count stakes (meals, chores, any whole-unit IOU) never show fractions.** The odds set how many whole units each side puts up, with at least 1 a side, using cbet's stakes logic. At -362 the favorite's slip reads "You put up 4 meals to win 1" and the underdog's reads "You put up 1 meal to win 4". The units sit in Geist Sans `num-md`, not mono, and the American odds stay next to them as the price. If rounding moves the ratio more than 25% from fair, a quiet text row under the stake reads "Whole meals can't match these odds closely. Switch to points" with a "Switch to points" text button. Money and points keep their decimals.
   - A note that odds lock at the current price.
   - Primary button: "Lock it in" (ink, full width, 52px). Secondary: Cancel.
   - Changing your selection replaces the slip leg. One leg per market, matching the `@@unique([userId, marketId])` constraint. If the user already picked in this market, the slip shows "You're in: Over 3.5 at +148" with no lock button.
@@ -557,5 +560,111 @@ Worked examples, from R6:
 
 ---
 
+### 4.12 D2a Invite landing and cold start
+
+Screen spec for cbet's R13 pass and E10. Research: `team/research/activation-spec.md`. The invite landing is the R12 share page (`/b/{slug}?s={token}`), not a second URL. `noindex`. OG follows §3.10 and R12. Visual language matches the shipped D2 `MarketTile` (`team/shots/d2-after-bet-open-390x844.png`): same type scale, surface-1 card, hairlines, neutral `PriceButton`s, and the IOU chip. Do not restyle this as a marketing page.
+
+#### A. Invite landing (no account)
+
+Target: 2 taps to a picked side, and a locked pick in under 60 seconds including signup. A signed-in user skips the sheet (1 tap).
+
+**390, top to bottom.** No bottom nav (same as welcome and join). 16px gutter. Wordmark top-left, a "Sign in" text link top-right. Inviter row: 32px monogram plus "{username} invited you" in `body`. If the inviter is missing (a forwarded link), "A friend invited you". Never show email or phone. Then a D2 `MarketTile` on `surface-1`, radius 14, padding 16:
+
+- Question in `title-lg`, up to 3 lines (e.g. "TJ vs Akhil · 15 free throws each").
+- Stake chip and the IOU label on the same row as D2.
+- Sides as tappable `OutcomeRow`s: label, implied % in `num-lg`, American odds in `num-md` on a 96×44 `PriceButton`. The inviter's pick is marked on its row ("TJ took {side}"); both sides stay tappable.
+- Settle rule in `label` `--ink-2` if it fits one line; otherwise omit.
+
+Who is already on a side: first names or monograms already allowed on the public share card, or "2 already on this side". No roster, no rivalry ledger, no "you owe". Helper under the tile: "Pick a side to lock it in." Footer: "For fun and IOU tracking only — no real-money gambling."
+
+Stake type only: "For bragging rights", or, for meals, cents, or money, the type plus "IOU, not real money". No amounts, on the page or on the OG or preview image.
+
+**1280.** A centered 560px column, same stack, 24px page gutter. The sign-up sheet is a 400px dialog over the dimmed tile, not a route change. No desktop rails (this is pre-auth). A signed-in visitor uses the standard D2 page, with the 1-tap exception below.
+
+**States.**
+
+1. **Pick a side.** The live (or last-known) market paints immediately. No carousel, no "what is Callit," no app-store pitch.
+
+2. **Sign-up sheet.** Tapping a side highlights it ("Your pick: {side} — lock it with an account") and records a pending pick on the server, keyed by the share token, TTL 24 hours, not localStorage. A `Sheet` slides up over the bet (spring-sheet). The tile stays visible behind a dim scrim. Do not route through `/welcome`. Fields, each with a visible label, in this order: Username, Email, Password (8+). No avatar; assign a monogram from the identity palette, editable later in profile. Sheet title: "Lock in {side} — create your account". Body: "Your pick locks in when you create your account." Primary, in the bottom 40%: "Create account". Terms stay as the existing one-liner, including the fun-and-IOU sentence. "Sign in" flips the sheet and keeps the hold. If the email already has an account, show "That email already has an account. Sign in instead." and flip, hold intact. "Create account first" is a text link only, never the default.
+
+3. **Held.** On the open sheet, and on return to the same token within the TTL, a calm line in `label` `--ink-2` reads "Your pick is held for 24h" with "Expires in {hh}h {mm}m". The chosen side is preselected. Closing the sheet or leaving the page does not cancel the hold. No gold, no red, no pulse, no "hurry." Rotating the token clears outstanding holds.
+
+4. **Hold expired.** The bet is still open, the TTL has run out. "This hold expired." / "Pick a side again." The previous highlight is cleared. They can re-pick (new 24h hold). Signing up after expiry does not place them.
+
+5. **Locked before you joined.** The bet is no longer open when they return, or when auth would redeem the hold. Never place the pick. Title: "This bet locked before you joined." Body names who's in, using only share-safe first names or monograms ("TJ took {side}. Akhil took {side}."). No amounts. Primary: "Make your own line", which opens the cold-start composer. If the bet is settled, a secondary "See the result" goes to the D2 settled page as a visitor.
+
+6. **Already signed in.** Skip the sheet. On a valid invite token, a user with no pick locks on the side tap (1 tap). Toast: "You're in on {side}." Then the standard D2 bet page. If they already have a pick, show D2 as usual.
+
+7. **Invalid or expired link.** Token missing, revoked, or a private slug without a token: "This link is closed." Do not leak whether the slug exists (R12). No market tile. CTA: "Start a line", which goes to cold start after signup (or straight there if signed in).
+
+**Loading and error.** First paint target under 2s. While the market loads: a skeleton in the exact `MarketTile` shape, inviter row included. On failure: "Couldn't load this bet." with Retry. The token is not re-fetched in a way that would leak a private slug.
+
+**Motion.** Sheet opens with spring-sheet (dur-3). Side select: press scale 0.97 at dur-1, then the D2 selection treatment (1.5px `--ink` outline, `surface-3`). Countdown updates about once a minute, no ticking seconds, no urgency color. No celebration on signup or on this first lock; D2 lock-in motion plays once after landing on the bet page. `prefers-reduced-motion`: fade only, no slide, no scale.
+
+**Accessibility.** Sides and the primary are 44px-minimum buttons. Fields use visible labels, not placeholder-only. Focus moves to Username when the sheet opens. Escape or scrim dismisses the sheet and leaves the hold; announce "Your pick is held for 24 hours." Hold, expired, and locked messages use `aria-live="polite"`. The countdown is a text phrase, never color alone. Phosphor only: `X` closes the sheet, `SignIn` sits with the "Sign in" link, `ArrowRight` with "Make your own line". No emoji.
+
+**Tap budget (invite, logged out, valid token).**
+
+| Step | Taps |
+| --- | --- |
+| Land; the tile is visible | 0 |
+| Tap a side (hold recorded, sheet open) | 1 |
+| Type username, email, password | 0 (typing) |
+| Tap "Create account" (pick locks, land on the bet) | 2 |
+
+Signed-in: 1 tap. Opening the link is not a tap. Time target: locked pick in under 60 seconds including signup.
+
+**Notifications.** Only the three R13 allows, from `notification-catalog.md`. `invited_to_bet`: a known user, once per (user, bet); no push if only a link was copied. `friend_joined`: to the inviter when the friend completes signup, once, not a group blast. `other_side_taken`: when the redeemed pick is the opposing side, to people already on the bet. No same-side push. No "finish signing up," no cold-start nag, no new types. Ask for notification permission only after the first locked pick, not on this landing.
+
+**OG and crawlers.** Same R12 / §3.10 card: question, up to three outcomes, implied % and American odds, "Pick a side on Callit", monograms, no amounts. Crawlers see that card, not a pending-pick UI.
+
+#### B. Cold start (no group, no bets)
+
+Shown when a signed-in user has zero groups and zero bets (created or picked), including after a dead-link signup or a cold open. Target: 3 taps to a sent bet, hard cap 5, p50 under 30 seconds.
+
+**390, top to bottom.** Standard app shell (wordmark and monogram). 16px gutter. Heading: "Start a line" (`title-lg`). Subhead: "Pick one, or send a link to a friend" (`body`, `--ink-2`). The D3 composer is next: a 56px field on `surface-2`, "What's the line today?" in `title-md`, with `Microphone` and type, per §3.3 and §4.11. Below it, 3 to 5 one-tap idea tiles in one `surface-1` with hairline dividers (not separate cards). Each tile is 12px padding, 44px-minimum: catalog `title` in `title-md`, one-line `reason` in `label` `--ink-2`. No per-category sport icons; typography only. Ranking follows R13 (time of day in the user's timezone, else America/New_York; sport season; invite category; one per catalog category; at least one instant-action template).
+
+Friday evening, November 13, 2026, America/New_York, no invite context:
+
+| id | Title | Reason |
+| --- | --- | --- |
+| `watch-nfl-game` | Watch the NFL game | Friday night window |
+| `pickup-threes-makes-out-of-20` | Three-point makes out of 20 | Same-day pickup |
+| `fc26-clubs-1v1` | FC 26 club vs club | Evening match |
+| `eat-burrito-speed` | Burrito finish time | Done tonight |
+| `catan-four-player` | Catan four-player game | Weekend table |
+
+Under the tiles, always, even if suggestions fail: "Start a group" (`UsersThree`) and "Bet a friend by link" (`Link`), as full-width text buttons, not icon-only.
+
+**1280.** The left rail holds the composer, as in §3.1. Center (max 640px): heading, idea tiles in a two-column grid (max five), standing actions as a row under them. The right rail stays empty of season numbers; no fake record. A short "No ledgers yet" line is enough.
+
+**Behavior.** Tapping an idea fills the composer with the template `example_prompt` and returns an editable preview `MarketTile`. Bragging is preselected. Primary is "Send to group". Motion matches §4.11 (40ms stagger, dur-3; prices roll dur-4). Reduced motion: fade only, numbers appear at their final value. "Start a group" opens a one-field sheet, default name "{username}'s group", confirm "Create group". It is not required before the first bet. "Bet a friend by link" opens the empty composer on `/new`; after send, the share sheet's primary is Copy link / native Share (`Export`). If they tap "Send to group" with zero groups, the share sheet offers "Create group and send" with the default name already filled, one confirm, plus Copy link. A first bet may exist with no group; the share link is the invite. Do not add a screen for naming a group or adding contacts.
+
+**Tap budget (cold start).**
+
+| Step | Taps |
+| --- | --- |
+| Open on the cold-start screen | 0 |
+| Tap an idea (composer fills, editable tile returns) | 1 |
+| Tap "Send to group" (creates the bet, opens the share sheet) | 2 |
+| Tap "Create group and send", or Copy link / Share | 3 |
+
+Optional stepper edits or opening the name field must still finish in 5 or fewer. A sixth tap is over budget. Typing is not a tap. Time target: a sent bet in under 30 seconds.
+
+**Accessibility.** Idea tiles and standing actions are 44px-minimum buttons with accessible names (title plus reason; labels, not icon-only). Composer a11y follows §3.3 / §4.11. If suggestions fail to load, the composer and the two standing actions still show, with one inline line: "Couldn't load ideas. Type a line instead." No emoji on tiles.
+
+**Acceptance checklist** (Product):
+
+- [ ] Logged-out invite: the market paints (question, inviter, sides, odds, IOU label, no amounts). One tap records a pending pick and opens the sign-up sheet over the bet. "Create account" (username, email, password; no avatar) locks the pick. Two taps total. Terms line is present. Do not route through `/welcome`.
+- [ ] The hold lives on the server, tied to the share token, TTL 24 hours, not localStorage. A return visit restores the preselected side and shows "Your pick is held for 24h" with "Expires in {hh}h {mm}m". Expired: "This hold expired." and they re-pick. Token rotation clears holds.
+- [ ] If the bet locks during the hold: "This bet locked before you joined" names who's in, offers "Make your own line", and never places a pick.
+- [ ] Signed-in user with no pick locks in 1 tap. Invalid or expired link: "This link is closed.", no private-slug leak, a path to cold start.
+- [ ] OG and preview images show no amounts. Crawlers get the R12 card, not a pending-pick UI. `noindex`.
+- [ ] Notifications are only `invited_to_bet`, `friend_joined`, and `other_side_taken`. No signup nag, no same-side push, no new types.
+- [ ] Cold start: composer plus 3 to 5 time-of-day tiles (Friday evening slate uses the five ids and titles above) plus "Start a group" and "Bet a friend by link". An idea tap fills the composer and returns an editable tile. Send-to-group path is 3 taps, never more than 5. A first bet is allowed with no group.
+- [ ] Layouts at 390 and 1280. Sentence-case copy. No emoji. Phosphor only (`X`, `SignIn`, `ArrowRight`, `Microphone`, `UsersThree`, `Link`, `Export`). Reduced motion fades only, no sheet slide and no price roll.
+
+---
+
 ## 5. After D2
-D3 is the voice and type composer (§3.3 and §4.11), together with cbet's E4/E12. Then D4 (Home ledger stack, Matchup screen, typographic standings, plus the balances and Settle up screens), D8 (the emoji purge across the app, which can run alongside since it's mostly mechanical), D6 (the full share card set), D5 (game-feel moments and figures), and D7 (desktop shell and states everywhere).
+D2a (§4.12) is the spec for cbet's R13 invite landing and the E10 cold-start suggestions. D3 is the voice and type composer (§3.3 and §4.11), together with cbet's E4/E12. Then D4 (Home ledger stack, Matchup screen, typographic standings, plus the balances and Settle up screens), D8 (the emoji purge across the app, which can run alongside since it's mostly mechanical), D6 (the full share card set), D5 (game-feel moments and figures), and D7 (desktop shell and states everywhere).
