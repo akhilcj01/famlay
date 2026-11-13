@@ -320,7 +320,7 @@ export function customOdds(input: CustomInput, vig = 0, research?: Research | nu
     why.push(`Research estimate ${pct(r)} for "${input.sideA}", blended 70/30 with your gut call of ${pct(gut)} → ${pct(p)}.`);
     if (research.summary) why.push(research.summary);
   } else {
-    why.push(`Priced from your gut call: ${pct(gut)} for "${input.sideA}". Add an ANTHROPIC_API_KEY to let AI research it.`);
+    why.push(`Priced from your gut call: ${pct(gut)} for "${input.sideA}". Turn on AI research to have it look for reference data.`);
   }
   const markets = [
     buildMarket(

@@ -4,23 +4,42 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { createBetAction } from "@/app/actions";
+import { CATEGORIES, type Category } from "@/lib/categories";
 import { formatAmerican, priceOutcomes } from "@/lib/odds/american";
 import { repriceTotal } from "@/lib/odds/models";
 import { TEAMS } from "@/lib/odds/teams";
 import { defaultTitle } from "@/lib/odds";
-import type { BetInput, Market, OddsResult, Template } from "@/lib/odds/types";
-import { STAKES, STAKE_TYPES, type StakeType } from "@/lib/stakes";
+import type { BetInput, Market, OddsResult, ParsedBet, Template } from "@/lib/odds/types";
+import type { Suggestion } from "@/lib/personalize";
+import { STAKES, STAKE_TYPES, isStakeType, type StakeType } from "@/lib/stakes";
 import { cn } from "@/lib/util";
 import { toneFor } from "./OddsTile";
 
-const TEMPLATES: { id: Template; icon: string; title: string; blurb: string }[] = [
-  { id: "VIDEO_GAME", icon: "🎮", title: "Video game match", blurb: "FC 26 team vs team. Moneyline, goal totals, props." },
-  { id: "SHOOTING", icon: "🏀", title: "Pickup shooting challenge", blurb: "“AJ hits 8/20 threes, Rishi 12/20.” Who makes more, O/U." },
-  { id: "H2H", icon: "🥊", title: "Head-to-head with record", blurb: "“Akhil has won 7 of the last 10 vs TJ.” Series & props." },
-  { id: "CUSTOM", icon: "✨", title: "Fully custom", blurb: "Any yes/no or this-or-that. AI researches the line." },
+type FormTemplate = Exclude<Template, "ANY">;
+
+const TEMPLATES: { id: FormTemplate; icon: string; title: string; blurb: string }[] = [
+  { id: "VIDEO_GAME", icon: "🎮", title: "FC match", blurb: "Team vs team, goals, props" },
+  { id: "SHOOTING", icon: "🏀", title: "Shooting", blurb: "8/20 vs 12/20, O/U makes" },
+  { id: "H2H", icon: "🥊", title: "Head-to-head", blurb: "Won 7 of last 10" },
+  { id: "CUSTOM", icon: "✨", title: "Yes / no", blurb: "Gut-call slider" },
 ];
 
-function defaults(t: Template, me: string, friend: string): BetInput {
+/** Example prompts across categories. {me} and {f} get swapped for real names. */
+export const EXAMPLES: { category: Category; text: string }[] = [
+  { category: "eating", text: "{f} vs {me}, who eats a burrito faster" },
+  { category: "board_games", text: "Catan game night tonight, 4 players" },
+  { category: "sports", text: "{me} 8/20 vs {f} 12/20, O/U 15.5 threes out of 30" },
+  { category: "video_games", text: "{me} vs {f} FC 26, Real Madrid vs Barcelona, O/U 3.5 goals" },
+  { category: "chores", text: "{f} does the dishes before 9pm" },
+  { category: "fitness", text: "{me} vs {f}, most pushups in 2 minutes" },
+  { category: "dares", text: "Dare: {f} takes a 2 minute ice bath" },
+  { category: "video_games", text: "Mario Kart Rainbow Road, {me}, {f} and 2 more, 4 players" },
+  { category: "board_games", text: "{me} won 6 of the last 10 vs {f} at chess, best of 3" },
+  { category: "sports", text: "Lakers vs Celtics tonight, who wins" },
+  { category: "other", text: "{f} shows up on time Saturday" },
+];
+
+function defaults(t: FormTemplate, me: string, friend: string): BetInput {
   switch (t) {
     case "VIDEO_GAME":
       return { template: t, game: "FC 26", playerA: me, playerB: friend, teamA: "real-madrid", teamB: "barcelona", skill: 0, h2hWins: 0, h2hGames: 0 };
@@ -33,25 +52,58 @@ function defaults(t: Template, me: string, friend: string): BetInput {
   }
 }
 
-const STEPS = ["Type", "Details", "Lines", "Stakes"];
+const STEPS = ["Describe", "Lines", "Stakes"];
 
-export function Wizard({ me, friends, groups, aiEnabled }: { me: string; friends: string[]; groups: { id: string; name: string; emoji: string }[]; aiEnabled: boolean }) {
+const SOURCE_LABEL: Record<string, string> = {
+  math: "🧮 Math model",
+  "research+math": "🔎 AI research + math",
+  ai: "✨ AI lines",
+  "ai+web": "🔎 AI + web reference odds",
+};
+
+export function Wizard({
+  me,
+  friends,
+  groups,
+  aiEnabled,
+  suggestions,
+  initialPrompt,
+}: {
+  me: string;
+  friends: string[];
+  groups: { id: string; name: string; emoji: string }[];
+  aiEnabled: boolean;
+  suggestions: Suggestion[];
+  initialPrompt?: string;
+}) {
   const router = useRouter();
   const friend = friends.find((f) => f !== me) ?? "Friend";
   const [step, setStep] = useState(0);
   const [dir, setDir] = useState(1);
+  const [text, setText] = useState(initialPrompt ?? "");
+  const [template, setTemplate] = useState<FormTemplate | null>(null);
   const [input, setInput] = useState<BetInput | null>(null);
-  const [odds, setOdds] = useState<OddsResult | null>(null);
+  const [odds, setOdds] = useState<(OddsResult & { category?: string }) | null>(null);
   const [markets, setMarkets] = useState<Market[]>([]);
   const [loading, setLoading] = useState(false);
   const [vig, setVig] = useState(0);
   const [useAi, setUseAi] = useState(aiEnabled);
   const [title, setTitle] = useState("");
+  const [category, setCategory] = useState<string>("other");
   const [stakeType, setStakeType] = useState<StakeType>("MONEY");
   const [stakeAmount, setStakeAmount] = useState<number>(STAKES.MONEY.defaultAmount);
   const [groupId, setGroupId] = useState<string | null>(groups[0]?.id ?? null);
+  const [settleMode, setSettleMode] = useState<"CREATOR" | "VOTE">("CREATOR");
+  const [lineMode, setLineMode] = useState<"OPEN" | "APPROVAL">("APPROVAL");
   const [error, setError] = useState<string | null>(null);
   const [sending, start] = useTransition();
+
+  const examples = useMemo(() => EXAMPLES.map((e) => ({ ...e, text: e.text.replaceAll("{me}", me).replaceAll("{f}", friend) })), [me, friend]);
+  const [placeholder, setPlaceholder] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setPlaceholder((i) => (i + 1) % examples.length), 3200);
+    return () => clearInterval(id);
+  }, [examples.length]);
 
   const go = (n: number) => {
     setDir(n > step ? 1 : -1);
@@ -60,21 +112,27 @@ export function Wizard({ me, friends, groups, aiEnabled }: { me: string; friends
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  async function generate() {
-    if (!input) return;
-    if (input.template === "CUSTOM" && !input.question.trim()) {
-      setError("Describe the bet first.");
+  async function call<T>(url: string, body: unknown): Promise<T> {
+    const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const data = (await res.json().catch(() => ({ error: "Couldn't reach the server" }))) as T & { error?: string };
+    if (!res.ok || data.error) throw new Error(data.error ?? "Couldn't generate lines");
+    return data;
+  }
+
+  async function generateFromText() {
+    if (text.trim().length < 3) {
+      setError("Describe the bet in a few words.");
       return;
     }
-    go(2);
+    go(1);
     setLoading(true);
     try {
-      const res = await fetch("/api/odds", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input, vig, useResearch: useAi }) });
-      const data = (await res.json()) as OddsResult & { error?: string };
-      if (!res.ok || data.error) throw new Error(data.error ?? "Failed");
+      const data = await call<ParsedBet>("/api/parse", { text, vig, useAi: useAi && aiEnabled });
+      setInput(data.input);
       setOdds(data);
       setMarkets(data.markets);
-      setTitle(defaultTitle(input));
+      setTitle(data.title);
+      setCategory(data.category);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't generate lines");
     } finally {
@@ -82,9 +140,41 @@ export function Wizard({ me, friends, groups, aiEnabled }: { me: string; friends
     }
   }
 
+  async function generateFromTemplate() {
+    if (!input) return;
+    if (input.template === "CUSTOM" && !input.question.trim()) {
+      setError("Describe the bet first.");
+      return;
+    }
+    go(1);
+    setLoading(true);
+    try {
+      const data = await call<OddsResult>("/api/odds", { input, vig, useResearch: useAi && aiEnabled });
+      setOdds(data);
+      setMarkets(data.markets);
+      setTitle(defaultTitle(input));
+      setCategory("other");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't generate lines");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const generate = () => (template ? generateFromTemplate() : generateFromText());
+
   function setVigAll(v: number) {
     setVig(v);
     setMarkets((ms) => ms.map((m) => reprice(m, v)));
+  }
+
+  function applySuggestion(s: Suggestion) {
+    setTemplate(null);
+    setText(s.prompt);
+    if (s.stakeType && isStakeType(s.stakeType)) {
+      setStakeType(s.stakeType);
+      setStakeAmount(STAKES[s.stakeType].defaultAmount);
+    }
   }
 
   function send() {
@@ -93,26 +183,39 @@ export function Wizard({ me, friends, groups, aiEnabled }: { me: string; friends
       const r = await createBetAction({
         title: title || defaultTitle(input),
         input,
-        markets,
+        markets: markets.map((m) => ({ ...m, line: m.line ?? null })),
         why: odds.why,
         research: odds.research ?? null,
         source: odds.source,
+        category,
         stakeType,
         stakeAmount,
         vig,
         groupId,
+        settleMode,
+        lineMode,
       });
       if (r.error || !r.slug) setError(r.error ?? "Couldn't create bet");
       else router.push(`/b/${r.slug}?new=1`);
     });
   }
 
+  const aiToggle = aiEnabled && (
+    <label className="mt-4 flex items-center justify-between rounded-xl border border-line bg-panel px-4 py-3 text-sm">
+      <span>
+        <span className="font-semibold">✨ AI odds</span>
+        <span className="block text-xs text-mute">Reads your bet, checks real-world odds when teams or players are involved</span>
+      </span>
+      <input type="checkbox" checked={useAi} onChange={(e) => setUseAi(e.target.checked)} className="h-5 w-5 accent-[#00f08a]" />
+    </label>
+  );
+
   return (
     <div>
       {/* Progress */}
       <div className="mb-5 flex items-center gap-1.5">
         {STEPS.map((s, i) => (
-          <button key={s} disabled={i > step || (i === 3 && !odds)} onClick={() => go(i)} className="flex-1 text-left">
+          <button key={s} disabled={i > step || (i === 2 && !odds)} onClick={() => go(i)} className="flex-1 text-left">
             <div className="h-1 overflow-hidden rounded-full bg-line">
               <motion.div className="h-full bg-yes" initial={false} animate={{ width: i <= step ? "100%" : "0%" }} transition={{ duration: 0.35 }} />
             </div>
@@ -123,34 +226,94 @@ export function Wizard({ me, friends, groups, aiEnabled }: { me: string; friends
 
       <AnimatePresence mode="wait" custom={dir}>
         <motion.div
-          key={step}
+          key={`${step}-${template ?? "text"}`}
           custom={dir}
           initial={{ opacity: 0, x: 40 * dir }}
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: -40 * dir }}
           transition={{ duration: 0.22, ease: "easeOut" }}
         >
-          {step === 0 && (
+          {step === 0 && !template && (
             <div>
-              <h1 className="text-2xl font-black tracking-tight">What are we betting on?</h1>
-              <div className="mt-4 space-y-2.5">
-                {TEMPLATES.map((t, i) => (
+              <h1 className="text-2xl font-black tracking-tight">Bet on anything</h1>
+              <p className="mt-1 text-sm text-mute">Say it like you&apos;d text it. We&apos;ll find the sides, set the lines and price the odds.</p>
+              <div className="relative mt-4">
+                <textarea
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) generate();
+                  }}
+                  rows={3}
+                  maxLength={280}
+                  aria-label="Describe your bet"
+                  placeholder={examples[placeholder]?.text}
+                  className="w-full resize-none rounded-2xl border border-line bg-black/40 px-4 py-3.5 text-[17px] font-semibold leading-snug outline-none placeholder:text-mute/60 focus:border-yes"
+                />
+                <span className="num pointer-events-none absolute bottom-2.5 right-3 text-[10px] text-mute">{text.length}/280</span>
+              </div>
+
+              <div className="no-scrollbar -mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1">
+                {examples.map((e) => (
+                  <button
+                    key={e.text}
+                    onClick={() => setText(e.text)}
+                    className="shrink-0 rounded-full border border-line bg-panel px-3 py-1.5 text-xs font-semibold text-ink/80 hover:border-yes/50"
+                  >
+                    {CATEGORIES[e.category].icon} {e.text.length > 34 ? `${e.text.slice(0, 33)}…` : e.text}
+                  </button>
+                ))}
+              </div>
+
+              {aiToggle}
+              {error && <p className="mt-3 text-sm text-no" role="alert">{error}</p>}
+              <motion.button
+                whileTap={{ scale: 0.98 }}
+                onClick={generate}
+                disabled={text.trim().length < 3}
+                className="mt-4 w-full rounded-xl bg-yes py-3.5 text-sm font-black uppercase tracking-wider text-black disabled:opacity-40"
+              >
+                ⚡ Set the lines
+              </motion.button>
+
+              {suggestions.length > 0 && (
+                <>
+                  <p className="mb-2 mt-7 text-[11px] font-semibold uppercase tracking-[0.18em] text-mute">Suggested for you</p>
+                  <div className="space-y-2">
+                    {suggestions.map((s) => (
+                      <button
+                        key={s.id}
+                        onClick={() => applySuggestion(s)}
+                        className={cn("flex w-full items-center gap-3 rounded-xl border bg-panel px-3.5 py-3 text-left", text === s.prompt ? "border-yes" : "border-line hover:border-mute/40")}
+                      >
+                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-panel-2 text-lg">{CATEGORIES[s.category].icon}</span>
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm font-semibold">{s.title}</span>
+                          <span className="block truncate text-[11px] text-mute">{s.reason}</span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              <p className="mb-2 mt-7 text-[11px] font-semibold uppercase tracking-[0.18em] text-mute">Or start from a template</p>
+              <div className="grid grid-cols-2 gap-2">
+                {TEMPLATES.map((t) => (
                   <motion.button
                     key={t.id}
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: i * 0.05 }}
-                    whileTap={{ scale: 0.98 }}
+                    whileTap={{ scale: 0.97 }}
                     onClick={() => {
+                      setTemplate(t.id);
                       setInput(input?.template === t.id ? input : defaults(t.id, me, friend));
-                      go(1);
+                      setError(null);
                     }}
-                    className="flex w-full items-center gap-4 rounded-2xl border border-line bg-panel p-4 text-left hover:border-yes/50"
+                    className="flex items-center gap-2.5 rounded-xl border border-line bg-panel p-3 text-left hover:border-yes/50"
                   >
-                    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-panel-2 text-2xl">{t.icon}</span>
-                    <span>
-                      <span className="block font-bold">{t.title}</span>
-                      <span className="mt-0.5 block text-xs text-mute">{t.blurb}</span>
+                    <span className="text-xl">{t.icon}</span>
+                    <span className="min-w-0">
+                      <span className="block text-sm font-bold">{t.title}</span>
+                      <span className="block truncate text-[11px] text-mute">{t.blurb}</span>
                     </span>
                   </motion.button>
                 ))}
@@ -158,7 +321,7 @@ export function Wizard({ me, friends, groups, aiEnabled }: { me: string; friends
             </div>
           )}
 
-          {step === 1 && input && (
+          {step === 0 && template && input && input.template !== "ANY" && (
             <div>
               <h1 className="text-2xl font-black tracking-tight">{TEMPLATES.find((t) => t.id === input.template)?.title}</h1>
               <datalist id="friends">
@@ -169,18 +332,10 @@ export function Wizard({ me, friends, groups, aiEnabled }: { me: string; friends
               <div className="mt-4 space-y-4">
                 <DetailsForm input={input} setInput={setInput} />
               </div>
-              {aiEnabled && input.template !== "H2H" && (
-                <label className="mt-5 flex items-center justify-between rounded-xl border border-line bg-panel px-4 py-3 text-sm">
-                  <span>
-                    <span className="font-semibold">🔎 AI research</span>
-                    <span className="block text-xs text-mute">Claude searches the web for reference data</span>
-                  </span>
-                  <input type="checkbox" checked={useAi} onChange={(e) => setUseAi(e.target.checked)} className="h-5 w-5 accent-[#00f08a]" />
-                </label>
-              )}
-              {error && <p className="mt-3 text-sm text-no">{error}</p>}
+              {input.template !== "H2H" && aiToggle}
+              {error && <p className="mt-3 text-sm text-no" role="alert">{error}</p>}
               <div className="mt-6 flex gap-2">
-                <button onClick={() => go(0)} className="rounded-xl border border-line px-4 py-3.5 text-sm font-semibold text-mute">
+                <button onClick={() => setTemplate(null)} className="rounded-xl border border-line px-4 py-3.5 text-sm font-semibold text-mute">
                   Back
                 </button>
                 <motion.button whileTap={{ scale: 0.98 }} onClick={generate} className="flex-1 rounded-xl bg-yes py-3.5 text-sm font-black uppercase tracking-wider text-black">
@@ -190,7 +345,7 @@ export function Wizard({ me, friends, groups, aiEnabled }: { me: string; friends
             </div>
           )}
 
-          {step === 2 && (
+          {step === 1 && (
             <div>
               <h1 className="text-2xl font-black tracking-tight">The lines</h1>
               <p className="mt-1 text-sm text-mute">Tweak anything before you send it. Odds reprice live.</p>
@@ -206,7 +361,11 @@ export function Wizard({ me, friends, groups, aiEnabled }: { me: string; friends
               ) : (
                 odds && (
                   <>
-                    <div className="mt-4 space-y-3">
+                    <label className="mt-4 block">
+                      <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-mute">Title</span>
+                      <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} className="mt-1.5 w-full rounded-xl border border-line bg-black/40 px-4 py-3 font-semibold outline-none focus:border-yes" />
+                    </label>
+                    <div className="mt-3 space-y-3">
                       <AnimatePresence initial={false}>
                         {markets.map((m, i) => (
                           <MarketEditor
@@ -260,10 +419,10 @@ export function Wizard({ me, friends, groups, aiEnabled }: { me: string; friends
                     <WhyBox odds={odds} />
 
                     <div className="mt-6 flex gap-2">
-                      <button onClick={() => go(1)} className="rounded-xl border border-line px-4 py-3.5 text-sm font-semibold text-mute">
+                      <button onClick={() => go(0)} className="rounded-xl border border-line px-4 py-3.5 text-sm font-semibold text-mute">
                         Back
                       </button>
-                      <motion.button whileTap={{ scale: 0.98 }} onClick={() => go(3)} className="flex-1 rounded-xl bg-yes py-3.5 text-sm font-black uppercase tracking-wider text-black">
+                      <motion.button whileTap={{ scale: 0.98 }} onClick={() => go(2)} className="flex-1 rounded-xl bg-yes py-3.5 text-sm font-black uppercase tracking-wider text-black">
                         Looks good →
                       </motion.button>
                     </div>
@@ -273,15 +432,11 @@ export function Wizard({ me, friends, groups, aiEnabled }: { me: string; friends
             </div>
           )}
 
-          {step === 3 && (
+          {step === 2 && (
             <div>
               <h1 className="text-2xl font-black tracking-tight">What&apos;s on the line?</h1>
-              <label className="mt-4 block">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-mute">Title</span>
-                <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} className="mt-1.5 w-full rounded-xl border border-line bg-black/40 px-4 py-3 font-semibold outline-none focus:border-yes" />
-              </label>
 
-              <p className="mt-5 text-[11px] font-semibold uppercase tracking-[0.18em] text-mute">Stakes</p>
+              <p className="mt-4 text-[11px] font-semibold uppercase tracking-[0.18em] text-mute">Stakes</p>
               <div className="mt-1.5 grid grid-cols-2 gap-2">
                 {STAKE_TYPES.map((t) => (
                   <motion.button
@@ -302,22 +457,23 @@ export function Wizard({ me, friends, groups, aiEnabled }: { me: string; friends
               <label className="mt-4 block">
                 <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-mute">Per pick</span>
                 <div className="mt-1.5 flex items-center gap-2">
-                  <button onClick={() => setStakeAmount((a) => Math.max(1, a - (stakeType === "MEALS" ? 1 : stakeType === "MONEY" ? 5 : 25)))} className="h-12 w-12 rounded-xl border border-line text-xl">
+                  <button aria-label="Less" onClick={() => setStakeAmount((a) => Math.max(1, a - (stakeType === "MEALS" ? 1 : stakeType === "MONEY" ? 5 : 25)))} className="h-12 w-12 rounded-xl border border-line text-xl">
                     −
                   </button>
                   <input
                     type="number"
                     inputMode="decimal"
                     min={1}
+                    max={100000}
                     value={stakeAmount}
-                    onChange={(e) => setStakeAmount(Math.max(0, Number(e.target.value)))}
+                    onChange={(e) => setStakeAmount(Math.min(100000, Math.max(0, Number(e.target.value))))}
                     className="num h-12 flex-1 rounded-xl border border-line bg-black/40 text-center text-xl font-bold outline-none focus:border-yes"
                   />
-                  <button onClick={() => setStakeAmount((a) => a + (stakeType === "MEALS" ? 1 : stakeType === "MONEY" ? 5 : 25))} className="h-12 w-12 rounded-xl border border-line text-xl">
+                  <button aria-label="More" onClick={() => setStakeAmount((a) => a + (stakeType === "MEALS" ? 1 : stakeType === "MONEY" ? 5 : 25))} className="h-12 w-12 rounded-xl border border-line text-xl">
                     +
                   </button>
                 </div>
-                {stakeType === "MONEY" && <span className="mt-1 block text-[11px] text-mute">Money is tracked, never processed.</span>}
+                {stakeType === "MONEY" && <span className="mt-1 block text-[11px] text-mute">Tracked as an IOU. Callit never holds or moves money.</span>}
               </label>
 
               <p className="mt-5 text-[11px] font-semibold uppercase tracking-[0.18em] text-mute">Send to</p>
@@ -332,9 +488,33 @@ export function Wizard({ me, friends, groups, aiEnabled }: { me: string; friends
                 ))}
               </div>
 
-              {error && <p className="mt-3 text-sm text-no">{error}</p>}
+              <p className="mt-5 text-[11px] font-semibold uppercase tracking-[0.18em] text-mute">Rules</p>
+              <div className="mt-1.5 space-y-2">
+                <Toggle
+                  label="Who settles?"
+                  value={settleMode}
+                  onChange={setSettleMode}
+                  options={[
+                    ["CREATOR", "Me"],
+                    ["VOTE", "Group vote"],
+                  ]}
+                  hint={settleMode === "VOTE" ? "Majority of everyone with a pick confirms the result." : "You call the result; friends can flag a dispute."}
+                />
+                <Toggle
+                  label="Friends' own lines"
+                  value={lineMode}
+                  onChange={setLineMode}
+                  options={[
+                    ["APPROVAL", "I approve"],
+                    ["OPEN", "Open"],
+                  ]}
+                  hint={lineMode === "OPEN" ? "Anyone can add a line and it goes live instantly." : "Friends can propose lines; you approve them."}
+                />
+              </div>
+
+              {error && <p className="mt-3 text-sm text-no" role="alert">{error}</p>}
               <div className="mt-6 flex gap-2">
-                <button onClick={() => go(2)} className="rounded-xl border border-line px-4 py-3.5 text-sm font-semibold text-mute">
+                <button onClick={() => go(1)} className="rounded-xl border border-line px-4 py-3.5 text-sm font-semibold text-mute">
                   Back
                 </button>
                 <motion.button
@@ -346,10 +526,29 @@ export function Wizard({ me, friends, groups, aiEnabled }: { me: string; friends
                   {sending ? "Sending…" : "📣 Send it"}
                 </motion.button>
               </div>
+              <p className="mt-3 text-center text-[11px] text-mute">For fun and IOU tracking only. Not real-money gambling.</p>
             </div>
           )}
         </motion.div>
       </AnimatePresence>
+    </div>
+  );
+}
+
+function Toggle<T extends string>({ label, value, onChange, options, hint }: { label: string; value: T; onChange: (v: T) => void; options: [T, string][]; hint: string }) {
+  return (
+    <div className="rounded-xl border border-line bg-panel px-4 py-3">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-sm font-semibold">{label}</span>
+        <div className="flex gap-1 rounded-lg bg-black/40 p-1">
+          {options.map(([v, l]) => (
+            <button key={v} onClick={() => onChange(v)} className={cn("rounded-md px-3 py-1.5 text-xs font-bold", value === v ? "bg-ink text-black" : "text-mute")}>
+              {l}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="mt-1 text-[11px] text-mute">{hint}</p>
     </div>
   );
 }
@@ -435,7 +634,7 @@ function TeamSelect({ label, value, onChange }: { label: string; value: string; 
   );
 }
 
-function DetailsForm({ input, setInput }: { input: BetInput; setInput: (i: BetInput) => void }) {
+function DetailsForm({ input, setInput }: { input: Exclude<BetInput, { template: "ANY" }>; setInput: (i: BetInput) => void }) {
   const set = <T extends BetInput>(patch: Partial<T>) => setInput({ ...(input as T), ...patch });
   switch (input.template) {
     case "VIDEO_GAME":
@@ -569,7 +768,7 @@ function MarketEditor({ market, index, vig, onChange, onRemove }: { market: Mark
           </button>
         )}
       </div>
-      <div className="flex gap-2">
+      <div className={market.outcomes.length > 3 ? "grid grid-cols-2 gap-2" : "flex gap-2"}>
         {market.outcomes.map((o, i) => {
           const tone = toneFor(i, market.outcomes.length, o.key);
           return (
@@ -612,7 +811,7 @@ function MarketEditor({ market, index, vig, onChange, onRemove }: { market: Mark
 
 function LoadingLines({ ai }: { ai: boolean }) {
   const msgs = useMemo(
-    () => (ai ? ["Searching the web for reference data…", "Reading ratings & stats…", "Running the model…", "Setting the lines…"] : ["Running the model…", "Setting the lines…"]),
+    () => (ai ? ["Reading your bet…", "Finding the sides…", "Checking reference odds…", "Setting the lines…"] : ["Finding the sides…", "Running the model…", "Setting the lines…"]),
     [ai],
   );
   return (
@@ -650,9 +849,7 @@ function WhyBox({ odds }: { odds: OddsResult }) {
     <div className="mt-4 rounded-2xl border border-line bg-panel p-4">
       <div className="flex items-center justify-between">
         <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-mute">Why these odds</span>
-        <span className={cn("text-[11px] font-semibold", odds.source === "research+math" ? "text-yes" : "text-mute")}>
-          {odds.source === "research+math" ? "🔎 AI research + math" : "🧮 Math model"}
-        </span>
+        <span className={cn("text-[11px] font-semibold", odds.source === "math" ? "text-mute" : "text-yes")}>{SOURCE_LABEL[odds.source] ?? "🧮 Math model"}</span>
       </div>
       <ul className="mt-2 space-y-1.5 text-[13px] leading-relaxed text-ink/85">
         {odds.why.map((w, i) => (

@@ -1,4 +1,4 @@
-export type Template = "VIDEO_GAME" | "SHOOTING" | "H2H" | "CUSTOM";
+export type Template = "VIDEO_GAME" | "SHOOTING" | "H2H" | "CUSTOM" | "ANY";
 
 export type VideoGameInput = {
   template: "VIDEO_GAME";
@@ -43,9 +43,17 @@ export type CustomInput = {
   gut: number; // 0..100 probability for side A
 };
 
-export type BetInput = VideoGameInput | ShootingInput | H2HInput | CustomInput;
+/** Natural-language "bet on anything": the AI (or the fallback parser) produced the markets. */
+export type AnyInput = {
+  template: "ANY";
+  prompt: string;
+  participants: string[];
+  category: string;
+};
 
-export type MarketKind = "moneyline" | "total" | "prop" | "custom";
+export type BetInput = VideoGameInput | ShootingInput | H2HInput | CustomInput | AnyInput;
+
+export type MarketKind = "moneyline" | "total" | "prop" | "custom" | "winner";
 
 export type Outcome = {
   key: string;
@@ -80,9 +88,19 @@ export type Research = {
   probabilityA?: number;
 };
 
+export type OddsSource = "math" | "research+math" | "ai" | "ai+web";
+
 export type OddsResult = {
   markets: Market[];
   why: string[];
-  source: "math" | "research+math";
+  source: OddsSource;
   research?: Research | null;
+};
+
+/** What the "bet on anything" box produces. */
+export type ParsedBet = OddsResult & {
+  title: string;
+  category: string;
+  participants: string[];
+  input: BetInput;
 };

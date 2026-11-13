@@ -7,6 +7,7 @@ export * from "./h2h";
 export * from "./models";
 export * from "./teams";
 export * from "./types";
+export * from "./live";
 
 /** Pure math entry point. Works with zero API keys; research (if any) refines the inputs. */
 export function generateLines(input: BetInput, opts: { vig?: number; research?: Research | null } = {}): OddsResult {
@@ -20,6 +21,8 @@ export function generateLines(input: BetInput, opts: { vig?: number; research?: 
       return h2hOdds(input, vig);
     case "CUSTOM":
       return customOdds(input, vig, opts.research);
+    case "ANY":
+      throw new Error("Natural-language bets are priced by lib/nl, not generateLines");
   }
 }
 
@@ -34,5 +37,7 @@ export function defaultTitle(input: BetInput): string {
       return `${input.playerA} vs ${input.playerB} · ${input.activity}`;
     case "CUSTOM":
       return input.question || "Custom bet";
+    case "ANY":
+      return input.prompt.slice(0, 120) || "Custom bet";
   }
 }

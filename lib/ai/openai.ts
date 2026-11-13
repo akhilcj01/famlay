@@ -1,0 +1,142 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import OpenAI from "openai";
+import { prisma } from "../db";
+import { aiEnabled, env } from "../env";
+import { rateLimit } from "../ratelimit";
+
+/**
+ * The one place the app talks to OpenAI. Every call:
+ *  - uses the Responses API with a strict JSON schema, low reasoning effort and a small output cap
+ *  - only attaches the web_search tool when the caller says real-world reference data helps
+ *  - is cached in the DB by a hash of the normalized prompt for 24h (repeat lookups are free)
+ *  - counts against a per-user daily cap (cache hits don't count)
+ *  - returns null instead of throwing, so callers always fall back to the math engine
+ */
+
+export const AI_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+let client: OpenAI | null = null;
+function openai() {
+  client ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY, maxRetries: 1, timeout: 45_000 });
+  return client;
+}
+
+export const aiModel = () => env().OPENAI_MODEL;
+
+export function normalizePrompt(s: string): string {
+  return s.toLowerCase().normalize("NFKC").replace(/\s+/g, " ").replace(/[“”]/g, '"').replace(/[‘’]/g, "'").trim();
+}
+
+export function cacheKey(parts: (string | undefined | null | boolean)[]): string {
+  return createHash("sha256").update(parts.map((p) => String(p ?? "")).join("␟")).digest("hex");
+}
+
+export type Source = { title: string; url: string };
+
+export type AiCall<T> = {
+  kind: string;
+  instructions: string;
+  input: string;
+  schemaName: string;
+  schema: Record<string, unknown>;
+  /** Validate/normalize the model's JSON (zod). Return null to reject. */
+  parse: (raw: unknown) => T | null;
+  webSearch?: boolean;
+  maxOutputTokens?: number;
+  userId?: string | null;
+  /** Extra cache-key material (e.g. the day, for daily-rotating content). */
+  cacheExtra?: string;
+};
+
+export type AiResult<T> = { value: T; cached: boolean; webSearch: boolean; sources: Source[] };
+
+type Cached<T> = { value: T; webSearch: boolean; sources: Source[] };
+
+export async function aiJson<T>(c: AiCall<T>): Promise<AiResult<T> | null> {
+  if (!aiEnabled()) return null;
+  const model = aiModel();
+  const key = cacheKey([c.kind, model, c.webSearch, c.schemaName, normalizePrompt(c.input), c.cacheExtra]);
+
+  try {
+    const hit = await prisma.aiCache.findUnique({ where: { key } });
+    if (hit && hit.expiresAt > new Date()) {
+      const data = JSON.parse(hit.value) as Cached<unknown>;
+      const value = c.parse(data.value);
+      if (value) return { value, cached: true, webSearch: data.webSearch, sources: data.sources ?? [] };
+    }
+  } catch (e) {
+    console.warn("[ai] cache read failed:", e instanceof Error ? e.message : e);
+  }
+
+  if (c.userId) {
+    const rl = await rateLimit(`ai:${c.userId}`, env().AI_DAILY_LIMIT, DAY_MS);
+    if (!rl.ok) {
+      console.info(`[ai] daily limit reached for ${c.userId}; using math fallback`);
+      return null;
+    }
+  }
+
+  const call = async (web: boolean) => {
+    const res = await openai().responses.create(
+      {
+        model,
+        instructions: c.instructions,
+        input: c.input,
+        reasoning: { effort: "low" },
+        max_output_tokens: c.maxOutputTokens ?? (web ? 3000 : 1600),
+        text: { format: { type: "json_schema", name: c.schemaName, schema: c.schema, strict: true } },
+        ...(web ? { tools: [{ type: "web_search" as const, search_context_size: "low" as const }] } : {}),
+        store: false,
+      },
+      { timeout: web ? 60_000 : 30_000 },
+    );
+    if (res.status === "incomplete") throw new Error(`incomplete: ${res.incomplete_details?.reason ?? "unknown"}`);
+    const sources: Source[] = [];
+    for (const item of res.output) {
+      if (item.type !== "message") continue;
+      for (const part of item.content) {
+        if (part.type !== "output_text") continue;
+        for (const a of part.annotations ?? []) {
+          if (a.type === "url_citation" && /^https?:\/\//.test(a.url) && !sources.some((s) => s.url === a.url))
+            sources.push({ title: a.title || new URL(a.url).hostname, url: a.url });
+        }
+      }
+    }
+    return { text: res.output_text, sources };
+  };
+
+  try {
+    let out: { text: string; sources: Source[] };
+    let usedWeb = Boolean(c.webSearch);
+    try {
+      out = await call(usedWeb);
+    } catch (e) {
+      if (!usedWeb) throw e;
+      // Some small models don't support the web_search tool; retry once without it.
+      console.warn("[ai] web search call failed, retrying without tools:", e instanceof Error ? e.message : e);
+      usedWeb = false;
+      out = await call(false);
+    }
+    const value = c.parse(JSON.parse(out.text));
+    if (!value) {
+      console.warn(`[ai] ${c.kind}: model output failed validation`);
+      return null;
+    }
+    const sources = out.sources.slice(0, 4);
+    const payload: Cached<unknown> = { value, webSearch: usedWeb, sources };
+    await prisma.aiCache
+      .upsert({
+        where: { key },
+        create: { key, kind: c.kind, value: JSON.stringify(payload), expiresAt: new Date(Date.now() + AI_CACHE_TTL_MS) },
+        update: { value: JSON.stringify(payload), createdAt: new Date(), expiresAt: new Date(Date.now() + AI_CACHE_TTL_MS) },
+      })
+      .catch((e) => console.warn("[ai] cache write failed:", e instanceof Error ? e.message : e));
+    if (Math.random() < 0.02) prisma.aiCache.deleteMany({ where: { expiresAt: { lt: new Date() } } }).catch(() => {});
+    return { value, cached: false, webSearch: usedWeb, sources };
+  } catch (e) {
+    console.warn(`[ai] ${c.kind} failed, falling back to math:`, e instanceof Error ? e.message : e);
+    return null;
+  }
+}
