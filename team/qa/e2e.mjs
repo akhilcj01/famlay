@@ -648,10 +648,10 @@ function attachHelpers(runner) {
       const box = page.getByRole("textbox", { name: WIZARD_BOX });
       await box.click();
       await box.fill(prompt);
-      const setLines = page.getByRole("button", { name: /set the lines/i });
+      const setLines = page.getByRole("button", { name: /get the lines/i });
       try {
         await page.waitForFunction(() => {
-          const btn = [...document.querySelectorAll("button")].find((el) => /set the lines/i.test(el.innerText || ""));
+          const btn = [...document.querySelectorAll("button")].find((el) => /get the lines/i.test(el.innerText || ""));
           return btn && !btn.disabled;
         }, null, { timeout: 8_000 });
       } catch {
@@ -659,7 +659,7 @@ function attachHelpers(runner) {
         await box.press("Control+A");
         await box.pressSequentially(prompt, { delay: 15 });
         await page.waitForFunction(() => {
-          const btn = [...document.querySelectorAll("button")].find((el) => /set the lines/i.test(el.innerText || ""));
+          const btn = [...document.querySelectorAll("button")].find((el) => /get the lines/i.test(el.innerText || ""));
           return btn && !btn.disabled;
         }, null, { timeout: 8_000 });
       }

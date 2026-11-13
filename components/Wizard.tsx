@@ -383,7 +383,7 @@ export function Wizard({
                     aria-busy={parsing}
                     className="press mt-4 h-[52px] w-full rounded-[10px] bg-ink text-body font-semibold text-bg disabled:opacity-40"
                   >
-                    {parsing ? "Getting the line…" : "Set the lines"}
+                    {parsing ? "Getting the line…" : "Get the lines"}
                   </button>
                 </>
               )}
