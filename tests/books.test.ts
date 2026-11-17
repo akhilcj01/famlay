@@ -417,3 +417,19 @@ describe("only the books a user has", () => {
     expect(onlyBooks(board, new Set(["betmgm"]))).toEqual([]);
   });
 });
+
+describe("a parlay from a board with one book", () => {
+  const side = (id: string, label: string, fair: number, price: number) => ({ id, group: "Winner" as const, label, point: null, prices: [{ book: "kalshi", title: "Kalshi", price, point: null, link: null }], fair });
+  const game = (k: number) => ({ id: `e${k}`, start: "2099-01-01T00:00:00Z", live: false, home: `H${k}`, away: `A${k}`, books: 1, picks: [side(`e${k}:h2h:home`, `H${k}`, 0.55, -127), side(`e${k}:h2h:away`, `A${k}`, 0.45, 117)] });
+  it("is still built, from about-fair legs, and says it is not better than fair", () => {
+    const board = [1, 2, 3, 4].map(game);
+    const [best] = buildParlays(board, { legs: 3, style: "balanced" });
+    expect(best.legs).toHaveLength(3);
+    expect(new Set(best.legs.map((l) => l.event.id)).size).toBe(3);
+    expect(best.edge).toBeLessThan(0.01);
+    expect(best.edge).toBeGreaterThan(-0.15);
+    expect(buildParlays(board, { legs: 2, style: "longshot" })).toEqual([]);
+    // Asked for three-book consensus outright, a one-book board has nothing.
+    expect(buildParlays(board, { legs: 2, minBooks: 3 })).toEqual([]);
+  });
+});

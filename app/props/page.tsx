@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { BooksGate } from "@/components/lines/BooksGate";
 import { PropBoard } from "@/components/props/PropBoard";
-import { liveLine, playerExtras, resolvePlayer, tonightBoard, tonightStats, TONIGHT_LEAGUES } from "@/lib/advisor/prop-page";
+import { liveLine, playerExtras, resolvePlayer, seasonStored, tonightBoard, tonightStats, TONIGHT_LEAGUES } from "@/lib/advisor/prop-page";
 import { STAT_CHIPS, mainStat, previousSeason, statsIn, type LogGame, type NextGame } from "@/lib/advisor/props";
 import { GAMBLING_HELP } from "@/lib/age";
 import { booksAccessOf, getCurrentUser } from "@/lib/auth";
@@ -17,6 +17,8 @@ import { cn } from "@/lib/util";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Player props" };
+// Room for the background top-up of stored games after the page has been sent.
+export const maxDuration = 60;
 
 const STARTERS = ["Damian Lillard", "Luka Doncic", "Nikola Jokic", "Victor Wembanyama", "Patrick Mahomes", "Josh Allen", "Saquon Barkley", "Ja'Marr Chase", "Connor McDavid", "Erling Haaland", "Shohei Ohtani"];
 const LEAGUE_NAME: Record<string, string> = { nba: "NBA", nfl: "NFL" };
@@ -39,7 +41,7 @@ export default async function Props({ searchParams }: { searchParams: Promise<{ 
   const q = await searchParams;
   const said = (q.p ?? "").trim().slice(0, 60);
   // Last night's games are stored after this page has been sent, so nobody waits on them.
-  after(() => topUpBoxScores(prisma));
+  after(() => topUpBoxScores(prisma, 44_000));
 
   let body: React.ReactNode;
   if (said) {
@@ -88,7 +90,7 @@ export default async function Props({ searchParams }: { searchParams: Promise<{ 
     const league = TONIGHT_LEAGUES.includes(q.lg ?? "") ? q.lg! : "nba";
     const offered = tonightStats(league);
     const stat = offered.includes(q.t ?? "") ? q.t! : offered[0];
-    const rows = await tonightBoard(league, stat).catch(() => []);
+    const [rows, stored] = await Promise.all([tonightBoard(league, stat).catch(() => []), seasonStored(league)]);
     const label = (CHIP.get(stat) ?? stat).toLowerCase();
     body = (
       <section className="mt-6" aria-label="Props with a price">
@@ -108,6 +110,11 @@ export default async function Props({ searchParams }: { searchParams: Promise<{ 
             </Link>
           ))}
         </div>
+        {!stored.complete && (
+          <p className="mt-2 max-w-[62ch] text-[13px] leading-[1.45] text-ink-2">
+            Still loading this season's games ({stored.days} of {stored.of} days so far), so counts here use the most recent games only. Open a player for their full season.
+          </p>
+        )}
         {rows.length === 0 ? (
           <Note>No priced {label} lines for the next {LEAGUE_NAME[league]} games right now. Search a player above to see their numbers anyway.</Note>
         ) : (
@@ -120,7 +127,7 @@ export default async function Props({ searchParams }: { searchParams: Promise<{ 
                       {r.name} <span className="text-ink-3">{r.team}</span>
                     </span>
                     <span className="block text-[13px] tabular-nums text-ink-2">
-                      {Math.ceil(r.line)}+ {label} · hit {r.hit} of last {r.of}, {r.seasonHit} of {r.seasonOf} this season · averages {r.average}
+                      {Math.ceil(r.line)}+ {label} · got there in {r.hit} of his last {r.of} games{stored.complete ? `, ${r.seasonHit} of ${r.seasonOf} this season · averages ${r.average}` : ""}
                     </span>
                   </span>
                   <span className="shrink-0 text-right">

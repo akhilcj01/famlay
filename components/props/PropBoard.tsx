@@ -28,6 +28,12 @@ export type BoardData = {
   defence: Partial<Record<string, Defence>>;
   /** "Minnesota", and who the number is for: "guards", "opponents". */
   defenceOf: { team: string; to: string } | null;
+  /** Stat to what similar players did against the next opponent. */
+  comps: Partial<Record<string, { games: { name: string; team: string; date: string; home: boolean; value: number; usual: number }[]; got: number; usual: number; beat: number; of: number; from: number; to: number }>>;
+  /** Game day to the regular teammates who sat out; a day with an empty list was full strength. */
+  absent: Record<string, { team: string[]; opp: string[] }>;
+  /** Stored games do not cover the whole season yet: quarter and defence numbers are from recent games. */
+  partial: boolean;
   /** Stat to each past game's four quarters, newest first. */
   quarters: Partial<Record<string, number[][]>>;
   /** Regular teammates listed as out, and this player's averages with and without them. */
@@ -73,12 +79,12 @@ function useLive(live: BoardData["live"]): Live | null {
 }
 const pct = (hit: number, of: number) => Math.round((hit / of) * 100);
 const stepFor = (line: number) => (line >= 100 ? 10 : line >= 40 ? 5 : 1);
-const nth = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
 /** A chance as American odds, with a real minus. */
 const american = (p: number) => (p >= 0.5 ? `−${Math.round((p / (1 - p)) * 100)}` : `+${Math.round(((1 - p) / p) * 100)}`);
 const tone = (p: number) => (p >= 60 ? "text-yes" : p <= 40 ? "text-no" : "text-ink");
 
-export function PropBoard({ stats, first, line: firstLine, before, next, parts, prices, defence, defenceOf, quarters, without, live }: BoardData) {
+export function PropBoard({ stats, first, line: firstLine, before, next, parts, prices, defence, defenceOf, quarters, without, live, partial, absent, comps }: BoardData) {
+  const [opened, setOpened] = useState<string | null>(null);
   const now = useLive(live);
   const [key, setKey] = useState(stats.some((s) => s.key === first) ? first : stats[0].key);
   const stat = stats.find((s) => s.key === key) ?? stats[0];
@@ -187,24 +193,61 @@ export function PropBoard({ stats, first, line: firstLine, before, next, parts, 
 
           <ul className="mt-4 grid grid-cols-3 gap-2">
             {splits.map((s) => (
-              <li key={s.label} className="rounded-[10px] border border-line px-3 py-2">
-                <p className="truncate text-[13px] text-ink-3">{s.label}</p>
-                <p className={cn("mt-1 font-score text-[20px] leading-none tabular-nums", tone(pct(s.hit, s.of)))}>{pct(s.hit, s.of)}%</p>
-                <p className="mt-1 text-[13px] tabular-nums text-ink-2">
-                  {s.hit} of {s.of}
-                </p>
+              <li key={s.label}>
+                <button type="button" aria-expanded={opened === s.label} onClick={() => setOpened(opened === s.label ? null : s.label)} className={cn("press w-full rounded-[10px] border px-3 py-2 text-left", opened === s.label ? "border-ink" : "border-line")}>
+                  <span className="block truncate text-[13px] text-ink-3">{s.label === "This season" && !whole && partial ? `Last ${s.of} games` : s.label}</span>
+                  <span className={cn("mt-1 block font-score text-[20px] leading-none tabular-nums", tone(pct(s.hit, s.of)))}>{pct(s.hit, s.of)}%</span>
+                  <span className="mt-1 block text-[13px] tabular-nums text-ink-2">
+                    {s.hit} of {s.of}
+                  </span>
+                </button>
               </li>
             ))}
           </ul>
-          {allowed && defenceOf && (
-            <p className="mt-3 max-w-[62ch] text-[15px] leading-[1.45] text-ink-2">
-              <span className="text-ink">
-                {defenceOf.to[0].toUpperCase() + defenceOf.to.slice(1)} put up {allowed.perGame} {stat.label.toLowerCase()} a game against the {defenceOf.team}
-              </span>
-              : {allowed.rank === allowed.of ? "the most" : allowed.rank === 1 ? "the fewest" : `${nth(allowed.of - allowed.rank + 1)} most`} allowed of {allowed.of} teams.
-            </p>
-          )}
-
+          {!opened && <p className="mt-2 text-[13px] text-ink-3">Tap a box to see the games behind it.</p>}
+          {splits
+            .filter((s) => s.label === opened)
+            .map((s) => (
+              <section key={s.label} className="mt-2 rounded-[10px] border border-line px-3 py-1" aria-label={`Games behind ${s.label}`}>
+                <ul className="divide-y divide-line">
+                  {s.games.slice(0, 20).map((g) => {
+                    const out = absent[g.date.slice(0, 10)];
+                    return (
+                      <li key={g.date} className="py-2">
+                        <p className="flex items-baseline justify-between gap-3 text-[15px]">
+                          <span className="text-ink">
+                            {new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", month: "short", day: "numeric" }).format(new Date(g.date))} · {g.home ? "vs" : "at"} {g.opponentAbbr}
+                          </span>
+                          <span className={cn("shrink-0 tabular-nums", did(g) ? "text-yes" : "text-ink-2")}>
+                            {g.value} {stat.label.toLowerCase()}
+                            {g.minutes != null ? ` · ${g.minutes} min` : ""}
+                          </span>
+                        </p>
+                        <p className="mt-0.5 text-[13px] leading-[1.4] text-ink-3">
+                          {out == null ? "Who played in this game is not stored." : `${out.team.length ? `Teammates out: ${out.team.join(", ")}.` : "His regular teammates all played."} ${out.opp.length ? `${g.opponentAbbr} without: ${out.opp.join(", ")}.` : `${g.opponentAbbr} at full strength.`}`}
+                        </p>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {s.games.length > 20 && <p className="py-2 text-[13px] text-ink-3">Showing the latest 20 of {s.games.length}.</p>}
+              </section>
+            ))}
+          {allowed &&
+            defenceOf &&
+            (() => {
+              // Said so it cannot be read backwards: how many teams give up fewer, or more, than this one.
+              const fewer = allowed.rank - 1;
+              const more = allowed.of - allowed.rank;
+              const kind = allowed.rank <= allowed.of / 3 ? "Tough matchup" : allowed.rank > (allowed.of * 2) / 3 ? "Good matchup" : "Middling matchup";
+              const count = (n: number, word: string) => (n === 0 ? `No team allows ${word}` : `Only ${n} of the other ${allowed.of - 1} teams allow ${word}`);
+              return (
+                <p className="mt-3 max-w-[62ch] text-[15px] leading-[1.45] text-ink-2">
+                  <span className="text-ink">{kind}.</span> {defenceOf.to === "opponents" ? "Opponents" : `Opposing ${defenceOf.to}`} combine for {allowed.perGame} {stat.label.toLowerCase()} a game against the {defenceOf.team}. {fewer <= more ? count(fewer, "fewer") : count(more, "more")}
+                  {partial ? ", over recent games" : ""}.
+                </p>
+              );
+            })()}
           {whole &&
             without
               .filter((w) => w.avg[stat.key])
@@ -216,6 +259,46 @@ export function PropBoard({ stats, first, line: firstLine, before, next, parts, 
                   Without him: {w.avg[stat.key]!.without} {stat.label.toLowerCase()} a game over {w.games} games, against {w.avg[stat.key]!.with} with him.
                 </p>
               ))}
+
+          {whole &&
+            comps[stat.key] &&
+            defenceOf &&
+            (() => {
+              const c = comps[stat.key]!;
+              const cleared = c.games.filter((g) => (under ? g.value < line : g.value > line)).length;
+              const day = (iso: string) => new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", month: "short", day: "numeric" }).format(new Date(iso));
+              return (
+                <section className="mt-6 border-t border-line pt-4" aria-label="Similar players against this team">
+                  <h2 className="text-[15px] font-medium text-ink">Similar players against the {defenceOf.team}</h2>
+                  <p className="mt-1 max-w-[62ch] text-[13px] leading-[1.45] text-ink-2">
+                    {defenceOf.to === "opponents" ? "Players" : defenceOf.to[0].toUpperCase() + defenceOf.to.slice(1)} who average {c.from} to {c.to} {stat.label.toLowerCase()}, like him.
+                  </p>
+                  <p className="mt-3 flex items-baseline gap-3">
+                    <span className={cn("font-score text-[36px] leading-none tabular-nums", c.got > c.usual * 1.05 ? "text-yes" : c.got < c.usual * 0.95 ? "text-no" : "text-ink")}>{c.got}</span>
+                    <span className="max-w-[46ch] text-[15px] leading-[1.4] text-ink-2">
+                      is what they averaged against this team, against {c.usual} usually. {c.beat} of {c.of} beat their own average, and {cleared} of {c.games.length} went {under ? "under" : "over"} {line}.
+                    </span>
+                  </p>
+                  <ul className="mt-3 divide-y divide-line border-y border-line">
+                    {c.games.slice(0, 12).map((g) => (
+                      <li key={g.name + g.date} className="flex items-baseline justify-between gap-3 py-2">
+                        <span className="min-w-0">
+                          <span className="block truncate text-[15px] text-ink">
+                            {g.name} <span className="text-ink-3">{g.team}</span>
+                          </span>
+                          <span className="block text-[13px] text-ink-3">
+                            {day(g.date)} · usually {g.usual}
+                          </span>
+                        </span>
+                        <span className={cn("shrink-0 font-score text-[20px] leading-none tabular-nums", g.value > g.usual ? "text-yes" : "text-ink-2")}>{g.value}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {c.games.length > 12 && <p className="mt-2 text-[13px] text-ink-3">Showing the latest 12 of {c.games.length}.</p>}
+                  {c.of < 5 && <p className="mt-2 text-[13px] text-ink-3">Only {c.of} such games, so treat this as a hint.</p>}
+                </section>
+              );
+            })()}
 
           {whole && (quarters[stat.key]?.length ?? 0) >= 3 && <MidGame stat={stat.key} label={stat.label} line={line} under={under} quarters={quarters[stat.key]!} live={now} />}
 
@@ -271,6 +354,7 @@ export function PropBoard({ stats, first, line: firstLine, before, next, parts, 
             ))}
           </dl>
           {games.length < 8 && <p className="mt-3 text-[13px] leading-[1.45] text-ink-2">Only {games.length} games to count, so every rate here is a small sample.</p>}
+          {!whole && partial && <p className="mt-3 text-[13px] leading-[1.45] text-ink-2">Quarter numbers are still loading for earlier games, so this is his most recent {games.length}, not the whole season.</p>}
         </>
       )}
     </div>

@@ -157,3 +157,42 @@ export function quartersOf(rows: Row[], stat: string): number[][] {
   }
   return out;
 }
+
+export type Comp = { name: string; team: string; date: string; home: boolean; value: number; /** That player's own season average in the stat. */ usual: number };
+export type Comps = { games: Comp[]; /** What they averaged in these games, and what they usually average. */ got: number; usual: number; /** How many beat their own average. */ beat: number; of: number; /** The band of season averages counted as similar. */ from: number; to: number };
+
+/**
+ * What players like this one did against a team: same position group where the box score has one,
+ * a similar season average in the stat (within a quarter of his, or two either way for small
+ * numbers), and a real role (their average is not built on a game or two). Each of their games
+ * against that team is set beside what they usually do, since that is the fair comparison.
+ */
+export function comparables(rows: Row[], playerId: string, opp: string, stat: string, pos: string): Comps | null {
+  const by = new Map<string, { sum: number; n: number; pos: string }>();
+  for (const r of rows) {
+    const v = valueOf(r.stats, stat);
+    if (v == null) continue;
+    const p = by.get(r.playerId) ?? { sum: 0, n: 0, pos: r.pos };
+    p.sum += v;
+    p.n++;
+    by.set(r.playerId, p);
+  }
+  const me = by.get(playerId);
+  if (!me || me.n < 3) return null;
+  const mine = me.sum / me.n;
+  const band = Math.max(2, mine * 0.25);
+  const games: Comp[] = [];
+  for (const r of rows) {
+    if (r.opp !== opp || r.playerId === playerId || (pos && r.pos !== pos)) continue;
+    const him = by.get(r.playerId);
+    const v = valueOf(r.stats, stat);
+    if (!him || v == null || him.n < 4) continue;
+    // His usual is taken without this game, so a big night here does not raise the bar it is measured against.
+    const usual = (him.sum - v) / (him.n - 1);
+    if (Math.abs(usual - mine) > band) continue;
+    games.push({ name: r.name, team: r.team, date: r.date, home: r.home, value: v, usual: Math.round(usual * 10) / 10 });
+  }
+  if (games.length < 2) return null;
+  const mean = (xs: number[]) => Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10;
+  return { games: games.slice(0, 40), got: mean(games.map((g) => g.value)), usual: mean(games.map((g) => g.usual)), beat: games.filter((g) => g.value > g.usual).length, of: games.length, from: Math.round((mine - band) * 10) / 10, to: Math.round((mine + band) * 10) / 10 };
+}

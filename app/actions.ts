@@ -732,18 +732,19 @@ export async function joinGroupAction(fd: FormData) {
  * Ask the advisor about a real game (lib/advisor/ask.ts). Signed-in only, a few questions a minute
  * per person, and the per-user daily AI cap applies on top. Never throws: a failure is an answer.
  */
-export async function askAdvisorAction(input: { question: string; gameRef?: string | null }): Promise<Advice> {
+export async function askAdvisorAction(input: { question: string; gameRef?: string | null; history?: { q: string; answer: string; facts: string[]; game: string | null }[] }): Promise<Advice> {
   const none = (answer: string): Advice => ({ game: null, live: false, answer, chance: null, read: null, facts: [], source: "facts" });
   try {
     const user = await getCurrentUser();
     if (!user) return none("Sign in to ask.");
     await assertSameOrigin();
-    const p = z.object({ question: z.string().trim().min(3).max(400), gameRef: z.string().max(120).nullish() }).safeParse(input);
+    const zTurn = z.object({ q: z.string().max(400), answer: z.string().max(2500), facts: z.array(z.string().max(600)).max(30), game: z.string().max(200).nullable() });
+    const p = z.object({ question: z.string().trim().min(3).max(400), gameRef: z.string().max(120).nullish(), history: z.array(zTurn).max(3).optional() }).safeParse(input);
     if (!p.success) return none("Ask a question about a game, like: will the Chiefs score on this drive?");
     if ((await booksAccessOf(user.id)) !== "yes") return none("Sportsbook prices and advice are for people 21 and over.");
     const gate = await rateLimit(`advisor:${user.id}`, 6, 60_000);
     if (!gate.ok) return none("That is a lot of questions. Give it a minute.");
-    return await ask({ question: p.data.question, gameRef: p.data.gameRef ?? null, userId: user.id });
+    return await ask({ question: p.data.question, gameRef: p.data.gameRef ?? null, userId: user.id, history: p.data.history });
   } catch {
     return none("Something went wrong answering that. Try again.");
   }

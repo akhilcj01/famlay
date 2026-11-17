@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ladders, rungOf } from "@/lib/books/player-props";
 import { parseBox } from "@/lib/sports/box";
-import { closestName, defenceTable, periodLeft, quartersOf, resembles, restFrom, spanValue, valueOf, type Row } from "@/lib/sports/box-read";
+import { closestName, comparables, defenceTable, periodLeft, quartersOf, resembles, restFrom, spanValue, valueOf, type Row } from "@/lib/sports/box-read";
 
 const header = (home: string, away: string, completed = true) => ({ id: "401", competitions: [{ date: "2026-11-17T01:00Z", status: { type: { completed } }, competitors: [{ homeAway: "home", team: { abbreviation: home } }, { homeAway: "away", team: { abbreviation: away } }] }] });
 const hoop = (id: string, name: string, pos: string, stats: string[]) => ({ athlete: { id, displayName: name, position: { abbreviation: pos } }, starter: true, didNotPlay: false, stats });
@@ -196,5 +196,36 @@ describe("prop prices from the exchange", () => {
     const l = ladders([m("Luka Doncic: 30+ points", 29.5, "0.7", "0.74"), m("Luka Doncic: 40+ points", 39.5, "0.4", "0.42"), m("Luka Dončić: 35+ points", 34.5, "0.55", "0.6"), m("Luka Doncic: 30+ points", 29.5, "0.6", "0.64", "KXNBAPTS-26NOV19LALBOS", "2026-11-20T00:30:00Z"), m("Dead Market: 5+ points", 4.5, "0", "1")]);
     expect([...l.keys()]).toEqual(["luka doncic"]);
     expect(l.get("luka doncic")!.rungs.map((r) => [r.line, r.chance])).toEqual([[29.5, 0.72], [34.5, 0.575], [39.5, 0.41]]);
+  });
+});
+
+describe("similar players against a team", () => {
+  let n = 0;
+  const g = (playerId: string, opp: string, points: number, pos = "G"): Row => ({ gameId: `g${n++}`, date: `2026-11-${String(10 + (n % 15)).padStart(2, "0")}T00:00:00Z`, playerId, name: `P${playerId}`, team: `T${playerId}`, opp, home: true, pos, minutes: 30, stats: { points }, periods: {} });
+  const season = (id: string, pts: number[], pos = "G") => pts.map((p) => g(id, "LAL", p, pos));
+  const rows = [
+    ...season("me", [20, 22, 18, 20]), // averages 20
+    ...season("a", [19, 21, 20, 20]), g("a", "MIN", 12), // similar guard, held to 12
+    ...season("b", [22, 21, 22, 23]), g("b", "MIN", 30), // similar guard, went off
+    ...season("c", [8, 9, 7, 8]), g("c", "MIN", 25), // a role player: not like him
+    ...season("d", [20, 20, 20, 20], "C"), g("d", "MIN", 40, "C"), // a centre: other position
+    ...season("e", [21]), g("e", "MIN", 21), // two games: no real average yet
+    g("me", "MIN", 9),
+  ];
+  it("keeps the same position and a similar average, and leaves himself out", () => {
+    const c = comparables(rows, "me", "MIN", "points", "G")!;
+    expect(c.games.map((x) => [x.name, x.value]).sort()).toEqual([["Pa", 12], ["Pb", 30]]);
+    expect(c).toMatchObject({ of: 2, beat: 1, got: 21 });
+    // His own average is 17.8 with the Minnesota game in: the band is a quarter either side.
+    expect(c.from).toBeCloseTo(13.4, 1);
+    expect(c.to).toBeCloseTo(22.3, 1);
+  });
+  it("with no positions (football) it goes by the average alone", () => {
+    expect(comparables(rows, "me", "MIN", "points", "")!.games.map((x) => x.name).sort()).toEqual(["Pa", "Pb", "Pd"]);
+  });
+  it("says nothing when there is not enough to go on", () => {
+    expect(comparables(rows, "me", "BOS", "points", "G")).toBeNull();
+    expect(comparables(rows, "nobody", "MIN", "points", "G")).toBeNull();
+    expect(comparables(rows, "me", "MIN", "rebounds", "G")).toBeNull();
   });
 });

@@ -3,10 +3,10 @@ import { PROP_SERIES, pricesFor, propPrices } from "@/lib/books/player-props";
 import { prisma } from "@/lib/db";
 import { BOX_LEAGUES, parseBox } from "@/lib/sports/box";
 import { fetchGameDetail } from "@/lib/sports/feed";
-import { SPANS, closestName, defenceTable, nameKey, periodLeft, quartersOf, resembles, spanValue, valueOf, type Row } from "@/lib/sports/box-read";
-import { seasonRows } from "@/lib/sports/box-store";
-import { findPlayer, findPlayerLoose, type Player } from "@/lib/sports/players";
-import { fullName, propLabel, type LogGame, type NextGame, type PropAsk, type StatLog } from "./props";
+import { SPANS, closestName, comparables, defenceTable, nameKey, periodLeft, quartersOf, resembles, spanValue, valueOf, type Comps, type Row } from "@/lib/sports/box-read";
+import { seasonRows, storeCoverage } from "@/lib/sports/box-store";
+import { findPlayer, findPlayerLoose, playerLog, type Player } from "@/lib/sports/players";
+import { fullName, parseLog, propLabel, type LogGame, type NextGame, type PropAsk, type StatLog } from "./props";
 
 /**
  * What the props pages need beyond one player's own game log, put together from the stored box
@@ -35,6 +35,12 @@ export type Extras = {
   prices: Partial<Record<string, { line: number; chance: number }[]>>;
   defence: Partial<Record<string, { perGame: number; rank: number; of: number }>>;
   defenceOf: { team: string; to: string } | null;
+  /** Stat to what similar players did against the next opponent. */
+  comps: Partial<Record<string, Comps>>;
+  /** Game day ("2026-11-16") to the regular teammates who did not play that day. An empty list is a full-strength game. */
+  absent: Record<string, { team: string[]; opp: string[] }>;
+  /** The stored games do not reach back to the start of the season yet, so counts from them are "recent games". */
+  partial: boolean;
   /** Stat to each game's four quarters, newest first: what "from here on" is counted from. */
   quarters: Partial<Record<string, number[][]>>;
   /** Regular teammates listed as out for the next game, with the player's numbers with and without them. */
@@ -98,11 +104,12 @@ export async function liveLine(path: string, gameId: string, playerId: string): 
 }
 
 export async function playerExtras(player: Player, stats: StatLog[], next: NextGame | null, game?: { path: string; id: string } | null): Promise<Extras> {
-  const out: Extras = { parts: {}, prices: {}, defence: {}, defenceOf: null, quarters: {}, without: [] };
+  const out: Extras = { parts: {}, prices: {}, defence: {}, defenceOf: null, quarters: {}, without: [], partial: false, absent: {}, comps: {} };
   const quotes = await pricesFor(player.league, player.name).catch(() => ({}) as Awaited<ReturnType<typeof pricesFor>>);
   for (const [stat, p] of Object.entries(quotes)) out.prices[stat] = p.rungs.map((r) => ({ line: r.line, chance: r.chance }));
   if (!BOX_LEAGUES[player.league]) return out;
   const rows = await seasonRows(prisma, player.league).catch(() => [] as Row[]);
+  out.partial = !(await seasonStored(player.league)).complete;
   const mine = rows.filter((r) => r.playerId === player.id);
   for (const span of SPANS) {
     for (const s of stats) {
@@ -113,6 +120,28 @@ export async function playerExtras(player: Player, stats: StatLog[], next: NextG
       // Offered once most of the player's games have their quarters, so a rate is not built on a handful.
       if (games.length >= 3 && games.length >= mine.length * 0.6) (out.parts[span.key] ??= {})[s.key] = games;
     }
+  }
+  // Who was missing from each of his games, on both sides: a team's regulars (real minutes, or real
+  // yards, in at least 40% of its games) with no line that day.
+  if (mine.length) {
+    const byMinutes = mine.some((r) => r.minutes != null);
+    const regularsOf = (team: string) => {
+      const games = new Set<string>();
+      const mates = new Map<string, { name: string; games: Set<string>; weight: number }>();
+      for (const r of rows) {
+        if (r.team !== team) continue;
+        games.add(r.gameId);
+        if (r.playerId === player.id) continue;
+        const m = mates.get(r.playerId) ?? { name: r.name, games: new Set<string>(), weight: 0 };
+        m.games.add(r.gameId);
+        m.weight += r.minutes ?? (r.stats.passYards ?? 0) + (r.stats.rushYards ?? 0) + (r.stats.recYards ?? 0);
+        mates.set(r.playerId, m);
+      }
+      return [...mates.values()].filter((m) => m.games.size >= games.size * 0.4 && m.weight / m.games.size >= (byMinutes ? 18 : 25));
+    };
+    const teams = new Map<string, ReturnType<typeof regularsOf>>();
+    const missing = (team: string, gameId: string) => (teams.get(team) ?? teams.set(team, regularsOf(team)).get(team)!).filter((m) => !m.games.has(gameId)).map((m) => m.name);
+    for (const r of mine) out.absent[r.date.slice(0, 10)] = { team: missing(r.team, r.gameId), opp: missing(r.opp, r.gameId) };
   }
   for (const s of stats) {
     const q = quartersOf(mine, s.key);
@@ -130,6 +159,8 @@ export async function playerExtras(player: Player, stats: StatLog[], next: NextG
   if (player.league === "nba" && !pos) return out;
   for (const s of stats) {
     if (!rows.some((r) => valueOf(r.stats, s.key) != null)) continue;
+    const like = comparables(rows, player.id, next.opponentAbbr, s.key, pos);
+    if (like) out.comps[s.key] = like;
     const table = defenceTable(rows, s.key, pos);
     const a = table.get(next.opponentAbbr);
     if (a && a.of >= 20 && a.games >= 3) out.defence[s.key] = { perGame: a.perGame, rank: a.rank, of: a.of };
@@ -148,6 +179,11 @@ export const tonightStats = (league: string) => Object.keys(PROP_SERIES[league] 
  * games have run furthest ahead of what the market is charging, biggest gap first. A gap is a
  * reason to look closer, not a prediction: the market knows the game log too.
  */
+/** Whether the stored games cover the whole season so far, for labelling counts made from them. */
+export async function seasonStored(league: string): Promise<{ days: number; of: number; complete: boolean }> {
+  return BOX_LEAGUES[league] ? storeCoverage(prisma, league) : { days: 0, of: 0, complete: true };
+}
+
 export async function tonightBoard(league: string, stat: string, now = Date.now()): Promise<TonightRow[]> {
   if (!BOX_LEAGUES[league]) return [];
   const [prices, rows] = await Promise.all([propPrices(league, stat, now), seasonRows(prisma, league, now).catch(() => [] as Row[])]);
@@ -190,6 +226,8 @@ export type ParlayLeg = {
   seasonHit: number;
   seasonOf: number;
   average: number;
+  /** The stat in each of those last games, newest first. */
+  recent: number[];
   /** The exchange's chance of this leg, when it has a price at or around this line. */
   chance: number | null;
   /** The price was read between two posted lines rather than at this exact one. */
@@ -216,21 +254,32 @@ export async function propParlay(legs: PropAsk[], now = Date.now()): Promise<Par
     const typed = fullName(leg.name);
     const found = byName.get(nameKey(typed)) ?? byName.get(nameKey(closestName(names, typed) ?? ""));
     const label = propLabel(leg);
-    const values = (found?.rows ?? []).map((r) => valueOf(r.stats, leg.stat)).filter((v): v is number => v != null);
-    if (!found || !values.length) {
-      out.push({ said: leg.name, name: found?.rows[0].name ?? null, team: found?.rows[0].team ?? "", label, hit: 0, of: 0, seasonHit: 0, seasonOf: 0, average: 0, chance: null, between: false });
+    let values = (found?.rows ?? []).map((r) => valueOf(r.stats, leg.stat)).filter((v): v is number => v != null);
+    let who = found ? { name: found.rows[0].name, team: found.rows[0].team, league: found.league } : null;
+    // Few stored games, or a store still filling up (a new database): the player's own game log has the whole season.
+    if (values.length < 8 || (found && !(await seasonStored(found.league)).complete)) {
+      const player = await resolvePlayer(who?.name ?? typed).catch(() => null);
+      const json = player ? await playerLog(player).catch(() => null) : null;
+      const log = json ? parseLog(json, leg.stat) : null;
+      if (player && log && log.length > values.length) {
+        values = log.map((g) => g.value);
+        who = { name: player.name, team: who?.team || player.team, league: player.league };
+      }
+    }
+    if (!who || !values.length) {
+      out.push({ said: leg.name, name: who?.name ?? null, team: who?.team ?? "", label, hit: 0, of: 0, seasonHit: 0, seasonOf: 0, average: 0, recent: [], chance: null, between: false });
       continue;
     }
     const did = (v: number) => (leg.under ? v < leg.line : leg.inclusive ? v >= leg.line : v > leg.line);
     const last = values.slice(0, 10);
     // The exchange posts "N or more" lines: 20+ is strike 19.5. A line between two of them is read off the pair either side.
     const strike = leg.inclusive ? leg.line - 0.5 : leg.line;
-    const rungs = (await propPrices(found.league, leg.stat, now).catch(() => new Map())).get(nameKey(found.rows[0].name))?.rungs ?? [];
+    const rungs = (await propPrices(who.league, leg.stat, now).catch(() => new Map())).get(nameKey(who.name))?.rungs ?? [];
     const exact = rungs.find((r: { line: number }) => r.line === strike);
     const below = [...rungs].reverse().find((r: { line: number }) => r.line < strike);
     const above = rungs.find((r: { line: number }) => r.line > strike);
     const over = exact ? exact.chance : below && above ? below.chance + ((above.chance - below.chance) * (strike - below.line)) / (above.line - below.line) : null;
-    out.push({ said: leg.name, name: found.rows[0].name, team: found.rows[0].team, label, hit: last.filter(did).length, of: last.length, seasonHit: values.filter(did).length, seasonOf: values.length, average: Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 10) / 10, chance: over == null ? null : Math.round((leg.under ? 1 - over : over) * 1000) / 1000, between: !exact && over != null });
+    out.push({ said: leg.name, name: who.name, team: who.team, label, recent: last, hit: last.filter(did).length, of: last.length, seasonHit: values.filter(did).length, seasonOf: values.length, average: Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 10) / 10, chance: over == null ? null : Math.round((leg.under ? 1 - over : over) * 1000) / 1000, between: !exact && over != null });
   }
   return out;
 }

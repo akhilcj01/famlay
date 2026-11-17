@@ -29,10 +29,14 @@ export default async function Advisor() {
         tab.
       </p>
       <section className="mt-5" aria-label="Ask Fam">
-        <AskBox examples={["Ask Fam anything", "What should I bet tonight?", "Give me a safe 3 leg parlay", "Thursday night football, what's the move?", "Does Dame get 20 plus points?"]} />
+        <AskBox pinned examples={["Ask Fam anything", "What should I bet tonight?", "Give me a safe 3 leg parlay", "Thursday night football, what's the move?", "Does Dame get 20 plus points?"]} />
       </section>
-      <p className="mt-4 text-[13px] text-ink-3">{GAMBLING_HELP}</p>
-      <AdvisorRecord />
+      <p className="mt-6 text-[13px] text-ink-3">{GAMBLING_HELP}</p>
+      {/* Kept folded away so the conversation is the page; the record is one tap off. */}
+      <details className="mt-2">
+        <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center text-[13px] text-ink-3 [&::-webkit-details-marker]:hidden">Fam's track record</summary>
+        <AdvisorRecord />
+      </details>
     </div>
   );
 }

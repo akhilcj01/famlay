@@ -410,3 +410,8 @@ body:has([data-invite-landing]) [data-header-join] {
     padding-bottom: calc(200px + env(safe-area-inset-bottom));
   }
 }
+
+/* With something pinned above the bottom bar (the slip, the Fam message box), a jump has to clear that too. */
+html:has([data-slip]) {
+  scroll-padding-bottom: calc(176px + env(safe-area-inset-bottom));
+}

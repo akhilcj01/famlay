@@ -104,7 +104,7 @@ export async function topUpBoxScores(db: PrismaClient, budgetMs = 24_000): Promi
   let behind = false;
   try {
     for (const league of Object.keys(BOX_LEAGUES)) {
-      const r = await loadBoxScores(db, { league, budgetMs: budgetMs / 2, maxGames: 40 });
+      const r = await loadBoxScores(db, { league, budgetMs: budgetMs / 2, maxGames: 120 });
       if (r.stopped === "budget") behind = true;
       if (r.games) cache.delete(league);
     }
@@ -133,4 +133,16 @@ export async function seasonRows(db: PrismaClient, league: string, now = Date.no
   const rows = found.map((r) => ({ ...r, date: r.date.toISOString(), stats: parse<Totals>(r.stats, {}), periods: parse<Record<string, Totals>>(r.periods, {}) }));
   cache.set(league, { at: now, rows });
   return rows;
+}
+
+/**
+ * How much of the season is stored: days closed out of days played so far. A fresh database fills
+ * newest first, so until this reaches the whole season a count from the store is "of the games
+ * stored", not "this season", and must not be labelled as the season.
+ */
+export async function storeCoverage(db: PrismaClient, league: string, now = Date.now()): Promise<{ days: number; of: number; complete: boolean }> {
+  const of = Math.max(1, Math.floor((now - seasonStart(league, now).getTime()) / 86_400_000));
+  const days = await db.boxDay.count({ where: { league } }).catch(() => 0);
+  // Today and yesterday are never closed, so a couple of days short is still everything.
+  return { days, of, complete: days >= of - 2 };
 }

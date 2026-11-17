@@ -373,7 +373,7 @@ export function startLine(games: LogGame[]): number {
   return Math.max(0.5, Math.floor(mid - 0.01) + 0.5);
 }
 
-export type Split = { label: string; hit: number; of: number };
+export type Split = { label: string; hit: number; of: number; /** The games counted, newest first, so a number can be opened up. */ games: LogGame[] };
 export type NextGame = { opponent: string; opponentAbbr: string; home: boolean; day: string };
 
 /**
@@ -382,7 +382,7 @@ export type NextGame = { opponent: string; opponentAbbr: string; home: boolean; 
  */
 export function propSplits(games: LogGame[], line: number, under: boolean, next?: NextGame | null, before: LogGame[] = []): Split[] {
   const did = (g: LogGame) => (under ? g.value < line : g.value > line);
-  const cut = (label: string, gs: LogGame[]): Split => ({ label, hit: gs.filter(did).length, of: gs.length });
+  const cut = (label: string, gs: LogGame[]): Split => ({ label, hit: gs.filter(did).length, of: gs.length, games: gs });
   // "Last 10" of a nine-game season is the season: a slice that adds nothing is not shown twice.
   const out = [...(games.length > 5 ? [cut("Last 5", games.slice(0, 5))] : []), ...(games.length > 10 ? [cut("Last 10", games.slice(0, 10))] : []), cut("This season", games)];
   if (next) {

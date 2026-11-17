@@ -1,65 +1,51 @@
 "use client";
 
-import { MicrophoneIcon, StopIcon } from "@phosphor-icons/react";
-import { useState, useTransition } from "react";
+import { ArrowUpIcon, MicrophoneIcon, StopIcon } from "@phosphor-icons/react";
+import { useEffect, useRef, useState } from "react";
 import { askAdvisorAction } from "@/app/actions";
 import type { Advice } from "@/lib/advisor/ask";
 import { useSpeech } from "@/lib/use-speech";
 import { cn } from "@/lib/util";
 
 /**
- * Ask about a real game, typed or spoken: "will they score on this drive?", "is the over any
- * good?". On a bet that follows a game the question is about that game; elsewhere the game is found
- * from the words. The answer shows the facts it was built from, so it can be checked.
+ * A conversation with Fam, typed or spoken, laid out as a chat: what you asked on the right, Fam's
+ * reply under it on the left, newest at the bottom, and the box to type in always in reach. Each
+ * question goes up with the last few turns, so "what do you mean by that" is about what was just
+ * said. On a bet that follows a game the conversation is about that game.
  */
 const pct = (p: number) => `${Math.min(99, Math.max(1, Math.round(p * 100)))}%`;
+type Turn = { q: string; a: Advice | null };
 
-export function AskBox({ gameRef, examples }: { gameRef?: string | null; examples: string[] }) {
+export function AskBox({ gameRef, examples, pinned = false }: { gameRef?: string | null; examples: string[]; /** Keep the input at the bottom of the screen (the Fam tab), rather than in the page. */ pinned?: boolean }) {
   const [q, setQ] = useState("");
-  const [thread, setThread] = useState<{ q: string; a: Advice }[]>([]);
-  const [pending, start] = useTransition();
+  const [thread, setThread] = useState<Turn[]>([]);
   const speech = useSpeech({ onText: setQ });
+  const last = useRef<HTMLLIElement>(null);
+  const pending = thread.some((t) => t.a == null);
 
-  const send = (text: string) => {
+  // A new message, or its answer arriving, is brought into view.
+  useEffect(() => {
+    if (thread.length) last.current?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest" });
+  }, [thread]);
+
+  const send = async (text: string) => {
     const question = text.trim();
     if (question.length < 3 || pending) return;
     if (speech.listening) speech.stop();
     setQ("");
-    start(async () => {
-      const a = await askAdvisorAction({ question, gameRef: gameRef ?? null });
-      setThread((t) => [...t, { q: question, a }].slice(-6));
-    });
+    const history = thread
+      .filter((t): t is { q: string; a: Advice } => t.a != null)
+      .slice(-3)
+      .map((t) => ({ q: t.q.slice(0, 400), answer: t.a.answer.slice(0, 2500), facts: t.a.facts.slice(0, 30).map((f) => f.slice(0, 600)), game: t.a.game?.slice(0, 200) ?? null }));
+    setThread((t) => [...t, { q: question, a: null }].slice(-30));
+    const a = await askAdvisorAction({ question, gameRef: gameRef ?? null, history }).catch((): Advice => ({ game: null, live: false, answer: "Something went wrong answering that. Try again.", chance: null, read: null, facts: [], source: "facts" }));
+    setThread((t) => t.map((x) => (x.a == null && x.q === question ? { ...x, a } : x)));
   };
 
   return (
     <div>
-      <form
-        className="flex items-center gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          send(q);
-        }}
-      >
-        <input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          maxLength={400}
-          enterKeyHint="send"
-          aria-label="Ask about this game"
-          placeholder={speech.listening ? "Listening" : examples[0]}
-          className="h-11 min-w-0 flex-1 rounded-[10px] border border-line bg-transparent px-3 text-[15px] text-ink placeholder:text-ink-3 focus:border-line-strong focus:outline-none"
-        />
-        {speech.supported && (
-          <button type="button" onClick={() => speech.toggle()} aria-label={speech.listening ? "Stop listening" : "Ask by voice"} aria-pressed={speech.listening} className={cn("press flex h-11 w-11 shrink-0 items-center justify-center rounded-full border", speech.listening ? "border-ink bg-ink text-bg" : "border-line text-ink-2")}>
-            {speech.listening ? <StopIcon size={18} aria-hidden /> : <MicrophoneIcon size={18} aria-hidden />}
-          </button>
-        )}
-        <button type="submit" disabled={pending || q.trim().length < 3} className="press h-11 shrink-0 rounded-full bg-ink px-4 text-[15px] font-medium text-bg disabled:opacity-40">
-          {pending ? "Thinking" : "Ask"}
-        </button>
-      </form>
-      {thread.length === 0 && !pending && (
-        <div className="mt-2 flex flex-wrap gap-2">
+      {thread.length === 0 && (
+        <div className="flex flex-wrap gap-2">
           {examples.slice(1).map((x) => (
             <button key={x} type="button" onClick={() => send(x)} className="chip text-ink-2">
               {x}
@@ -67,45 +53,85 @@ export function AskBox({ gameRef, examples }: { gameRef?: string | null; example
           ))}
         </div>
       )}
-      <ul className="mt-1" aria-live="polite">
+
+      <ol className="space-y-5" aria-live="polite" aria-label="Conversation">
         {thread.map(({ q: asked, a }, i) => (
-          <li key={i} className="border-t border-line py-4 first:mt-3">
-            <p className="text-[13px] text-ink-3">{asked}</p>
-            {a.game && (
-              <p className="mt-1 text-[13px] text-ink-3">
-                {a.game}
-                {a.live ? " · live" : ""}
-              </p>
-            )}
-            {(a.chance != null || a.read) && (
-              <p className="mt-2 flex items-baseline gap-3">
-                {a.chance != null && <span className="font-score text-[28px] leading-none text-ink">{pct(a.chance)}</span>}
-                {a.read && <span className={cn("text-[13px]", a.read === "good price" ? "text-yes" : a.read === "poor price" ? "text-no" : "text-ink-2")}>{a.read === "no price" ? "No posted price to compare" : a.read.replace(/^./, (c) => c.toUpperCase())}</span>}
-              </p>
-            )}
-            <p className="mt-2 max-w-[62ch] text-[15px] leading-[1.5] text-ink">{a.answer}</p>
-            {a.lean && (
-              <p className="mt-2 max-w-[62ch] text-[13px] leading-[1.45] text-ink-2">
-                <span className="text-ink">Fam's lean: {pct(a.lean.chance)}.</span> {a.lean.why} {a.lean.trusted ? "" : "This is its own opinion and has not yet earned trust over the market's number; see its record on the Fam tab."}
-              </p>
-            )}
-            {a.facts.length > 0 && (
-              <details className="group mt-1">
-                <summary className="flex min-h-11 cursor-pointer list-none items-center text-[13px] text-ink-3 [&::-webkit-details-marker]:hidden">
-                  <span className="group-open:hidden">What this is based on</span>
-                  <span className="hidden group-open:inline">Hide</span>
-                </summary>
-                <ul className="space-y-1 pb-1 text-[13px] leading-[1.45] text-ink-2">
-                  {a.facts.map((f) => (
-                    <li key={f}>{f}</li>
-                  ))}
-                </ul>
-              </details>
-            )}
+          <li key={i} ref={i === thread.length - 1 ? last : undefined} className="scroll-mt-20">
+            <p className="ml-auto w-fit max-w-[85%] rounded-[18px] rounded-br-[6px] bg-surface-3 px-4 py-2.5 text-[15px] leading-[1.45] text-ink">{asked}</p>
+            <div className="mt-3 max-w-[92%]">
+              <p className="text-[13px] font-medium text-ink-2">Fam</p>
+              {!a ? (
+                <p className="mt-1 text-[15px] text-ink-3" role="status">
+                  Thinking
+                </p>
+              ) : (
+                <>
+                  {a.game && (
+                    <p className="mt-1 text-[13px] text-ink-3">
+                      {a.game}
+                      {a.live ? " · live" : ""}
+                    </p>
+                  )}
+                  {(a.chance != null || (a.read && a.read !== "no price")) && (
+                    <p className="mt-2 flex items-baseline gap-3">
+                      {a.chance != null && <span className="font-score text-[28px] leading-none text-ink">{pct(a.chance)}</span>}
+                      {a.chance != null && !a.read && <span className="text-[13px] text-ink-2">chance it all hits</span>}
+                      {a.read && a.read !== "no price" && <span className={cn("text-[13px]", a.read === "good price" ? "text-yes" : a.read === "poor price" ? "text-no" : "text-ink-2")}>{a.read.replace(/^./, (c) => c.toUpperCase())}</span>}
+                    </p>
+                  )}
+                  <p className="mt-2 max-w-[62ch] whitespace-pre-line text-[15px] leading-[1.5] text-ink">{a.answer}</p>
+                  {a.lean && (
+                    <p className="mt-2 max-w-[62ch] text-[13px] leading-[1.45] text-ink-2">
+                      <span className="text-ink">Fam's lean: {pct(a.lean.chance)}.</span> {a.lean.why} {a.lean.trusted ? "" : "This is its own opinion and has not yet earned trust over the market's number; see its record on the Fam tab."}
+                    </p>
+                  )}
+                  {a.facts.length > 0 && (
+                    <details className="group mt-1">
+                      <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center text-[13px] text-ink-3 [&::-webkit-details-marker]:hidden">
+                        <span className="group-open:hidden">What this is based on</span>
+                        <span className="hidden group-open:inline">Hide</span>
+                      </summary>
+                      <ul className="space-y-1 pb-1 text-[13px] leading-[1.45] text-ink-2">
+                        {a.facts.map((f) => (
+                          <li key={f}>{f}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                </>
+              )}
+            </div>
           </li>
         ))}
-      </ul>
-      {thread.length > 0 && <p className="text-[13px] leading-[1.45] text-ink-3">An estimate from this game and posted prices, not a prediction. It can be wrong.</p>}
+      </ol>
+      {thread.length > 0 && <p className="mt-4 text-[13px] leading-[1.45] text-ink-3">Estimates from game logs and posted prices, not predictions. They can be wrong.</p>}
+
+      <form
+        data-slip={pinned ? "" : undefined}
+        className={cn("flex items-center gap-2", pinned ? "fixed inset-x-0 bottom-[calc(80px+env(safe-area-inset-bottom))] z-30 mx-auto max-w-md border-t border-line bg-bg px-4 py-2 lg:sticky lg:bottom-0 lg:mt-6 lg:max-w-none lg:px-0 lg:py-3" : "mt-4")}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void send(q);
+        }}
+      >
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          maxLength={400}
+          enterKeyHint="send"
+          aria-label={gameRef ? "Ask about this game" : "Message Fam"}
+          placeholder={speech.listening ? "Listening" : thread.length ? "Ask a follow-up" : examples[0]}
+          className="h-11 min-w-0 flex-1 rounded-full border border-line bg-surface-1 px-4 text-[15px] text-ink placeholder:text-ink-3 focus:border-line-strong focus:outline-none"
+        />
+        {speech.supported && (
+          <button type="button" onClick={() => speech.toggle()} aria-label={speech.listening ? "Stop listening" : "Ask by voice"} aria-pressed={speech.listening} className={cn("press flex h-11 w-11 shrink-0 items-center justify-center rounded-full border", speech.listening ? "border-ink bg-ink text-bg" : "border-line text-ink-2")}>
+            {speech.listening ? <StopIcon size={18} aria-hidden /> : <MicrophoneIcon size={18} aria-hidden />}
+          </button>
+        )}
+        <button type="submit" disabled={pending || q.trim().length < 3} aria-label="Send" className="press grid h-11 w-11 shrink-0 place-items-center rounded-full bg-ink text-bg disabled:opacity-40">
+          <ArrowUpIcon size={18} weight="bold" aria-hidden />
+        </button>
+      </form>
     </div>
   );
 }

@@ -35,14 +35,19 @@ export const legName = name;
 
 /**
  * Up to `take` parlays, best value first. Each uses one book for every leg (a parlay is placed at
- * one book), one leg per game, and only legs priced by `minBooks` or more so "fair" means something.
+ * one book), one leg per game, and only legs priced by `minBooks` or more (three where the board has them).
  * Games already under way are left out: prices for those go stale in seconds.
  */
 export function buildParlays(board: BoardEvent[], opts: BuildOptions = {}): BuiltParlay[] {
   const n = Math.min(4, Math.max(2, Math.round(opts.legs ?? 3)));
   const [lo, hi] = BANDS[opts.style ?? "balanced"];
-  const minBooks = opts.minBooks ?? 3;
   const events = board.filter((e) => !e.live);
+  // Three books make "fair" a real consensus. A board with fewer (the free exchange board, or only
+  // the couple of apps someone has) still gets a parlay, from what it has: the legs are then about
+  // fair rather than better than fair, and the parlay's edge says so.
+  const depth = Math.max(0, ...events.flatMap((e) => e.picks.map((p) => p.prices.length)));
+  const minBooks = opts.minBooks ?? Math.max(1, Math.min(3, depth));
+  const floor = minBooks < 3 ? -0.06 : -0.02;
   const books = new Map<string, string>();
   for (const e of events) for (const p of e.picks) for (const pr of p.prices) books.set(pr.book, pr.title);
 
@@ -59,7 +64,7 @@ export function buildParlays(board: BoardEvent[], opts: BuildOptions = {}): Buil
         const edge = americanToDecimal(at.price) * pick.fair - 1;
         // A leg well under fair drags the parlay down; a gap over 20% is a stale or mistaken price.
         // Favourites are rarely priced above fair anywhere, so a leg may sit up to 2% under.
-        if (edge < -0.02 || edge > 0.2) continue;
+        if (edge < floor || edge > 0.2) continue;
         if (!top || edge > top.edge) top = { event, pick, price: at.price, edge };
       }
       if (top) best.push(top);
@@ -68,7 +73,10 @@ export function buildParlays(board: BoardEvent[], opts: BuildOptions = {}): Buil
     const legs = best.sort((a, b) => b.edge - a.edge).slice(0, n);
     const decimal = legs.reduce((a, l) => a * americanToDecimal(l.price), 1);
     const chance = legs.reduce((a, l) => a * (l.pick.fair as number), 1);
-    built.push({ book, title, legs, decimal, price: decimalToAmerican(decimal), chance, edge: decimal * chance - 1 });
+    // Without a consensus of books there is nothing to be "over fair" against: the fair chance is
+    // this same book's number, so a small positive gap is rounding, and is not claimed as value.
+    const edge = decimal * chance - 1;
+    built.push({ book, title, legs, decimal, price: decimalToAmerican(decimal), chance, edge: minBooks < 3 ? Math.min(edge, 0) : edge });
   }
   // The same legs at two books: keep the one that pays more.
   const seen = new Set<string>();

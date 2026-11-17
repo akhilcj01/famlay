@@ -356,3 +356,29 @@ describe("questions that are not about one game", () => {
     expect(a.answer).toMatch(/could not find a game/);
   });
 });
+
+
+describe("a follow-up in a conversation", () => {
+  const first = {
+    q: "parlay dame 20 plus points and wemby 14 plus rebounds",
+    answer: "Wemby is the weak link.",
+    facts: ["Victor Wembanyama (SA) 14+ rebounds: he got there in 3 of his last 10 games (9, 14, 8, 24, 11, 7, 14, 10, 9, 12, newest first) and 3 of 15 this season, averaging 11.3. Market chance 38%"],
+    game: "2-leg player parlay",
+  };
+  it("is answered from the earlier answer's facts, not read as a new game question", async () => {
+    for (const q of ["you say wemby has hit 3 of 10, wdym by that", "what do you mean by that", "why is that the weak link", "hmm ok"]) {
+      const a = await ask({ question: q, gameRef: null, userId: null, history: [first] });
+      expect(a.answer).not.toMatch(/could not find a game/);
+      expect(a.game).toBe("2-leg player parlay");
+      expect(a.facts).toEqual(first.facts);
+    }
+  });
+  it("looks past a turn that had no numbers to the one that did", async () => {
+    const a = await ask({ question: "explain that again", gameRef: null, userId: null, history: [first, { q: "hmm", answer: "Ask me about one player.", facts: [], game: null }] });
+    expect(a.facts).toEqual(first.facts);
+  });
+  it("with no conversation behind it, the same words are just an unclear question", async () => {
+    const a = await ask({ question: "what do you mean by that", gameRef: null, userId: null });
+    expect(a.answer).toMatch(/could not find a game/);
+  });
+});
