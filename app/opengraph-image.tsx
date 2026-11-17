@@ -8,7 +8,7 @@ export const contentType = "image/png";
 
 export default function OG() {
   const tiles = [
-    ["AJ", "+140", "#00f08a"],
+    ["AJ", "+140", "#19d3c5"],
     ["Rishi", "-160", "#ff3d63"],
   ] as const;
   return new ImageResponse(

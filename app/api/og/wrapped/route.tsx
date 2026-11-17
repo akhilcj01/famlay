@@ -4,10 +4,11 @@ import { withSafeRoute } from "@/lib/api";
 import { APP } from "@/lib/config";
 import { wrappedCardData } from "@/lib/wrapped-data";
 import type { Slide } from "@/lib/wrapped-slides";
+import { LogoMark } from "@/components/Logo";
 
 export const runtime = "nodejs";
 
-const color: Record<Slide["tone"], string> = { yes: "#00f08a", no: "#ff3d63", gold: "#ffc940", ink: "#f3f5f8" };
+const color: Record<Slide["tone"], string> = { yes: "#19d3c5", no: "#ff3d63", gold: "#ffc940", ink: "#f3f5f8" };
 /** Tier metal for badge medallions (matches components/BadgeIcon.tsx; gold is --gold). */
 const METAL: Record<string, string> = { bronze: "#c98a5a", silver: "#c9d1dc", gold: "#f2b544" };
 
@@ -22,9 +23,7 @@ export const GET = withSafeRoute("GET /api/og/wrapped", async function get(req: 
     (
       <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", background: "#07080a", color: "#f3f5f8", padding: 64, fontFamily: "sans-serif" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-          <div style={{ width: 52, height: 52, borderRadius: 14, background: "#00f08a", color: "#000", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 32, fontWeight: 900 }}>
-            {APP.name[0]}
-          </div>
+          <LogoMark size={56} tile />
           <div style={{ fontSize: 30, fontWeight: 900, display: "flex" }}>{APP.name} Wrapped</div>
           <div style={{ marginLeft: "auto", fontSize: 26, color: "#7c8595", display: "flex" }}>{owner}</div>
         </div>

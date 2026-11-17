@@ -117,7 +117,7 @@ Every color has exactly one job.
 --ink-3: #6B727D;  /* tertiary / disabled */
 
 /* meaning: only these carry semantic color */
---yes:   #1FD69A;  --yes-ink:#04130D; --yes-tint: rgb(31 214 154 / .12);  /* YES side, price up, win, you're +    */
+--yes:   #19D3C5;  --yes-ink:#03141A; --yes-tint: rgb(25 211 197 / .12);  /* YES side, price up, win, you're +    */
 --no:    #FF4D5E;  --no-ink: #1A0507; --no-tint:  rgb(255 77 94 / .12);   /* NO side, price down, loss, you're - */
 --flat:  #8A929E;                                                        /* draw, push, unchanged              */
 --gold:  #F2B544;                                                        /* streaks, champion, badges ONLY     */

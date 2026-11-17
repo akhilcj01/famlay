@@ -15,7 +15,7 @@ export const runtime = "nodejs";
  * stake, amounts, IOUs, the creator's avatar or who picked what. The `v` query only busts
  * caches; the card always renders the bet's current state, so old URLs keep returning 200.
  */
-const C = { bg: "#0a0b0d", track: "#1f2328", line: "#24282e", ink: "#f2f4f7", ink2: "#a9b0ba", ink3: "#6b727d", yes: "#1fd69a" };
+const C = { bg: "#0a0b0d", track: "#1f2328", line: "#24282e", ink: "#f2f4f7", ink2: "#a9b0ba", ink3: "#6b727d", yes: "#19d3c5" };
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 

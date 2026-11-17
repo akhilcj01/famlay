@@ -2,7 +2,7 @@
 
 /*
  * Famlay design tokens (team/design/DIRECTION.md §2.1-2.5).
- * Every color has one job. Green/red only mean yes/no, up/down, win/loss; gold only means
+ * Every color has one job. Teal/red only mean yes/no, up/down, win/loss; gold only means
  * streaks and badges; the brand and primary CTA are ink.
  * Legacy names (panel, panel-2, mute, draw, yes-dim, no-dim) alias the new tokens so screens
  * outside D2 stay coherent until their own pass.
@@ -22,9 +22,9 @@
   --color-ink-3: #6b727d;
 
   /* meaning */
-  --color-yes: #1fd69a;
-  --color-yes-ink: #04130d;
-  --color-yes-tint: rgb(31 214 154 / 0.12);
+  --color-yes: #19d3c5;
+  --color-yes-ink: #03141a;
+  --color-yes-tint: rgb(25 211 197 / 0.12);
   --color-no: #ff4d5e;
   --color-no-ink: #1a0507;
   --color-no-tint: rgb(255 77 94 / 0.12);
@@ -37,7 +37,7 @@
   --color-panel-2: #171a1e;
   --color-mute: #a9b0ba;
   --color-draw: #8a929e;
-  --color-yes-dim: rgb(31 214 154 / 0.12);
+  --color-yes-dim: rgb(25 211 197 / 0.12);
   --color-no-dim: rgb(255 77 94 / 0.12);
 
   /* type */

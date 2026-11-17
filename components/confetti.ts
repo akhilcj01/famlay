@@ -3,7 +3,7 @@
 import confetti from "canvas-confetti";
 
 export function winConfetti() {
-  const colors = ["#00f08a", "#ffffff", "#ffc940", "#7cffc4"];
+  const colors = ["#19d3c5", "#ffffff", "#ffc940", "#8ff0e8"];
   const end = Date.now() + 900;
   const base = { colors, disableForReducedMotion: true };
   confetti({ ...base, particleCount: 90, spread: 80, startVelocity: 45, origin: { y: 0.65 } });
@@ -46,7 +46,7 @@ export function resultBurst() {
     gravity: 1.1,
     scalar: 0.8,
     origin: { y: 0.35 },
-    colors: ["#1fd69a", "#f2f4f7", "#f2b544"],
+    colors: ["#19d3c5", "#f2f4f7", "#f2b544"],
     disableForReducedMotion: true,
   });
 }
