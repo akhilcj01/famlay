@@ -92,6 +92,50 @@ export const LICENSED = new Set([
   "kalshi", "polymarket_us", "novig", "prophetx",
 ]);
 
+/** What each one is called, in the order they are offered when a user picks theirs. */
+export const BOOK_NAMES: [string, string][] = [
+  ["draftkings", "DraftKings"],
+  ["fanduel", "FanDuel"],
+  ["betmgm", "BetMGM"],
+  ["williamhill_us", "Caesars"],
+  ["espnbet", "ESPN BET"],
+  ["fanatics", "Fanatics"],
+  ["betrivers", "BetRivers"],
+  ["hardrockbet", "Hard Rock Bet"],
+  ["ballybet", "Bally Bet"],
+  ["betparx", "betPARX"],
+  ["thescore", "theScore Bet"],
+  ["windcreek", "Wind Creek"],
+  ["fliff", "Fliff"],
+  ["rebet", "ReBet"],
+  ["kalshi", "Kalshi"],
+  ["polymarket_us", "Polymarket"],
+  ["novig", "Novig"],
+  ["prophetx", "ProphetX"],
+];
+
+/** A saved list of books ("draftkings,fanduel") as a set of known keys, or null for "all of them". */
+export function bookKeys(raw: string | null | undefined): Set<string> | null {
+  const keys = (raw ?? "").split(",").map((k) => k.trim()).filter((k) => LICENSED.has(k));
+  return keys.length && keys.length < LICENSED.size ? new Set(keys) : null;
+}
+
+/**
+ * A board with only the prices from the books a user has. The fair chance on each pick still comes
+ * from every book (that is what makes it fair); what changes is which price is offered as the best
+ * one. A pick none of their books prices is dropped, and a game with no picks left goes with it.
+ */
+export function onlyBooks(board: BoardEvent[], keys: Set<string> | null): BoardEvent[] {
+  if (!keys) return board;
+  return board.flatMap((e) => {
+    const picks = e.picks.flatMap((p) => {
+      const prices = p.prices.filter((x) => keys.has(x.book));
+      return prices.length ? [{ ...p, prices }] : [];
+    });
+    return picks.length ? [{ ...e, picks, books: new Set(picks.flatMap((p) => p.prices.map((x) => x.book))).size }] : [];
+  });
+}
+
 /** The provider's odds list for one sport (American prices). Anything malformed is dropped. */
 export function parseOdds(json: unknown): BookEvent[] {
   return arr(json).flatMap((e) => {

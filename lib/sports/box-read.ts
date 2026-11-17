@@ -97,10 +97,10 @@ function slips(a: string, b: string): number {
 /** Whether a found player's name looks like what was typed: some typed word starts, or nearly is, one of the name's words. */
 export function resembles(said: string, name: string): boolean {
   const words = nameKey(name).split(" ");
-  return nameKey(said)
-    .split(" ")
-    .filter((w) => w.length >= 3)
-    .some((w) => words.some((n) => n.startsWith(w) || w.startsWith(n) || (w.length >= 5 && slips(w, n) <= 1)));
+  const like = (w: string) => words.some((n) => n.startsWith(w) || w.startsWith(n) || (w.length >= 5 && slips(w, n) <= 1));
+  const typed = nameKey(said).split(" ").filter((w) => w.length >= 3);
+  // With a first and last name typed, the last one has to fit: "Scotty Barnes" is not Scotty Pippen.
+  return typed.length > 1 ? like(typed[typed.length - 1]) : typed.some(like);
 }
 
 /**
@@ -118,7 +118,8 @@ export function closestName(names: string[], said: string): string | null {
     const full = nameKey(name);
     // A lone word may be the first name ("gianis") or the last ("jokc").
     // A last name is the likelier meaning, so a first name has to be a clearly better fit to win.
-    const d = single ? Math.min(slips(q, full.split(" ")[0]) + 0.5, slips(q, full.split(" ").slice(1).join(" ") || full)) : slips(q, full);
+    // Several words are also compared run together, since speech breaks names oddly ("luca don chick").
+    const d = single ? Math.min(slips(q, full.split(" ")[0]) + 0.5, slips(q, full.split(" ").slice(1).join(" ") || full)) : Math.min(slips(q, full), slips(q.replace(/ /g, ""), full.replace(/ /g, "")));
     if (d < bestAt) (best = name), (bestAt = d), (tie = false);
     else if (d === bestAt && name !== best) tie = true;
   }

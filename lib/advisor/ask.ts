@@ -6,16 +6,17 @@ import type { SlipLeg } from "../books/slips";
 import { prisma } from "../db";
 import { clampLean, logPrediction, recordSummary, trustLean } from "./record";
 import { buildParlays, legName, parlayAsk } from "../books/parlay-builder";
-import { SPORT_KEYS, american, boardOf, valuePicks, type BoardEvent, type BoardPick, type BookEvent } from "../books/odds";
+import { SPORT_KEYS, american, boardOf, onlyBooks, valuePicks, type BoardEvent, type BoardPick, type BookEvent } from "../books/odds";
 import { TODAY_LEAGUES, currentSports, freeEvents } from "../books/feed";
-import { liveLine, playerExtras, tonightBoard } from "./prop-page";
+import { booksOf } from "../auth";
+import { liveLine, playerExtras, propParlay, tonightBoard } from "./prop-page";
 import { restFrom, valueOf } from "../sports/box-read";
 import { fetchGameDetail, gamesFor, nextGameFor } from "../sports/feed";
 import { bookKeyOf, decodeRef, kalshiKeyOf, leagueOf, matchGame, matchup, scoreLine, whenSaid, type Game, type GameMatch } from "../sports/game";
 import { compute, readOf, type Computed } from "./compute";
 import { angleLines } from "./nfl-angles";
 import { driveChance, tendencyLines } from "./nfl-tendencies";
-import { parseLog, propAsk, propLabel, readProp, statLabel } from "./props";
+import { parseLog, propAsk, propLabel, propLegs, readProp, statLabel } from "./props";
 import { findPlayer, playerLog } from "../sports/players";
 import { backgroundLines, situationLines, situationOf, type Situation } from "./situation";
 
@@ -261,7 +262,7 @@ const SPORT_WORDS: [RegExp, string][] = [
  * everything in hand. With nothing current in hand it reads one or two sports first (the same read
  * opening that sport's Lines board makes, kept for ten minutes), so the question works asked cold.
  */
-async function boardFor(question: string): Promise<{ board: BoardEvent[]; /** A day was named and nothing priced is played then, so this is the rest of the board. */ otherDays: boolean }> {
+async function boardFor(question: string, mine: Set<string> | null = null): Promise<{ board: BoardEvent[]; /** A day was named and nothing priced is played then, so this is the rest of the board. */ otherDays: boolean }> {
   const t = question.toLowerCase();
   const leagues = SPORT_WORDS.filter(([re]) => re.test(t)).map(([, l]) => l);
   const keys = leagues.map((l) => sportKeyOf(l)).filter(Boolean);
@@ -282,7 +283,10 @@ async function boardFor(question: string): Promise<{ board: BoardEvent[]; /** A 
     const free = await Promise.all((leagues.length ? leagues : TODAY_LEAGUES).slice(0, 7).map((l) => freeEvents(l).catch(() => ({ events: [] as BookEvent[] }))));
     events = free.flatMap((f) => f.events);
   }
-  const board = boardOf(events);
+  // Only the asker's own books, when they have said which and at least one of them has a price.
+  const every = boardOf(events);
+  const kept = onlyBooks(every, mine);
+  const board = kept.length ? kept : every;
   // "For tonight", "for Sunday": only games played then, when there are any.
   const when = whenSaid(question);
   if (!when || when.past) return { board, otherDays: false };
@@ -293,9 +297,9 @@ const OTHER_DAYS = "I have no prices in hand for games then, so this is from the
 
 const BEST_BETS = /\b(best bets?|good bets?|what (?:should|do|can) i (?:bet|take|play)|who (?:should|do) i (?:bet|take)|what(?:s| is|'s) the (?:move|play)|any (?:good )?(?:value|bets|plays)|plays? (?:for|of the) (?:tonight|today|day)|worth (?:a bet|betting))\b/i;
 /** "What should I bet tonight?" with no game named: where a book is paying more than the fair chance. */
-async function valueAdvice(question: string): Promise<Advice | null> {
+async function valueAdvice(question: string, mine: Set<string> | null = null): Promise<Advice | null> {
   if (!BEST_BETS.test(question)) return null;
-  const { board, otherDays } = await boardFor(question);
+  const { board, otherDays } = await boardFor(question, mine);
   const picks = valuePicks(board, { take: 3 });
   const base = { game: "Best prices", live: false, chance: null, read: null, source: "facts" as const };
   if (!board.length) return { ...base, answer: "I do not have current prices in hand to pick from. Name a game and I can work through it, or open a sport on the Lines page.", facts: [] };
@@ -364,9 +368,14 @@ async function propAdvice(question: string, userId?: string | null): Promise<Adv
   }
   for (const w of extra?.without ?? []) if (w.avg[want.stat]) facts.push(`${w.name} is ${w.status}: without him ${w.avg[want.stat]!.without} ${statLabel(want.stat)} a game over ${w.games} games, ${w.avg[want.stat]!.with} with him`);
   const ladder = extra?.prices[want.stat] ?? [];
+  // With an exchange price in hand, the line about having no price at all would contradict it.
+  if (ladder.length) for (let k = facts.length - 1; k >= 0; k--) if (facts[k].startsWith("No sportsbook price")) facts.splice(k, 1);
   if (ladder.length) facts.push(`Exchange (Kalshi) prices for his next game, the market's chance of each: ${ladder.map((r) => `${Math.ceil(r.line)}+ ${Math.round(r.chance * 100)}%`).join(", ")}`);
   const allowed = extra?.defence[want.stat];
-  if (allowed && extra?.defenceOf) facts.push(`${extra.defenceOf.to} average ${allowed.perGame} ${statLabel(want.stat)} a game against ${extra.defenceOf.team}: rank ${allowed.rank} of ${allowed.of}, where 1 gives up the fewest`);
+  if (allowed && extra?.defenceOf) {
+    const most = allowed.of - allowed.rank + 1;
+    facts.push(`${extra.defenceOf.to} average ${allowed.perGame} ${statLabel(want.stat)} a game against ${extra.defenceOf.team}. That is number ${most} of ${allowed.of} teams for most allowed (1 would be the softest defence, ${allowed.of} the stingiest)`);
+  }
   const now = follow && g?.state === "in" ? await liveLine(follow.path, follow.id, player.id).catch(() => null) : null;
   if (now && now.state === "in") {
     const has = valueOf(now.stats, want.stat) ?? 0;
@@ -402,10 +411,64 @@ async function propAdvice(question: string, userId?: string | null): Promise<Adv
   return { ...base, answer: plainAnswer, source: "facts" };
 }
 
-async function parlayAdvice(question: string): Promise<Advice | null> {
+/** A chance as American odds, with a real minus. */
+const oddsOf = (p: number) => (p >= 0.5 ? `\u2212${Math.round((p / (1 - p)) * 100)}` : `+${Math.round(((1 - p) / p) * 100)}`);
+
+/**
+ * "I got Dame 20 plus points, Scottie Barnes 22 plus points and Luka 40 plus points, what do you
+ * think": a parlay the asker has already picked, made of player lines. Each leg is looked up and
+ * priced, and the legs are multiplied together; nothing is swapped for a parlay of the app's own.
+ */
+async function propParlayAdvice(question: string, userId?: string | null): Promise<Advice | null> {
+  const wanted = propLegs(question);
+  if (wanted.length < 2) return null;
+  const legs = await propParlay(wanted.slice(0, 8));
+  const known = legs.filter((l) => l.of > 0);
+  const title = `${legs.length}-leg player parlay`;
+  if (!known.length) return { game: title, live: false, answer: `I could not find those players in the games I have stored (NBA and NFL this season): ${legs.map((l) => l.said).join(", ")}. Say the names again, or look each one up on the Player props page.`, chance: null, read: null, facts: [], source: "facts" };
+  const priced = known.filter((l) => l.chance != null);
+  const all = priced.length === legs.length;
+  const market = all ? priced.reduce((p, l) => p * (l.chance as number), 1) : null;
+  const form = known.length === legs.length ? known.reduce((p, l) => p * (l.hit / l.of), 1) : null;
+  const facts = [
+    ...legs.map((l) =>
+      l.of
+        ? `${l.name} (${l.team}) ${l.label}: hit ${l.hit} of the last ${l.of}, ${l.seasonHit} of ${l.seasonOf} this season, averages ${l.average}.${l.chance != null ? ` Market chance ${l.between ? "about " : ""}${Math.round(l.chance * 100)}%` : " No market price for this line"}`
+        : `${l.said} ${l.label}: not found in the stored games, so it is not counted`,
+    ),
+    ...(market != null ? [`All ${legs.length} legs together, from the market's prices: about ${(market * 100).toFixed(market < 0.1 ? 1 : 0)}%, which is a fair price of ${oddsOf(market)}`] : []),
+    ...(form != null ? [`All ${legs.length} legs together, going by the last ten games alone: about ${(form * 100).toFixed(form > 0 && form < 0.1 ? 1 : 0)}%`] : []),
+    ...(new Set(known.map((l) => l.team)).size < known.length ? ["Two legs are on the same team: they are not independent, and a book prices that in"] : []),
+    "Multiplying the legs assumes they do not affect each other. A parlay pays more because it loses more: every leg has to land",
+  ];
+  const weakest = [...known].sort((a, b) => (a.chance ?? a.hit / a.of) - (b.chance ?? b.hit / b.of))[0];
+  const plainAnswer = `${market != null ? `The market puts all ${legs.length} landing at about ${(market * 100).toFixed(market < 0.1 ? 1 : 0)}%, a fair price of ${oddsOf(market)}. ` : ""}${known.map((l) => `${l.name} ${l.label}: ${l.hit} of the last ${l.of}${l.chance != null ? `, market ${Math.round(l.chance * 100)}%` : ""}`).join(". ")}. The leg most likely to sink it is ${weakest.name} ${weakest.label}.${legs.length > known.length ? ` I could not find ${legs.filter((l) => !l.of).map((l) => l.said).join(", ")}.` : ""} Every leg has to land, so most parlays this size lose.`;
+  const base = { game: title, live: false, chance: market, read: market == null ? ("no price" as const) : null, facts };
+  const r = await aiJsonOutcome({
+    kind: "advisor",
+    instructions: `${INSTRUCTIONS}\n- This QUESTION is a parlay of player lines the asker already picked. The FACTS give each leg's hit rate and the market's chance, and all legs together. Go through it like a friend who knows ball: which legs are solid, which one is the weak link and why (use the numbers), and what all of them together comes to. If one leg is dragging it down, say which one you would drop or lower. Never swap in different bets. Set "chance", "lean" and "read" to null.`,
+    input: `FACTS:\n${facts.map((f) => `- ${f}`).join("\n")}\n\nQUESTION: ${question}`,
+    schemaName: "advice",
+    schema: SCHEMA,
+    parse: (raw) => {
+      const p = zOut.safeParse(raw);
+      return p.success ? p.data : null;
+    },
+    webSearch: false,
+    noCache: true,
+    model: advisorModel(),
+    deadline: Date.now() + 20_000,
+    maxOutputTokens: 4000,
+    userId,
+  });
+  if (r.ok && !inventedRecords(r.value.answer, facts).length) return { ...base, answer: r.value.answer.replace(DASH, ", ").trim(), source: "ai" };
+  return { ...base, answer: plainAnswer, source: "facts" };
+}
+
+async function parlayAdvice(question: string, mine: Set<string> | null = null): Promise<Advice | null> {
   const want = parlayAsk(question);
   if (!want) return null;
-  const { board, otherDays } = await boardFor(question);
+  const { board, otherDays } = await boardFor(question, mine);
   const [best, ...others] = buildParlays(board, { ...want, take: 3 });
   if (!best) {
     return { game: "Parlay", live: false, answer: board.length ? `I could not find ${want.legs} legs right now where one book is paying a fair price or better on each. Try fewer legs, another style, or open another sport on the Lines page.` : "I do not have current prices in hand to build one. Open a sport on the Lines page, then ask again.", chance: null, read: null, facts: [], source: "facts" };
@@ -432,7 +495,11 @@ export async function ask(i: AskInput): Promise<Advice> {
   const plainly = (answer: string): Advice => ({ game: null, live: false, answer, chance: null, read: null, facts: [], source: "facts" });
   // Someone trying to win back what they lost gets told to stop, not a pick.
   if (CHASING.test(question)) return plainly(CHASING_ANSWER);
-  const parlay = await parlayAdvice(question).catch(() => null);
+  // Players named with their lines is a parlay already chosen: it is judged, not replaced.
+  const picked = i.gameRef ? null : await propParlayAdvice(question, i.userId).catch(() => null);
+  if (picked) return picked;
+  const mine = await booksOf(i.userId).catch(() => null);
+  const parlay = await parlayAdvice(question, mine).catch(() => null);
   if (parlay) return parlay;
   if (!i.gameRef) {
     const prop = await propAdvice(question, i.userId).catch(() => null);
@@ -454,7 +521,7 @@ export async function ask(i: AskInput): Promise<Advice> {
     if (!found && played) return { ...wasOver(played), answer: `I do not see a game for them in the coming week. Their last one is over. ${scoreLine(played)}.` };
   }
   if (!found) {
-    const value = i.gameRef ? null : await valueAdvice(question).catch(() => null);
+    const value = i.gameRef ? null : await valueAdvice(question, mine).catch(() => null);
     if (value) return value;
     if (LOCK.test(question)) return plainly(LOCK_ANSWER);
     return { game: null, live: false, answer: "I could not find a game still to be played that the question is about. Name the teams or players, or ask from a bet that follows a game.", chance: null, read: null, facts: [], source: "facts" };

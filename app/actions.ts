@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { LICENSED } from "@/lib/books/odds";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { booksAccessOf, burnPasswordCheck, createSession, destroySession, getCurrentUser, hashPassword, verifyPassword } from "@/lib/auth";
@@ -746,6 +747,16 @@ export async function askAdvisorAction(input: { question: string; gameRef?: stri
   } catch {
     return none("Something went wrong answering that. Try again.");
   }
+}
+
+/** Save which sportsbooks the signed-in user has, so prices only come from those. All or none ticked means all. */
+export async function setBooksAction(fd: FormData) {
+  const user = await getCurrentUser();
+  if (!user) redirect("/welcome?next=/lines");
+  await assertSameOrigin();
+  const keys = [...new Set(fd.getAll("book").map(String))].filter((k) => LICENSED.has(k)).slice(0, 40);
+  await prisma.user.update({ where: { id: user.id }, data: { books: keys.length && keys.length < LICENSED.size ? keys.join(",") : null } });
+  revalidatePath("/lines");
 }
 
 /** Save (or clear) the signed-in user's state, used only to open the right sportsbook site. */

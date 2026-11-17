@@ -33,6 +33,8 @@ model User {
   booksAgeAt   DateTime?
   /// US state or DC, two letters, when the user has said. Only used to open the right sportsbook page.
   region       String?
+  /// The sportsbooks and exchanges this user has, as comma-separated keys ("draftkings,fanduel"). Null means all of them.
+  books        String?
   createdAt    DateTime         @default(now())
   priceAlerts  PriceAlert[]
   slips        Slip[]

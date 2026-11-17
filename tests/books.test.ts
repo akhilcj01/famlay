@@ -391,3 +391,29 @@ describe("parlay legs from exchange-only games", () => {
     expect(parlayOf([leg("kalshi:KXNBAGAME-1:h2h:home"), leg("kalshi:KXNBAGAME-1:totals:over")] as never).sameGame).toBe(true);
   });
 });
+
+describe("only the books a user has", () => {
+  const price = (book: string, p: number) => ({ book, title: book, price: p, point: null, link: null });
+  const board = [
+    { id: "e1", start: "2026-11-18T00:00:00Z", live: false, home: "A", away: "B", books: 3, picks: [{ id: "e1:h2h:home", group: "Winner" as const, label: "A", point: null, prices: [price("prophetx", 120), price("draftkings", 110), price("fanduel", 105)], fair: 0.48 }, { id: "e1:h2h:away", group: "Winner" as const, label: "B", point: null, prices: [price("prophetx", -130)], fair: 0.52 }] },
+    { id: "e2", start: "2026-11-18T00:00:00Z", live: false, home: "C", away: "D", books: 1, picks: [{ id: "e2:h2h:home", group: "Winner" as const, label: "C", point: null, prices: [price("kalshi", 100)], fair: 0.5 }] },
+  ];
+  it("reads a saved list, and treats empty, unknown or everything as all books", async () => {
+    const { bookKeys, LICENSED } = await import("@/lib/books/odds");
+    expect([...bookKeys("draftkings, fanduel,bovada")!]).toEqual(["draftkings", "fanduel"]);
+    expect(bookKeys(null)).toBeNull();
+    expect(bookKeys("bovada")).toBeNull();
+    expect(bookKeys([...LICENSED].join(","))).toBeNull();
+  });
+  it("keeps their prices in order, drops picks and games they cannot bet, and leaves the fair chance alone", async () => {
+    const { onlyBooks } = await import("@/lib/books/odds");
+    const mine = onlyBooks(board, new Set(["draftkings", "fanduel"]));
+    expect(mine).toHaveLength(1);
+    expect(mine[0].picks).toHaveLength(1);
+    expect(mine[0].picks[0].prices.map((p) => p.book)).toEqual(["draftkings", "fanduel"]);
+    expect(mine[0].picks[0].fair).toBe(0.48);
+    expect(mine[0].books).toBe(2);
+    expect(onlyBooks(board, null)).toBe(board);
+    expect(onlyBooks(board, new Set(["betmgm"]))).toEqual([]);
+  });
+});

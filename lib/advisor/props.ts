@@ -74,6 +74,9 @@ const NICKNAMES: Record<string, string> = {
   "the joker": "Nikola Jokic",
   "the brow": "Anthony Davis",
   "sun god": "Amon-Ra St. Brown",
+  "st brown": "Amon-Ra St. Brown",
+  "saint brown": "Amon-Ra St. Brown",
+  "amon ra": "Amon-Ra St. Brown",
   mcdavid: "Connor McDavid",
   ovi: "Alex Ovechkin",
   ohtani: "Shohei Ohtani",
@@ -161,6 +164,52 @@ export function propAsk(said: string): PropAsk | null {
   const name = NICKNAMES[raw] ?? (words.length === 1 ? NICKNAMES[words[0]] : undefined) ?? raw;
   if (name.length < 3) return null;
   return { name, stat: def.key, line, under, inclusive, versus: vs ? vs[1].trim() : null };
+}
+
+/** Words around a list of legs that are never part of a name ("im trying to create this player prop parlay right now i got"). */
+const CHATTER = new Set("im ive id trying try create creating build building make making want wanna gonna thinking about player players proper prop props parlay parlays leg legs legger right now here also then him them guys all whole and with plus put together these those picks pick ticket slip same game sgp please give tell bucks dollars units unit bet".split(" "));
+
+/**
+ * Every player line in one message: "Dame 20 plus points, Scottie Barnes 22 plus points, Wemby 14
+ * plus rebounds and Luka 40 plus points". Each number followed by a stat is a leg; the name is the
+ * last few words before it. A number with no stat after it ("a 4 leg parlay") is not a leg.
+ */
+export function propLegs(said: string): PropAsk[] {
+  const text = said
+    .toLowerCase()
+    .replace(/[’']/g, "")
+    .replace(/[^a-z0-9.+ -]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const numbers = [...text.matchAll(/(?<![a-z0-9.])(\d{1,3}(?:\.\d)?)\s*(\+|plus\b|or more\b)?/g)];
+  const out: PropAsk[] = [];
+  let from = 0;
+  for (const [i, m] of numbers.entries()) {
+    const end = m.index + m[0].length;
+    const tail = text.slice(end, numbers[i + 1]?.index ?? text.length);
+    // The stat has to come straight after the number: within the next few words.
+    const near = tail.split(" ").filter(Boolean).slice(0, 4).join(" ");
+    const def = STATS.find((s) => s.words.test(near));
+    const line = Number(m[1]);
+    if (!def || !(line > 0 && line < 700)) continue;
+    const head = text.slice(from, m.index);
+    const words = head.split(" ").filter((w) => w && !/^[\d.+-]+$/.test(w) && !FILLER.has(w) && !CHATTER.has(w));
+    const stat = def.words.exec(tail);
+    from = end + (stat ? stat.index + stat[0].length : 0);
+    const last = words.slice(-3);
+    // "LeBron 25 points and 8 rebounds": a leg with no name of its own is the same player again.
+    if (!last.length) {
+      if (out.length) out.push({ ...out[out.length - 1], stat: def.key, line, under: false, inclusive: true });
+      continue;
+    }
+    const raw = last.join(" ");
+    const name = NICKNAMES[raw] ?? NICKNAMES[last.slice(-2).join(" ")] ?? (NICKNAMES[last[last.length - 1]] && last.length === 1 ? NICKNAMES[last[0]] : undefined) ?? raw;
+    const lead = head.split(" ").filter(Boolean).slice(-2).join(" ");
+    const under = /\b(under|fewer|less|below)\b/.test(lead);
+    const over = /\b(over|above)\b/.test(lead);
+    if (name.length >= 3) out.push({ name, stat: def.key, line, under, inclusive: !under && !over, versus: null });
+  }
+  return out;
 }
 
 /** One game from a player's log, newest first in a list. */

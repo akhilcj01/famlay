@@ -2,12 +2,12 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { BooksGate } from "@/components/lines/BooksGate";
 import { LinesBoard, type BoardSection } from "@/components/lines/LinesBoard";
-import { booksAccessOf, getCurrentUser, regionOf } from "@/lib/auth";
+import { booksAccessOf, booksOf, getCurrentUser, regionOf } from "@/lib/auth";
 import { GAMBLING_HELP } from "@/lib/age";
 import { TODAY_LEAGUES, bookEvents, bookOddsAt, bookSports, booksOn, freeEvents } from "@/lib/books/feed";
-import { removePriceAlertAction, removeSlipAction } from "@/app/actions";
+import { removePriceAlertAction, removeSlipAction, setBooksAction } from "@/app/actions";
 import { legStates, slipLegs, slipMoney, slipWorth } from "@/lib/books/slips";
-import { SPORT_KEYS, american, boardOf, localize, valuePicks } from "@/lib/books/odds";
+import { BOOK_NAMES, SPORT_KEYS, american, boardOf, localize, onlyBooks, valuePicks, type BoardEvent } from "@/lib/books/odds";
 import { prisma } from "@/lib/db";
 import { LEAGUES } from "@/lib/sports/game";
 import { cn } from "@/lib/util";
@@ -35,7 +35,12 @@ export default async function Lines({ searchParams }: { searchParams: Promise<{ 
   const chosen = sports.find((x) => x.key === s) ?? null;
 
   const league = chosen ? `books/${chosen.key}` : null;
-  const events = league && on ? boardOf(localize(await bookEvents(league), await regionOf(user.id))) : [];
+  // Prices only from the books this user has. Where none of theirs has a price, the whole board is shown and says so.
+  const mine = await booksOf(user.id);
+  const every = league && on ? boardOf(localize(await bookEvents(league), await regionOf(user.id))) : [];
+  const kept = onlyBooks(every, mine);
+  const events = kept.length ? kept : every;
+  const noneOfMine = !!mine && every.length > 0 && !kept.length;
   const at = league && events.length ? await bookOddsAt(league) : null;
   const value = valuePicks(events);
   const alerts = on ? await prisma.priceAlert.findMany({ where: { userId: user.id, OR: [{ firedAt: null }, { firedAt: { gt: new Date(Date.now() - 2 * 86_400_000) } }] }, orderBy: { createdAt: "desc" }, take: 20 }) : [];
@@ -49,7 +54,7 @@ export default async function Lines({ searchParams }: { searchParams: Promise<{ 
     }),
   );
   // The front of the tab: what is on today in every main sport, from prices that cost nothing to read.
-  const today = !chosen ? await todaySections(await regionOf(user.id)) : [];
+  const today = !chosen ? await todaySections(await regionOf(user.id), mine) : [];
   const asOf = at ? new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(at) : null;
 
   return (
@@ -69,6 +74,28 @@ export default async function Lines({ searchParams }: { searchParams: Promise<{ 
           Player props
         </Link>
       </nav>
+      {on && (
+        <details className="group mt-3">
+          <summary className="flex h-11 w-fit cursor-pointer list-none items-center gap-2 rounded-full border border-line px-4 text-[15px] text-ink-2 [&::-webkit-details-marker]:hidden">
+            My books
+            <span className="text-ink">{mine ? mine.size : "All"}</span>
+          </summary>
+          <form action={setBooksAction} className="mt-2 rounded-[14px] border border-line p-4">
+            <p className="max-w-[60ch] text-[13px] leading-[1.45] text-ink-2">Tick the apps you have. Prices, the best book and parlays will only use those. Tick none to see every book.</p>
+            <ul className="mt-2 grid grid-cols-2 gap-x-4 sm:grid-cols-3">
+              {BOOK_NAMES.map(([key, title]) => (
+                <li key={key}>
+                  <label className="flex min-h-11 cursor-pointer items-center gap-3 text-[15px] text-ink">
+                    <input type="checkbox" name="book" value={key} defaultChecked={mine?.has(key) ?? false} className="h-5 w-5 shrink-0 accent-[var(--color-yes)]" />
+                    {title}
+                  </label>
+                </li>
+              ))}
+            </ul>
+            <button className="press mt-3 h-11 rounded-full bg-ink px-5 text-[15px] font-medium text-bg">Save my books</button>
+          </form>
+        </details>
+      )}
       {!on ? (
         <p className="mt-6 border-y border-line py-5 text-[15px] text-ink-2">Sportsbook lines are not switched on yet.</p>
       ) : (
@@ -188,7 +215,7 @@ export default async function Lines({ searchParams }: { searchParams: Promise<{ 
                   <p className="mt-2 max-w-[60ch] text-[13px] leading-[1.45] text-ink-3">The best posted price against the middle of all the books. A gap like this is often gone in minutes, so check the price at the book.</p>
                 </section>
               )}
-              <LinesBoard key={chosen.key} single sections={[{ title: chosen.title, sportKey: chosen.key, full: true, note: asOf ? `Every book, prices as of ${asOf}` : null, events }]} />
+              <LinesBoard key={chosen.key} single sections={[{ title: chosen.title, sportKey: chosen.key, full: true, note: noneOfMine ? "None of your books has a price here, so every book is shown" : asOf ? `${mine ? "Your books" : "Every book"}, prices as of ${asOf}` : null, events }]} />
             </>
           )}
           <p className="mt-6 text-[13px] text-ink-3">{GAMBLING_HELP}</p>
@@ -205,7 +232,7 @@ const MAX_SHOWN = 8;
  * Each main sport's next day of games (today's, when it has any), soonest first. Read from what is
  * already in hand or free, so opening the tab costs nothing.
  */
-async function todaySections(region: string | null): Promise<BoardSection[]> {
+async function todaySections(region: string | null, mine: Set<string> | null): Promise<BoardSection[]> {
   const now = Date.now();
   const leagues = TODAY_LEAGUES.flatMap((path) => {
     const l = LEAGUES.find((x) => x.path === path);
@@ -214,12 +241,15 @@ async function todaySections(region: string | null): Promise<BoardSection[]> {
   const read = await Promise.all(leagues.map((l) => freeEvents(l.path, now).catch(() => ({ events: [], full: false }))));
   return leagues.flatMap((l, k): BoardSection[] => {
     // A game still listed a day after it started is a stale listing, not a live game.
-    const board = boardOf(localize(read[k].events, region), now).filter((e) => Date.parse(e.start) > now - 8 * 3_600_000).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
-    if (!board.length) return [];
+    const all: BoardEvent[] = boardOf(localize(read[k].events, region), now).filter((e) => Date.parse(e.start) > now - 8 * 3_600_000).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+    if (!all.length) return [];
+    const kept = onlyBooks(all, mine);
+    const board = kept.length ? kept : all;
+    const others = !!mine && !kept.length;
     const dayOf = (e: (typeof board)[number]) => easternDay(Math.max(now, Date.parse(e.start)));
     const first = dayOf(board[0]);
     const day = board.filter((e) => dayOf(e) === first);
     const label = first === easternDay(now) ? "Today" : first === easternDay(now + 86_400_000) ? "Tomorrow" : new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "long" }).format(new Date(Date.parse(day[0].start)));
-    return [{ title: l.title, sportKey: l.key, full: read[k].full, note: `${label} \u00b7 ${read[k].full ? "every book" : "exchange prices"}`, events: day.slice(0, MAX_SHOWN), more: board.length - Math.min(day.length, MAX_SHOWN) }];
+    return [{ title: l.title, sportKey: l.key, full: read[k].full, note: `${label} \u00b7 ${others ? "none of your books has a price yet, showing others" : mine ? "your books" : read[k].full ? "every book" : "exchange prices"}`, events: day.slice(0, MAX_SHOWN), more: board.length - Math.min(day.length, MAX_SHOWN) }];
   });
 }

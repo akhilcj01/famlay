@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fullName, mainStat, parseLog, previousSeason, propAsk, propLabel, propSplits, readProp, startLine, statsIn, type LogGame, type StatLog } from "@/lib/advisor/props";
+import { propLegs, fullName, mainStat, parseLog, previousSeason, propAsk, propLabel, propSplits, readProp, startLine, statsIn, type LogGame, type StatLog } from "@/lib/advisor/props";
 
 describe("reading a player line from the words", () => {
   it("nicknames, plus lines, over and under", () => {
@@ -115,5 +115,25 @@ describe("the props page", () => {
   it("nicknames go to full names, anything else is passed through", () => {
     expect(fullName(" Dame ")).toBe("Damian Lillard");
     expect(fullName("Josh Allen")).toBe("Josh Allen");
+  });
+});
+
+describe("several player lines in one message", () => {
+  const said = (q: string) => propLegs(q).map((l) => `${l.name}|${l.under ? "under" : l.inclusive ? "least" : "over"}|${l.line}|${l.stat}`);
+  it("reads a spoken parlay, chatter and misheard names included", () => {
+    expect(said("yo fam I'm trying to create this player proper parlay right now I got Damian Lillard 20 plus points Scotty Barnes 22 plus points Victor wimpanyama 14 plus rebounds and Luca Don chick 40 plus points what do you think")).toEqual(["damian lillard|least|20|points", "scotty barnes|least|22|points", "victor wimpanyama|least|14|rebounds", "luca don chick|least|40|points"]);
+  });
+  it("nicknames, over and under, and football", () => {
+    expect(said("parlay dame over 19.5 points, jokic 10+ assists and ant under 3.5 threes")).toEqual(["Damian Lillard|over|19.5|points", "Nikola Jokic|least|10|assists", "Anthony Edwards|under|3.5|threes"]);
+    expect(said("4 leg parlay: mahomes 250 passing yards, kelce 5 catches, st brown 6 receptions")).toEqual(["Patrick Mahomes|least|250|passYards", "Travis Kelce|least|5|receptions", "Amon-Ra St. Brown|least|6|receptions"]);
+  });
+  it("a second line with no name is the same player, and money is not a name", () => {
+    expect(said("is lebron 25 points and 8 rebounds a good parlay")).toEqual(["LeBron James|least|25|points", "LeBron James|least|8|rebounds"]);
+    expect(said("put 20 bucks on a parlay tatum 30 points brunson 8 assists")).toEqual(["Jayson Tatum|least|30|points", "Jalen Brunson|least|8|assists"]);
+  });
+  it("a number with no stat after it is not a leg", () => {
+    expect(said("give me a 3 leg parlay")).toEqual([]);
+    expect(said("who wins tonight")).toEqual([]);
+    expect(said("Dame 20 plus points")).toHaveLength(1);
   });
 });

@@ -1,4 +1,5 @@
 import { booksAccess } from "./age";
+import { bookKeys } from "@/lib/books/odds";
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
@@ -36,6 +37,12 @@ export type SessionUser = { id: string; username: string; email: string | null; 
  * The state a user has saved (Settings), or null. Read by name where it is needed rather than
  * carried on the session user, so it never rides along to a page or a client component by accident.
  */
+/** The books a user says they have, or null for all of them (also when signed out). */
+export async function booksOf(userId: string | null | undefined): Promise<Set<string> | null> {
+  if (!userId) return null;
+  return bookKeys((await prisma.user.findUnique({ where: { id: userId }, select: { books: true } }))?.books);
+}
+
 export async function regionOf(userId: string | null | undefined): Promise<string | null> {
   if (!userId) return null;
   return (await prisma.user.findUnique({ where: { id: userId }, select: { region: true } }))?.region ?? null;

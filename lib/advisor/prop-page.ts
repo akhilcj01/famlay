@@ -6,7 +6,7 @@ import { fetchGameDetail } from "@/lib/sports/feed";
 import { SPANS, closestName, defenceTable, nameKey, periodLeft, quartersOf, resembles, spanValue, valueOf, type Row } from "@/lib/sports/box-read";
 import { seasonRows } from "@/lib/sports/box-store";
 import { findPlayer, findPlayerLoose, type Player } from "@/lib/sports/players";
-import { fullName, type LogGame, type NextGame, type StatLog } from "./props";
+import { fullName, propLabel, type LogGame, type NextGame, type PropAsk, type StatLog } from "./props";
 
 /**
  * What the props pages need beyond one player's own game log, put together from the stored box
@@ -177,4 +177,60 @@ export async function tonightBoard(league: string, stat: string, now = Date.now(
     if (best) out.push(best);
   }
   return out.sort((a, b) => b.gap - a.gap).slice(0, 40);
+}
+
+export type ParlayLeg = {
+  said: string;
+  /** Null when the player could not be found in the stored games. */
+  name: string | null;
+  team: string;
+  label: string;
+  hit: number;
+  of: number;
+  seasonHit: number;
+  seasonOf: number;
+  average: number;
+  /** The exchange's chance of this leg, when it has a price at or around this line. */
+  chance: number | null;
+  /** The price was read between two posted lines rather than at this exact one. */
+  between: boolean;
+};
+
+/**
+ * Each leg of a parlay of player lines, looked up from the stored games and the exchange: how often
+ * it has hit, and what the market says its chance is. Names come as typed or as speech heard them.
+ */
+export async function propParlay(legs: PropAsk[], now = Date.now()): Promise<ParlayLeg[]> {
+  const byName = new Map<string, { league: string; rows: Row[] }>();
+  const names: string[] = [];
+  for (const league of Object.keys(BOX_LEAGUES)) {
+    for (const r of await seasonRows(prisma, league, now).catch(() => [] as Row[])) {
+      const k = nameKey(r.name);
+      const have = byName.get(k);
+      if (have) have.rows.push(r);
+      else (byName.set(k, { league, rows: [r] }), names.push(r.name));
+    }
+  }
+  const out: ParlayLeg[] = [];
+  for (const leg of legs) {
+    const typed = fullName(leg.name);
+    const found = byName.get(nameKey(typed)) ?? byName.get(nameKey(closestName(names, typed) ?? ""));
+    const label = propLabel(leg);
+    const values = (found?.rows ?? []).map((r) => valueOf(r.stats, leg.stat)).filter((v): v is number => v != null);
+    if (!found || !values.length) {
+      out.push({ said: leg.name, name: found?.rows[0].name ?? null, team: found?.rows[0].team ?? "", label, hit: 0, of: 0, seasonHit: 0, seasonOf: 0, average: 0, chance: null, between: false });
+      continue;
+    }
+    const did = (v: number) => (leg.under ? v < leg.line : leg.inclusive ? v >= leg.line : v > leg.line);
+    const last = values.slice(0, 10);
+    // The exchange posts "N or more" lines: 20+ is strike 19.5. A line between two of them is read off the pair either side.
+    const strike = leg.inclusive ? leg.line - 0.5 : leg.line;
+    const rungs = (await propPrices(found.league, leg.stat, now).catch(() => new Map())).get(nameKey(found.rows[0].name))?.rungs ?? [];
+    const exact = rungs.find((r: { line: number }) => r.line === strike);
+    const below = [...rungs].reverse().find((r: { line: number }) => r.line < strike);
+    const above = rungs.find((r: { line: number }) => r.line > strike);
+    const over = exact ? exact.chance : below && above ? below.chance + ((above.chance - below.chance) * (strike - below.line)) / (above.line - below.line) : null;
+    out.push({ said: leg.name, name: found.rows[0].name, team: found.rows[0].team, label, hit: last.filter(did).length, of: last.length, seasonHit: values.filter(did).length, seasonOf: values.length, average: Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 10) / 10, chance: over == null ? null : Math.round((leg.under ? 1 - over : over) * 1000) / 1000, between: !exact && over != null });
+  }
+  return out;
 }
