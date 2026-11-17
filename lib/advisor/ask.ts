@@ -7,7 +7,8 @@ import { prisma } from "../db";
 import { clampLean, logPrediction, recordSummary, trustLean } from "./record";
 import { buildParlays, legName, parlayAsk } from "../books/parlay-builder";
 import { SPORT_KEYS, american, boardOf, valuePicks, type BoardEvent, type BoardPick, type BookEvent } from "../books/odds";
-import { currentSports } from "../books/feed";
+import { TODAY_LEAGUES, currentSports, freeEvents } from "../books/feed";
+import { tonightBoard } from "./prop-page";
 import { fetchGameDetail, gamesFor, nextGameFor } from "../sports/feed";
 import { bookKeyOf, decodeRef, kalshiKeyOf, leagueOf, matchGame, matchup, scoreLine, whenSaid, type Game, type GameMatch } from "../sports/game";
 import { compute, readOf, type Computed } from "./compute";
@@ -274,6 +275,12 @@ async function boardFor(question: string): Promise<{ board: BoardEvent[]; /** A 
     for (const l of (leagues.length ? leagues : ["football/nfl", "basketball/nba"]).slice(0, 2)) await bookEvents(l).catch(() => []);
     events = await inHand();
   }
+  // Nothing paid for is in hand (the day's reads are spent, or books are off): the free exchange
+  // prices still say who is favoured tonight, so the answer is never "I have nothing".
+  if (!events.length) {
+    const free = await Promise.all((leagues.length ? leagues : TODAY_LEAGUES).slice(0, 7).map((l) => freeEvents(l).catch(() => ({ events: [] as BookEvent[] }))));
+    events = free.flatMap((f) => f.events);
+  }
   const board = boardOf(events);
   // "For tonight", "for Sunday": only games played then, when there are any.
   const when = whenSaid(question);
@@ -291,7 +298,23 @@ async function valueAdvice(question: string): Promise<Advice | null> {
   const picks = valuePicks(board, { take: 3 });
   const base = { game: "Best prices", live: false, chance: null, read: null, source: "facts" as const };
   if (!board.length) return { ...base, answer: "I do not have current prices in hand to pick from. Name a game and I can work through it, or open a sport on the Lines page.", facts: [] };
-  if (!picks.length) return { ...base, answer: "Nothing on the board is paying meaningfully more than its fair chance right now. That is the normal state of things: most prices are about fair, and passing is a fine play. Name a game and I will work through it with you.", facts: [] };
+  if (!picks.length) {
+    // One price per game (the exchange alone) cannot show a book overpaying, but it does say who
+    // is favoured and which games are close: say that, rather than nothing.
+    // The games people mean first: the main pro leagues from the free board, then whatever else is in hand.
+    const pro = boardOf((await Promise.all(["football/nfl", "basketball/nba", "hockey/nhl"].map((l) => freeEvents(l).catch(() => ({ events: [] as BookEvent[] }))))).flatMap((f) => f.events));
+    const soon = /\b(tonight|today|now)\b/i.test(question) ? pro.filter((e) => e.live || Date.parse(e.start) - Date.now() < 18 * 3_600_000) : pro;
+    const seen = new Set<string>();
+    const sides = [...soon, ...board]
+      .filter((e) => !seen.has(`${e.home}|${e.away}`) && seen.add(`${e.home}|${e.away}`))
+      .flatMap((e) => e.picks.filter((p) => p.group === "Winner" && p.fair != null).map((p) => ({ e, p, fair: p.fair as number })));
+    const strong = sides.filter((x) => x.fair >= 0.6 && x.fair <= 0.85).slice(0, 3);
+    const props = await tonightBoard("nba", "points").catch(() => []);
+    const close = (soon.length ? soon : board).filter((e) => e.picks.some((p) => p.group === "Winner" && p.fair != null && Math.abs(p.fair - 0.5) <= 0.06)).slice(0, 2);
+    const facts = [...strong.map((x) => `${x.p.label} to beat ${x.p.label === x.e.home ? x.e.away : x.e.home}: the market says ${Math.round(x.fair * 100)}%${x.p.prices[0] ? `, ${american(x.p.prices[0].price)} at ${x.p.prices[0].title}` : ""}`), ...close.map((e) => `${e.away} against ${e.home} is priced close to a coin flip`)];
+    if (!facts.length) return { ...base, answer: "Nothing on the board is paying meaningfully more than its fair chance right now. That is the normal state of things: most prices are about fair, and passing is a fine play. Name a game and I will work through it.", facts: [] };
+    return { ...base, answer: `${otherDays ? OTHER_DAYS : ""}No book is clearly overpaying on anything right now, so there is no free value to point at. What the market likes most: ${facts.slice(0, strong.length).map((f) => `${f}.`).join(" ")}${close.length ? ` Closest games: ${close.map((e) => `${e.away} against ${e.home}`).join(", ")}.` : ""}${props.length ? ` On player props, ${props.slice(0, 2).map((r) => `${r.name} ${Math.ceil(r.line)}+ points has hit in ${r.hit} of the last ${r.of} and the market has it at ${Math.round(r.chance * 100)}%`).join("; ")}.` : ""} A favourite's price already charges you for being likely, so none of these is a gift. Ask me about any one of them, a player ("Dame 20 plus points"), or for a parlay.`, facts };
+  }
   const facts = picks.map((v) => `${legName(v.pick)} (${v.event.away} at ${v.event.home}): ${v.pick.prices[0].title} pays ${american(v.pick.prices[0].price)}, about ${Math.round(v.edge * 100)}% more than the books' own fair chance of ${pct(v.pick.fair as number)} is worth`);
   return { ...base, answer: `${otherDays ? OTHER_DAYS : ""}Here is where one book is paying more than the rest think it should. ${facts.map((f) => `${f}.`).join(" ")} These are price gaps, not predictions: each one still loses as often as its chance says.`, facts };
 }
@@ -326,7 +349,7 @@ async function propAdvice(question: string, userId?: string | null): Promise<Adv
   const g = m?.game ?? null;
   const atHome = g ? g.home.name === player.team : false;
   const other = g ? (atHome ? g.away : g.home) : null;
-  const next = g && other ? { opponent: other.name, opponentAbbr: other.abbr, home: atHome, day: dayOf(g.start) } : null;
+  const next = g && other ? { opponent: other.name, opponentAbbr: other.abbr, home: atHome, day: Date.parse(g.start) > Date.now() - 86_400_000 ? dayOf(g.start) : "a day not set yet" } : null;
   const read = readProp(player.name, want, log, next);
   const facts = [`${player.name}${player.position ? ` (${player.position})` : ""}${player.team ? `, ${player.team}` : ""}`, ...read.facts];
   const base = { game: title, live: false, chance: null, read: "no price" as const, facts };

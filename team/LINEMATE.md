@@ -53,18 +53,18 @@ Team bet types: game total, team total, spread, moneyline, each also for the fir
 | --- | --- |
 | Player hit rate, last 5 / last 10 / season | Yes, through Fam ("Dame 20 plus points") |
 | Home and road split | Yes |
-| Versus the next opponent | Yes (this season's games only) |
-| Game-by-game values | Yes, as a list, no chart |
+| Versus the next opponent | Yes (this season and last) |
+| Game-by-game values | Yes, charted against the line on the Player props page |
 | Minutes | Yes (basketball) |
 | NBA stats covered | Points, rebounds, assists, threes, steals, blocks, turnovers, and the pts/reb/ast combos |
 | NFL stats covered | Pass yards, pass TDs, completions, interceptions, rush yards, rush attempts, rec yards, receptions, touchdowns |
-| Opponent rank vs position ("what do they give up to guards") | No. Needs every team's box scores built into a table |
+| Opponent rank vs position ("what do they give up to guards") | Yes for the NBA (guards, forwards, centers). NFL: what the defence gives up to all opponents per stat, since the box score has no positions |
 | Injury impact (with and without a teammate) | No |
 | Weather, starting lineups | No |
-| First-quarter and first-half lines | No |
+| Quarter and half lines | Yes: every quarter and both halves, NBA (points, rebounds, assists, threes) and NFL (pass, rush and receiving yards, receptions, carries, completions), from stored play-by-play. Linemate only has the first quarter |
 | Alternate lines, kicking, double doubles | No |
-| Prop prices from books | No. Needs the paid odds plan |
-| A browsable trends page | No. Today you have to ask Fam about one player |
+| Prop prices | Kalshi's ladders for the next slate, free. Sportsbook prices need the $30 odds plan |
+| A browsable trends page | Partly: Player props page for one searched player (stat, movable line, over or under, splits, last season). Plus a list of the next slate's priced props against recent hit rate |
 | Team trends (covered in X of last N) | Partly: NFL spread records in Fam's facts; nothing for other sports |
 
 ## What Famlay has that Linemate does not

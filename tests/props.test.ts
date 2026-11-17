@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseLog, propAsk, propLabel, readProp, type LogGame } from "@/lib/advisor/props";
+import { fullName, mainStat, parseLog, previousSeason, propAsk, propLabel, propSplits, readProp, startLine, statsIn, type LogGame, type StatLog } from "@/lib/advisor/props";
 
 describe("reading a player line from the words", () => {
   it("nicknames, plus lines, over and under", () => {
@@ -51,5 +51,69 @@ describe("reading a game log", () => {
     expect(r.facts.join(" | ")).toMatch(/At home 1 of 1 \(100%\), on the road 1 of 2 \(50%\)/);
     expect(r.facts.join(" | ")).toMatch(/Against Minnesota Timberwolves this season: 9/);
     expect(r.facts.join(" | ")).toMatch(/small sample/);
+  });
+});
+
+describe("the props page", () => {
+  const g = (value: number, home: boolean, opponentAbbr: string, i: number): LogGame => ({ date: new Date(Date.UTC(2026, 10, 30 - i)).toISOString(), opponent: opponentAbbr, opponentAbbr, home, minutes: 30, value });
+  // Newest first: twelve games.
+  const games = [9, 29, 18, 25, 12, 22, 25, 20, 22, 9, 31, 14].map((v, i) => g(v, i % 2 === 0, i === 3 ? "MIN" : "LAL", i));
+  const next = { opponent: "Minnesota Timberwolves", opponentAbbr: "MIN", home: false, day: "Tuesday" };
+
+  it("starts on a half-point line near the middle of the last ten", () => {
+    expect(startLine(games)).toBe(20.5);
+    expect(startLine([g(0, true, "LAL", 0), g(0, true, "LAL", 1), g(1, true, "LAL", 2)])).toBe(0.5);
+    expect(startLine([])).toBe(0.5);
+    // A middle that is a whole number goes under it, so the line is never the number itself.
+    expect(startLine([g(20, true, "A", 0), g(20, true, "A", 1), g(20, true, "A", 2)])).toBe(19.5);
+  });
+
+  it("counts every slice, for the venue and opponent of the next game", () => {
+    const by = Object.fromEntries(propSplits(games, 20.5, false, next, [g(30, true, "MIN", 400), g(10, false, "BOS", 401)]).map((s) => [s.label, `${s.hit}/${s.of}`]));
+    expect(by).toEqual({ "Last 5": "2/5", "Last 10": "5/10", "This season": "6/12", "On the road": "3/6", "vs MIN": "2/2", "Last season": "1/2" });
+  });
+
+  it("under is the mirror on a half-point line, and empty slices are left out", () => {
+    const over = propSplits(games, 20.5, false, null);
+    const under = propSplits(games, 20.5, true, null);
+    for (const o of over) expect(under.find((u) => u.label === o.label)).toMatchObject({ hit: o.of - o.hit, of: o.of });
+    expect(over.map((s) => s.label)).toEqual(["Last 5", "Last 10", "This season", "At home", "On the road"]);
+    // Four games: "last 5" and "last 10" would only repeat the season.
+    expect(propSplits(games.slice(0, 4), 20.5, false, next).map((s) => s.label)).toEqual(["This season", "On the road", "vs MIN"]);
+    expect(propSplits([], 20.5, false, next)).toEqual([]);
+  });
+
+  it("opens on the stat the position is bet on", () => {
+    const has = (...keys: string[]) => keys.map((key) => ({ key, label: key, games })) as StatLog[];
+    expect(mainStat("TE", has("rushYards", "recYards", "receptions"))).toBe("recYards");
+    expect(mainStat("QB", has("passYards", "rushYards"))).toBe("passYards");
+    expect(mainStat("RB", has("rushYards", "recYards"))).toBe("rushYards");
+    expect(mainStat("G", has("points", "rebounds"))).toBe("points");
+    expect(mainStat("K", has("touchdowns"))).toBe("touchdowns");
+  });
+
+  it("reads which stats a log holds and the season before it", () => {
+    const log = {
+      names: ["minutes", "totalRebounds", "assists", "points", "steals"],
+      filters: [{ name: "league", options: [{ value: "nba" }] }, { name: "season", options: [{ value: "2027" }, { value: "2026" }] }],
+      events: { e1: { gameDate: "2026-11-10T00:00:00Z", atVs: "@", opponent: { displayName: "Utah Jazz", abbreviation: "UTAH" } }, e2: { gameDate: "2026-11-12T00:00:00Z", atVs: "vs", opponent: { displayName: "Los Angeles Lakers", abbreviation: "LAL" } } },
+      seasonTypes: [
+        { displayName: "2026-27 Regular Season", categories: [{ type: "event", events: [{ eventId: "e1", stats: ["31", "4", "7", "22", "0"] }, { eventId: "e2", stats: ["29", "6", "9", "25", "0"] }] }] },
+        { displayName: "2026-27 Preseason", categories: [{ type: "event", events: [{ eventId: "e1", stats: ["10", "1", "1", "50", "3"] }] }] },
+      ],
+    };
+    const stats = statsIn(log);
+    // Steals are all zero, so they are not offered; threes are not in this log at all.
+    expect(stats.map((s) => s.key)).toEqual(["points", "rebounds", "assists", "pra", "pr", "pa", "ra"]);
+    expect(stats[0].games.map((x) => [x.value, x.home, x.opponentAbbr])).toEqual([[25, true, "LAL"], [22, false, "UTAH"]]);
+    expect(stats.find((s) => s.key === "pra")!.games[0].value).toBe(40);
+    expect(previousSeason(log)).toBe("2026");
+    expect(previousSeason({})).toBeNull();
+    expect(statsIn({})).toEqual([]);
+  });
+
+  it("nicknames go to full names, anything else is passed through", () => {
+    expect(fullName(" Dame ")).toBe("Damian Lillard");
+    expect(fullName("Josh Allen")).toBe("Josh Allen");
   });
 });

@@ -26,6 +26,12 @@ Kept up to date as features land. Prices are the providers' published monthly pr
 | 6 | A stronger model for the advisor | OpenAI, pay per use | est. $10 to $50 a month early on | With the advisor |
 | 7 | A lawyer's read on tap-to-open links, on placing orders on Kalshi for users, and on the age and state rules | A gaming lawyer | one-off | Before a public launch |
 
+## Player props: what is free and what the $30 plan adds
+
+Free today, no key: every player's game log (public scores feed), stored box scores with every quarter (same feed, read once per finished game by `/api/cron/boxscores` and topped up when the props page is opened), and prop prices for the next slate from Kalshi's public market data (NBA, NFL, NHL ladders such as 20+, 25+ points).
+
+Not free: prop prices from the sportsbooks themselves (DraftKings, FanDuel and the rest), which is what "best book for this prop" needs. The Odds API charges one credit per market per game for those, so a full NBA night is about 30 to 60 credits a refresh. That does not fit in the free 500 a month; it fits comfortably in the 20K plan at $30 a month (item 1 below). Nothing else is needed for props. When the plan is bought, the key stays the same; raise `ODDS_DAILY_READS` in Vercel.
+
 ## Built on the free tier, limited until paid
 
 - Lines board and parlay slip (/lines): one sport's board costs 6 credits per refresh, so the free plan covers about 80 board loads a month across all users.
@@ -33,7 +39,7 @@ Kept up to date as features land. Prices are the providers' published monthly pr
 
 ## Not built yet
 
-- Player props across books (a touchdown scorer, points over/under). The provider charges per game for these, so they need plan 1 or 2 above.
+- Sportsbook prices for player props (exchange prices are in; see the player props section above). Needs plan 1.
 - Season-long tendencies ("teams score a touchdown 28% of the time from here"). The data is free (nflverse, NFL only) but has to be downloaded and summarised first.
 - Placing an order on Kalshi from the app. Waits on item 7.
 

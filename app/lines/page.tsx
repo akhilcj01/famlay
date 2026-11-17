@@ -61,6 +61,14 @@ export default async function Lines({ searchParams }: { searchParams: Promise<{ 
           Ask Fam
         </Link>
       </p>
+      <nav className="mt-4 flex gap-2" aria-label="Lines sections">
+        <span aria-current="page" className="flex h-11 items-center rounded-full border border-ink bg-ink px-4 text-[15px] font-medium text-bg">
+          Games
+        </span>
+        <Link href="/props" className="flex h-11 items-center rounded-full border border-line px-4 text-[15px] text-ink-2">
+          Player props
+        </Link>
+      </nav>
       {!on ? (
         <p className="mt-6 border-y border-line py-5 text-[15px] text-ink-2">Sportsbook lines are not switched on yet.</p>
       ) : (

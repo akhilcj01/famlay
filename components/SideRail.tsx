@@ -8,7 +8,7 @@ import { cn } from "@/lib/util";
 
 export const NAV_ITEMS: { href: string; label: string; icon: Icon; /** Other paths that belong to this tab. */ also?: string[] }[] = [
   { href: "/", label: "Home", icon: HouseIcon },
-  { href: "/lines", label: "Lines", icon: ChartLineUpIcon },
+  { href: "/lines", label: "Lines", icon: ChartLineUpIcon, also: ["/props"] },
   { href: "/new", label: "Call it", icon: PlusIcon },
   { href: "/advisor", label: "Fam", icon: ChatCircleDotsIcon },
   { href: "/friends", label: "Friends", icon: UsersThreeIcon, also: ["/rivals", "/groups"] },

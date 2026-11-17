@@ -4,9 +4,9 @@
  * game log. Pure: the words in, and a game log in, the facts out. No prices here; this is how often
  * it has happened, which is not the same as a fair price.
  */
-export type StatKey = "points" | "rebounds" | "assists" | "threes" | "steals" | "blocks" | "turnovers" | "pra" | "pr" | "pa" | "ra" | "passYards" | "passTds" | "completions" | "interceptions" | "rushYards" | "rushAttempts" | "recYards" | "receptions" | "touchdowns";
+export type StatKey = "points" | "rebounds" | "assists" | "threes" | "steals" | "blocks" | "turnovers" | "pra" | "pr" | "pa" | "ra" | "passYards" | "passTds" | "completions" | "interceptions" | "rushYards" | "rushAttempts" | "recYards" | "receptions" | "touchdowns" | "goals" | "shots" | "shotsOnTarget" | "saves" | "hits" | "homeRuns" | "rbis" | "runs" | "strikeouts" | "stolenBases" | "walks" | "earnedRuns";
 
-type StatDef = { key: StatKey; /** How it is said in a sentence. */ label: string; /** The game log's stat names, added together. */ names: string[]; words: RegExp };
+type StatDef = { key: StatKey; /** How it is said in a sentence. */ label: string; /** The game log's stat names, added together. */ names: string[]; /** The same stat under another sport's names (soccer goals are "totalGoals"). */ alt?: string[]; words: RegExp };
 
 /** Longer, more specific phrases first: "passing yards" before "yards", "points rebounds assists" before "points". */
 const STATS: StatDef[] = [
@@ -25,11 +25,24 @@ const STATS: StatDef[] = [
   { key: "touchdowns", label: "touchdowns", names: ["rushingTouchdowns", "receivingTouchdowns"], words: /\b(touchdowns?|tds?)\b/ },
   { key: "threes", label: "threes", names: ["threePointFieldGoalsMade-threePointFieldGoalsAttempted"], words: /\b(threes|three pointers|3s|3pm|3 pointers|triples|from three)\b/ },
   { key: "rebounds", label: "rebounds", names: ["totalRebounds"], words: /\b(rebounds?|boards|rebs?)\b/ },
-  { key: "assists", label: "assists", names: ["assists"], words: /\b(assists?|asts?|dimes)\b/ },
+  { key: "assists", label: "assists", names: ["assists"], alt: ["goalAssists"], words: /\b(assists?|asts?|dimes)\b/ },
   { key: "steals", label: "steals", names: ["steals"], words: /\b(steals?|stls?)\b/ },
   { key: "blocks", label: "blocks", names: ["blocks"], words: /\b(blocks?|blks?)\b/ },
   { key: "turnovers", label: "turnovers", names: ["turnovers"], words: /\b(turnovers?)\b/ },
   { key: "points", label: "points", names: ["points"], words: /\b(points?|pts)\b/ },
+  // Hockey, soccer and baseball. After the rest, so "hits 25 points" is points.
+  { key: "shotsOnTarget", label: "shots on target", names: ["shotsOnTarget"], words: /\b(shots on (?:target|goal)|sot)\b/ },
+  { key: "shots", label: "shots", names: ["shotsTotal"], alt: ["totalShots"], words: /\b(shots|sog)\b/ },
+  { key: "goals", label: "goals", names: ["goals"], alt: ["totalGoals"], words: /\b(goals?|to score)\b/ },
+  { key: "saves", label: "saves", names: ["saves"], words: /\b(saves)\b/ },
+  { key: "homeRuns", label: "home runs", names: ["homeRuns"], words: /\b(home runs?|homers?|hrs?|dingers?)\b/ },
+  { key: "strikeouts", label: "strikeouts", names: ["strikeouts"], words: /\b(strikeouts?|punchouts?|ks)\b/ },
+  { key: "rbis", label: "RBIs", names: ["RBIs"], words: /\b(rbis?|runs batted in)\b/ },
+  { key: "stolenBases", label: "stolen bases", names: ["stolenBases"], words: /\b(stolen bases?|steals a base)\b/ },
+  { key: "walks", label: "walks", names: ["walks"], words: /\b(walks)\b/ },
+  { key: "earnedRuns", label: "earned runs", names: ["earnedRuns"], words: /\b(earned runs?)\b/ },
+  { key: "runs", label: "runs", names: ["runs"], words: /\b(runs scored|runs)\b/ },
+  { key: "hits", label: "hits", names: ["hits"], words: /\b(\d\+? hits|base hits)\b/ },
 ];
 const DEF = new Map(STATS.map((s) => [s.key, s]));
 export const statLabel = (k: StatKey) => DEF.get(k)!.label;
@@ -49,8 +62,24 @@ export type PropAsk = {
 };
 
 /** What people actually call them. */
+export const fullName = (said: string): string => NICKNAMES[said.trim().toLowerCase()] ?? said.trim();
 const NICKNAMES: Record<string, string> = {
   dame: "Damian Lillard",
+  king: "LeBron James",
+  "king james": "LeBron James",
+  chef: "Stephen Curry",
+  "chef curry": "Stephen Curry",
+  "greek freak": "Giannis Antetokounmpo",
+  "slim reaper": "Kevin Durant",
+  "the joker": "Nikola Jokic",
+  "the brow": "Anthony Davis",
+  "sun god": "Amon-Ra St. Brown",
+  mcdavid: "Connor McDavid",
+  ovi: "Alex Ovechkin",
+  ohtani: "Shohei Ohtani",
+  judge: "Aaron Judge",
+  haaland: "Erling Haaland",
+  messi: "Lionel Messi",
   steph: "Stephen Curry",
   curry: "Stephen Curry",
   bron: "LeBron James",
@@ -149,13 +178,16 @@ const str = (x: unknown): string => (typeof x === "string" ? x : "");
 export function parseLog(json: unknown, stat: StatKey): LogGame[] | null {
   const root = obj(json);
   const names = arr(root.names).map(str);
-  const at = statNames(stat).map((n) => names.indexOf(n));
+  let at = statNames(stat).map((n) => names.indexOf(n));
+  const alt = DEF.get(stat)!.alt;
+  if (at.some((i) => i < 0) && alt) at = alt.map((n) => names.indexOf(n));
   if (at.some((i) => i < 0)) return null;
   const minutesAt = names.indexOf("minutes");
   const events = obj(root.events);
   const out: LogGame[] = [];
   for (const season of arr(root.seasonTypes).map(obj)) {
-    if (!/regular/i.test(str(season.displayName))) continue;
+    // The season proper: not preseason, playoffs or an all-star game. (A soccer league's season is just named for the league.)
+    if (/pre.?season|post.?season|playoff|play-in|all.?star|exhibition/i.test(str(season.displayName))) continue;
     for (const cat of arr(season.categories).map(obj)) {
       if (str(cat.type) !== "event") continue;
       for (const row of arr(cat.events).map(obj)) {
@@ -219,3 +251,100 @@ export function readProp(player: string, a: PropAsk, log: LogGame[], next?: { op
   facts.push("No sportsbook price for this line is in hand, and how often it has happened is not the same as a fair price: the book already knows these numbers");
   return { recent: last10.length ? last10.filter(did).length / last10.length : null, games: log.length, facts };
 }
+
+/** Short names for the stat picker on the props page, in the order they are offered. */
+export const STAT_CHIPS: [StatKey, string][] = [
+  ["points", "Points"],
+  ["rebounds", "Rebounds"],
+  ["assists", "Assists"],
+  ["threes", "Threes"],
+  ["pra", "Pts + Reb + Ast"],
+  ["pr", "Pts + Reb"],
+  ["pa", "Pts + Ast"],
+  ["ra", "Reb + Ast"],
+  ["steals", "Steals"],
+  ["blocks", "Blocks"],
+  ["turnovers", "Turnovers"],
+  ["passYards", "Pass yards"],
+  ["passTds", "Pass TDs"],
+  ["completions", "Completions"],
+  ["interceptions", "Interceptions"],
+  ["rushYards", "Rush yards"],
+  ["rushAttempts", "Carries"],
+  ["recYards", "Rec yards"],
+  ["receptions", "Receptions"],
+  ["touchdowns", "Touchdowns"],
+  ["hits", "Hits"],
+  ["homeRuns", "Home runs"],
+  ["rbis", "RBIs"],
+  ["runs", "Runs"],
+  ["stolenBases", "Stolen bases"],
+  ["strikeouts", "Strikeouts"],
+  ["earnedRuns", "Earned runs"],
+  ["walks", "Walks"],
+  ["goals", "Goals"],
+  ["shots", "Shots"],
+  ["shotsOnTarget", "Shots on target"],
+  ["saves", "Saves"],
+];
+
+export type StatLog = { key: StatKey; label: string; games: LogGame[] };
+
+/**
+ * Every stat a game log carries that this player actually puts up (a quarterback gets passing, not
+ * receptions), each with its games newest first. Empty when the log has no regular-season games.
+ */
+export function statsIn(json: unknown): StatLog[] {
+  const out: StatLog[] = [];
+  for (const [key, label] of STAT_CHIPS) {
+    const games = parseLog(json, key);
+    if (games?.length && games.some((g) => g.value > 0)) out.push({ key, label, games });
+  }
+  return out;
+}
+
+/** The stat a player at that position is mostly bet on, so the page opens on it. */
+export function mainStat(position: string, stats: StatLog[]): StatKey {
+  const want: StatKey[] = /^QB$/i.test(position) ? ["passYards"] : /^(WR|TE)$/i.test(position) ? ["recYards", "receptions"] : /^(RB|FB)$/i.test(position) ? ["rushYards"] : /^(SP|RP|P)$/i.test(position) ? ["strikeouts"] : ["points", "hits", "goals", "saves"];
+  return want.find((k) => stats.some((s) => s.key === k)) ?? stats[0].key;
+}
+
+/** The season before the one a game log is for, as the feed names it ("2026"), when it lists one. */
+export function previousSeason(json: unknown): string | null {
+  const season = arr(obj(json).filters).map(obj).find((f) => str(f.name) === "season");
+  const years = arr(season?.options).map((o) => str(obj(o).value)).filter((v) => /^\d{4}$/.test(v));
+  return years[1] ?? null;
+}
+
+/** A half-point line near what the player usually does: the middle of the last ten games. */
+export function startLine(games: LogGame[]): number {
+  const xs = games.slice(0, 10).map((g) => g.value).sort((a, b) => a - b);
+  if (!xs.length) return 0.5;
+  const mid = xs.length % 2 ? xs[(xs.length - 1) / 2] : (xs[xs.length / 2 - 1] + xs[xs.length / 2]) / 2;
+  return Math.max(0.5, Math.floor(mid - 0.01) + 0.5);
+}
+
+export type Split = { label: string; hit: number; of: number };
+export type NextGame = { opponent: string; opponentAbbr: string; home: boolean; day: string };
+
+/**
+ * How often a line has hit, sliced the ways that matter: lately, all season, where the next game
+ * is played, against the next opponent, and last season. A slice with no games is left out.
+ */
+export function propSplits(games: LogGame[], line: number, under: boolean, next?: NextGame | null, before: LogGame[] = []): Split[] {
+  const did = (g: LogGame) => (under ? g.value < line : g.value > line);
+  const cut = (label: string, gs: LogGame[]): Split => ({ label, hit: gs.filter(did).length, of: gs.length });
+  // "Last 10" of a nine-game season is the season: a slice that adds nothing is not shown twice.
+  const out = [...(games.length > 5 ? [cut("Last 5", games.slice(0, 5))] : []), ...(games.length > 10 ? [cut("Last 10", games.slice(0, 10))] : []), cut("This season", games)];
+  if (next) {
+    out.push(cut(next.home ? "At home" : "On the road", games.filter((g) => g.home === next.home)));
+    const same = (g: LogGame) => g.opponentAbbr === next.opponentAbbr || g.opponent === next.opponent;
+    out.push(cut(`vs ${next.opponentAbbr || next.opponent}`, [...games, ...before].filter(same)));
+  } else {
+    out.push(cut("At home", games.filter((g) => g.home)), cut("On the road", games.filter((g) => !g.home)));
+  }
+  if (before.length) out.push(cut("Last season", before));
+  return out.filter((x) => x.of > 0);
+}
+
+export const average = (games: LogGame[]): number | null => (games.length ? Math.round(mean(games.map((g) => g.value)) * 10) / 10 : null);

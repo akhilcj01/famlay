@@ -578,3 +578,43 @@ model Prediction {
   @@index([status])
   @@index([createdAt])
 }
+
+/// One player's line in one finished game, with the same numbers quarter by quarter
+/// (lib/sports/box.ts). Read from the public scores feed and kept, because a finished game never
+/// changes: this is what first-quarter lines, defence against a position and the tonight list use.
+model PlayerGame {
+  id       String   @id @default(cuid())
+  /// "nba" | "nfl"
+  league   String
+  gameId   String
+  date     DateTime
+  playerId String
+  name     String
+  /// team abbreviations as the feed gives them
+  team     String
+  opp      String
+  home     Boolean
+  /// basketball: G | F | C; empty when the box score does not say
+  pos      String   @default("")
+  starter  Boolean  @default(false)
+  minutes  Float?
+  /// JSON { points: 27, rebounds: 8, ... }
+  stats    String
+  /// JSON { "1": { points: 7, ... }, "2": ..., "OT": ... }; only stats whose periods add up
+  periods  String   @default("{}")
+
+  @@unique([gameId, playerId])
+  @@index([league, playerId, date])
+  @@index([league, date])
+}
+
+/// A day of a league's schedule whose finished games are all stored, so it is never asked for again.
+model BoxDay {
+  league String
+  /// "20261117"
+  day    String
+  games  Int      @default(0)
+  at     DateTime @default(now())
+
+  @@id([league, day])
+}
