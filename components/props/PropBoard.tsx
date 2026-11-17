@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { MidGame, type Live } from "./MidGame";
 import { average, propSplits, startLine, type LogGame, type NextGame, type StatLog } from "@/lib/advisor/props";
 import { cn } from "@/lib/util";
 
@@ -27,6 +28,12 @@ export type BoardData = {
   defence: Partial<Record<string, Defence>>;
   /** "Minnesota", and who the number is for: "guards", "opponents". */
   defenceOf: { team: string; to: string } | null;
+  /** Stat to each past game's four quarters, newest first. */
+  quarters: Partial<Record<string, number[][]>>;
+  /** Regular teammates listed as out, and this player's averages with and without them. */
+  without: { name: string; status: string; games: number; avg: Partial<Record<string, { without: number; with: number }>> }[];
+  /** The player's game when there is one to follow live, with where it stood when the page was made. */
+  live: { path: string; game: string; player: string; first: Live | null } | null;
 };
 
 const PARTS = [
@@ -39,6 +46,31 @@ const PARTS = [
   { key: "2H", label: "2nd half", said: " in the 2nd half" },
 ];
 const NONE: LogGame[] = [];
+
+/** The player's live numbers, asked for again every 15 seconds while the tab is showing and the game is not over. */
+function useLive(live: BoardData["live"]): Live | null {
+  const [now, setNow] = useState<Live | null>(live?.first ?? null);
+  useEffect(() => {
+    if (!live || live.first?.state === "post") return;
+    let stop = false;
+    const ask = async () => {
+      if (document.hidden) return;
+      try {
+        const r = await fetch(`/api/props/live?path=${encodeURIComponent(live.path)}&game=${live.game}&player=${live.player}`, { cache: "no-store" });
+        const j = r.ok ? ((await r.json()) as { line: Live | null }) : null;
+        if (!stop && j?.line) setNow(j.line);
+      } catch {
+        /* keep the last numbers */
+      }
+    };
+    const id = setInterval(ask, 15_000);
+    return () => {
+      stop = true;
+      clearInterval(id);
+    };
+  }, [live]);
+  return now;
+}
 const pct = (hit: number, of: number) => Math.round((hit / of) * 100);
 const stepFor = (line: number) => (line >= 100 ? 10 : line >= 40 ? 5 : 1);
 const nth = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
@@ -46,7 +78,8 @@ const nth = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th"
 const american = (p: number) => (p >= 0.5 ? `−${Math.round((p / (1 - p)) * 100)}` : `+${Math.round(((1 - p) / p) * 100)}`);
 const tone = (p: number) => (p >= 60 ? "text-yes" : p <= 40 ? "text-no" : "text-ink");
 
-export function PropBoard({ stats, first, line: firstLine, before, next, parts, prices, defence, defenceOf }: BoardData) {
+export function PropBoard({ stats, first, line: firstLine, before, next, parts, prices, defence, defenceOf, quarters, without, live }: BoardData) {
+  const now = useLive(live);
   const [key, setKey] = useState(stats.some((s) => s.key === first) ? first : stats[0].key);
   const stat = stats.find((s) => s.key === key) ?? stats[0];
   const [part, setPart] = useState("game");
@@ -171,6 +204,20 @@ export function PropBoard({ stats, first, line: firstLine, before, next, parts, 
               : {allowed.rank === allowed.of ? "the most" : allowed.rank === 1 ? "the fewest" : `${nth(allowed.of - allowed.rank + 1)} most`} allowed of {allowed.of} teams.
             </p>
           )}
+
+          {whole &&
+            without
+              .filter((w) => w.avg[stat.key])
+              .map((w) => (
+                <p key={w.name} className="mt-2 max-w-[62ch] text-[15px] leading-[1.45] text-ink-2">
+                  <span className="text-ink">
+                    {w.name} is {w.status}.
+                  </span>{" "}
+                  Without him: {w.avg[stat.key]!.without} {stat.label.toLowerCase()} a game over {w.games} games, against {w.avg[stat.key]!.with} with him.
+                </p>
+              ))}
+
+          {whole && (quarters[stat.key]?.length ?? 0) >= 3 && <MidGame stat={stat.key} label={stat.label} line={line} under={under} quarters={quarters[stat.key]!} live={now} />}
 
           <section className="mt-6" aria-label="Game by game">
             <div className="flex items-center justify-between">

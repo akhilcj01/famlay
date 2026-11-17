@@ -8,7 +8,8 @@ import { clampLean, logPrediction, recordSummary, trustLean } from "./record";
 import { buildParlays, legName, parlayAsk } from "../books/parlay-builder";
 import { SPORT_KEYS, american, boardOf, valuePicks, type BoardEvent, type BoardPick, type BookEvent } from "../books/odds";
 import { TODAY_LEAGUES, currentSports, freeEvents } from "../books/feed";
-import { tonightBoard } from "./prop-page";
+import { liveLine, playerExtras, tonightBoard } from "./prop-page";
+import { restFrom, valueOf } from "../sports/box-read";
 import { fetchGameDetail, gamesFor, nextGameFor } from "../sports/feed";
 import { bookKeyOf, decodeRef, kalshiKeyOf, leagueOf, matchGame, matchup, scoreLine, whenSaid, type Game, type GameMatch } from "../sports/game";
 import { compute, readOf, type Computed } from "./compute";
@@ -352,11 +353,36 @@ async function propAdvice(question: string, userId?: string | null): Promise<Adv
   const next = g && other ? { opponent: other.name, opponentAbbr: other.abbr, home: atHome, day: Date.parse(g.start) > Date.now() - 86_400_000 ? dayOf(g.start) : "a day not set yet" } : null;
   const read = readProp(player.name, want, log, next);
   const facts = [`${player.name}${player.position ? ` (${player.position})` : ""}${player.team ? `, ${player.team}` : ""}`, ...read.facts];
+  // What the stored quarters and the game page add: how he splits a game, who is out, and, while
+  // his game is on, where he stands and how often he has got the rest from that point.
+  const follow = g ? { path: g.league, id: g.id } : null;
+  const extra = await playerExtras(player, [{ key: want.stat, label: statLabel(want.stat), games: log }], next, follow).catch(() => null);
+  const quarters = extra?.quarters[want.stat] ?? [];
+  if (quarters.length >= 3) {
+    const per = [0, 1, 2, 3].map((i) => Math.round((quarters.reduce((a, q) => a + q[i], 0) / quarters.length) * 10) / 10);
+    facts.push(`By quarter this season (${quarters.length} games): Q1 ${per[0]}, Q2 ${per[1]}, Q3 ${per[2]}, Q4 ${per[3]}. First half ${Math.round((per[0] + per[1]) * 10) / 10}, second half ${Math.round((per[2] + per[3]) * 10) / 10}`);
+  }
+  for (const w of extra?.without ?? []) if (w.avg[want.stat]) facts.push(`${w.name} is ${w.status}: without him ${w.avg[want.stat]!.without} ${statLabel(want.stat)} a game over ${w.games} games, ${w.avg[want.stat]!.with} with him`);
+  const ladder = extra?.prices[want.stat] ?? [];
+  if (ladder.length) facts.push(`Exchange (Kalshi) prices for his next game, the market's chance of each: ${ladder.map((r) => `${Math.ceil(r.line)}+ ${Math.round(r.chance * 100)}%`).join(", ")}`);
+  const allowed = extra?.defence[want.stat];
+  if (allowed && extra?.defenceOf) facts.push(`${extra.defenceOf.to} average ${allowed.perGame} ${statLabel(want.stat)} a game against ${extra.defenceOf.team}: rank ${allowed.rank} of ${allowed.of}, where 1 gives up the fewest`);
+  const now = follow && g?.state === "in" ? await liveLine(follow.path, follow.id, player.id).catch(() => null) : null;
+  if (now && now.state === "in") {
+    const has = valueOf(now.stats, want.stat) ?? 0;
+    const need = want.line - has;
+    facts.push(`LIVE right now: ${now.detail}. He has ${has} ${statLabel(want.stat)}${now.minutes != null ? ` in ${now.minutes} minutes` : ""}. His team is ${now.margin === 0 ? "tied" : `${now.margin > 0 ? "up" : "down"} ${Math.abs(now.margin)}`}`);
+    if (quarters.length >= 3 && now.period >= 1 && now.period <= 4) {
+      const rest = quarters.map((q) => restFrom(q, now.period, now.left));
+      const got = rest.filter((r) => (want.under ? r < need : want.inclusive ? r >= need : r > need)).length;
+      facts.push(need <= 0 && !want.under ? `He is already at the number` : `From this point he ${want.under ? `stays under with fewer than ${need} more` : `needs ${Math.ceil(need)} more`}: he has done that in ${got} of ${rest.length} past games from the same point, and averages ${Math.round((rest.reduce((a, b) => a + b, 0) / rest.length) * 10) / 10} from here`);
+    }
+  }
   const base = { game: title, live: false, chance: null, read: "no price" as const, facts };
   const plainAnswer = `${facts.slice(2, 4).join(". ")}.${next ? ` ${facts.find((f) => f.startsWith("Next game")) ?? ""}.` : ""} That is how often it has happened, not a fair price.`;
   const r = await aiJsonOutcome({
     kind: "advisor",
-    instructions: `${INSTRUCTIONS}\n- This QUESTION is about one player's number. The FACTS are that player's game log. Say how often it has hit lately and this season, what the last few games looked like, the home or road split that applies to the next game, and the minutes if they matter. Then say plainly whether you would lean yes or no and how strong that is. Set "chance" and "lean" to null and "read" to "no price": there is no posted price here, and a hit rate is not a fair chance.`,
+    instructions: `${INSTRUCTIONS}\n- This QUESTION is about one player's number. The FACTS are that player's game log. Say how often it has hit lately and this season, what the last few games looked like, the home or road split that applies to the next game, and the minutes if they matter. When a fact starts with LIVE, the game is on: lead with where he stands now, what he still needs, how often he has got that from this point, and whether he usually does more in the first or second half. Mention a teammate who is out and what the defence gives up when those facts are there. When exchange prices are in the facts, set the nearest one against how often it has hit and say whether the price looks short, fair or generous; still leave \"chance\" null. Then say plainly whether you would lean yes or no and how strong that is. Set "chance" and "lean" to null and "read" to "no price": there is no posted price here, and a hit rate is not a fair chance.`,
     input: `FACTS:\n${facts.map((f) => `- ${f}`).join("\n")}\n\nQUESTION: ${question}`,
     schemaName: "advice",
     schema: SCHEMA,

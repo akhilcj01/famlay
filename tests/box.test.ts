@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ladders, rungOf } from "@/lib/books/player-props";
 import { parseBox } from "@/lib/sports/box";
-import { closestName, defenceTable, resembles, spanValue, valueOf, type Row } from "@/lib/sports/box-read";
+import { closestName, defenceTable, periodLeft, quartersOf, resembles, restFrom, spanValue, valueOf, type Row } from "@/lib/sports/box-read";
 
 const header = (home: string, away: string, completed = true) => ({ id: "401", competitions: [{ date: "2026-11-17T01:00Z", status: { type: { completed } }, competitors: [{ homeAway: "home", team: { abbreviation: home } }, { homeAway: "away", team: { abbreviation: away } }] }] });
 const hoop = (id: string, name: string, pos: string, stats: string[]) => ({ athlete: { id, displayName: name, position: { abbreviation: pos } }, starter: true, didNotPlay: false, stats });
@@ -41,6 +41,8 @@ describe("a basketball box score", () => {
 
   it("is nothing for a game still going, or another sport", () => {
     expect(parseBox("nba", { ...json, header: header("MIN", "POR", false) })).toBeNull();
+    // Unless asked for the lines so far, which is what a game in progress is read with.
+    expect(parseBox("nba", { ...json, header: header("MIN", "POR", false) }, { live: true })!.rows[0].stats.points).toBe(8);
     expect(parseBox("mlb", json)).toBeNull();
     expect(parseBox("nba", {})).toBeNull();
   });
@@ -147,6 +149,36 @@ describe("reading stored games", () => {
     expect(resembles("saquon", "Saquon Barkley")).toBe(true);
     expect(resembles("lebrn james", "LeBron James")).toBe(true);
     expect(resembles("Amon-Ra St. Brown", "Amon-Ra St. Brown")).toBe(true);
+  });
+});
+
+describe("a line part-way through a game", () => {
+  it("knows how much of a quarter is left", () => {
+    expect(periodLeft("nba", "12:00")).toBe(1);
+    expect(periodLeft("nba", "6:00")).toBe(0.5);
+    expect(periodLeft("nba", "45.3")).toBeCloseTo(45 / 720);
+    expect(periodLeft("nfl", "7:30")).toBe(0.5);
+    expect(periodLeft("nba", "0.0")).toBe(0);
+    expect(periodLeft("nba", "Halftime")).toBe(0);
+    expect(periodLeft("mlb", "6:00")).toBe(0);
+  });
+  it("counts what was still to come from a point in a past game", () => {
+    const q = [4, 6, 8, 2];
+    // At halftime: the third and fourth quarters.
+    expect(restFrom(q, 2, 0)).toBe(10);
+    // Midway through the second: half of it, then the rest.
+    expect(restFrom(q, 2, 0.5)).toBe(13);
+    expect(restFrom(q, 1, 1)).toBe(20);
+    expect(restFrom(q, 4, 0)).toBe(0);
+    expect(restFrom(q, 3, 0)).toBe(2);
+  });
+  it("uses only games with all four quarters", () => {
+    const row = (periods: Row["periods"]): Row => ({ gameId: "g", date: "2026-11-10T00:00:00Z", playerId: "1", name: "A", team: "POR", opp: "MIN", home: false, pos: "G", minutes: 30, stats: {}, periods });
+    const full = { "1": { points: 4, rebounds: 1 }, "2": { points: 6, rebounds: 0 }, "3": { points: 8, rebounds: 2 }, "4": { points: 2, rebounds: 1 } };
+    const rows = [row(full), row({ "1": { points: 5 }, "2": { points: 5 } }), row({})];
+    expect(quartersOf(rows, "points")).toEqual([[4, 6, 8, 2]]);
+    expect(quartersOf(rows, "pr")).toEqual([[5, 6, 10, 3]]);
+    expect(quartersOf(rows, "assists")).toEqual([]);
   });
 });
 

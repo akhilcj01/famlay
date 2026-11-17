@@ -40,6 +40,7 @@ const NBA_KEYS: [string, string][] = [
   ["steals", "steals"],
   ["blocks", "blocks"],
   ["turnovers", "turnovers"],
+  ["fouls", "fouls"],
 ];
 const NFL_KEYS: Record<string, [string, string][]> = {
   passing: [["completions/passingAttempts", "completions"], ["passingYards", "passYards"], ["passingTouchdowns", "passTds"], ["interceptions", "interceptions"]],
@@ -66,12 +67,12 @@ function checked(periods: Record<string, Totals>, stats: Totals, keys: string[])
   return out;
 }
 
-/** A finished game's rows, or null when the summary is not a finished game the app can read. */
-export function parseBox(league: string, json: unknown): Box | null {
+/** A finished game's rows (or, with `live`, a game's rows so far), or null when the summary cannot be read. */
+export function parseBox(league: string, json: unknown, o: { /** Read a game still being played: the lines so far. */ live?: boolean } = {}): Box | null {
   if (!BOX_LEAGUES[league]) return null;
   const root = obj(json);
   const comp = obj(arr(obj(root.header).competitions)[0]);
-  if (obj(obj(comp.status).type).completed !== true) return null;
+  if (!o.live && obj(obj(comp.status).type).completed !== true) return null;
   const sides = arr(comp.competitors).map(obj);
   const abbr = (side: string) => str(obj(sides.find((c) => str(c.homeAway) === side)?.team).abbreviation);
   const home = abbr("home");

@@ -1,8 +1,9 @@
 import "server-only";
 import { PROP_SERIES, pricesFor, propPrices } from "@/lib/books/player-props";
 import { prisma } from "@/lib/db";
-import { BOX_LEAGUES } from "@/lib/sports/box";
-import { SPANS, closestName, defenceTable, nameKey, resembles, spanValue, valueOf, type Row } from "@/lib/sports/box-read";
+import { BOX_LEAGUES, parseBox } from "@/lib/sports/box";
+import { fetchGameDetail } from "@/lib/sports/feed";
+import { SPANS, closestName, defenceTable, nameKey, periodLeft, quartersOf, resembles, spanValue, valueOf, type Row } from "@/lib/sports/box-read";
 import { seasonRows } from "@/lib/sports/box-store";
 import { findPlayer, findPlayerLoose, type Player } from "@/lib/sports/players";
 import { fullName, type LogGame, type NextGame, type StatLog } from "./props";
@@ -34,10 +35,70 @@ export type Extras = {
   prices: Partial<Record<string, { line: number; chance: number }[]>>;
   defence: Partial<Record<string, { perGame: number; rank: number; of: number }>>;
   defenceOf: { team: string; to: string } | null;
+  /** Stat to each game's four quarters, newest first: what "from here on" is counted from. */
+  quarters: Partial<Record<string, number[][]>>;
+  /** Regular teammates listed as out for the next game, with the player's numbers with and without them. */
+  without: { name: string; status: string; games: number; avg: Partial<Record<string, { without: number; with: number }>> }[];
 };
 
-export async function playerExtras(player: Player, stats: StatLog[], next: NextGame | null): Promise<Extras> {
-  const out: Extras = { parts: {}, prices: {}, defence: {}, defenceOf: null };
+type Json = Record<string, unknown>;
+const obj = (x: unknown): Json => (x && typeof x === "object" && !Array.isArray(x) ? (x as Json) : {});
+const arr = (x: unknown): unknown[] => (Array.isArray(x) ? x : []);
+const str = (x: unknown): string => (typeof x === "string" ? x : "");
+const mean = (xs: number[]) => Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10;
+
+/**
+ * Teammates the game page lists as out who normally play, and what this player has done in the
+ * games they missed. Small samples by nature: the count is always shown next to the number.
+ */
+export function withoutTeammates(mine: Row[], rows: Row[], summary: unknown, stats: string[]): Extras["without"] {
+  if (!mine.length) return [];
+  const team = mine[0].team;
+  const out: Extras["without"] = [];
+  for (const side of arr(obj(summary).injuries).map(obj)) {
+    if (str(obj(side.team).abbreviation) !== team) continue;
+    for (const inj of arr(side.injuries).map(obj)) {
+      const status = str(inj.status);
+      const id = str(obj(inj.athlete).id);
+      if (!/^out|doubtful/i.test(status) || !id || id === mine[0].playerId) continue;
+      const his = rows.filter((r) => r.playerId === id && r.team === team);
+      const played = new Set(his.map((r) => r.gameId));
+      // Someone whose absence changes things: real minutes in basketball, real yards in football.
+      const weight = his.length ? mean(his.map((r) => r.minutes ?? (r.stats.passYards ?? 0) + (r.stats.rushYards ?? 0) + (r.stats.recYards ?? 0))) : 0;
+      if (weight < (his.some((r) => r.minutes != null) ? 18 : 25)) continue;
+      const withHim = mine.filter((r) => played.has(r.gameId));
+      const withoutHim = mine.filter((r) => !played.has(r.gameId));
+      // A regular: in at least 40% of this player's games. And absent from at least two, or there is nothing to say.
+      if (played.size < mine.length * 0.4 || withoutHim.length < 2 || !withHim.length) continue;
+      const avg: Extras["without"][number]["avg"] = {};
+      for (const k of stats) {
+        const a = withoutHim.map((r) => valueOf(r.stats, k)).filter((v): v is number => v != null);
+        const b = withHim.map((r) => valueOf(r.stats, k)).filter((v): v is number => v != null);
+        if (a.length && b.length) avg[k] = { without: mean(a), with: mean(b) };
+      }
+      out.push({ name: str(obj(inj.athlete).displayName), status: status.toLowerCase(), games: withoutHim.length, avg });
+    }
+  }
+  return out.sort((a, b) => b.games - a.games).slice(0, 3);
+}
+
+export type LiveLine = { state: "pre" | "in" | "post"; period: number; clock: string; detail: string; /** Share of the current period still to play. */ left: number; stats: Record<string, number>; minutes: number | null; /** The player's team's lead (negative when behind). */ margin: number };
+
+/** A player's numbers so far in a game being played, or null when the game or the player cannot be read. */
+export async function liveLine(path: string, gameId: string, playerId: string): Promise<LiveLine | null> {
+  const league = path.split("/")[1] ?? "";
+  if (!BOX_LEAGUES[league] || BOX_LEAGUES[league].path !== league) return null;
+  const found = await fetchGameDetail(path, gameId).catch(() => null);
+  if (!found?.json) return null;
+  const { game } = found;
+  const row = parseBox(league, found.json, { live: true })?.rows.find((r) => r.playerId === playerId);
+  // Before the tip, or a player yet to check in: nothing so far, which is still an answer.
+  const lead = game.home.score - game.away.score;
+  return { state: game.state, period: game.period, clock: game.clock, detail: game.detail, left: /half|end of/i.test(game.detail) ? 0 : periodLeft(league, game.clock), stats: row?.stats ?? {}, minutes: row?.minutes ?? null, margin: row ? (row.home ? lead : -lead) : 0 };
+}
+
+export async function playerExtras(player: Player, stats: StatLog[], next: NextGame | null, game?: { path: string; id: string } | null): Promise<Extras> {
+  const out: Extras = { parts: {}, prices: {}, defence: {}, defenceOf: null, quarters: {}, without: [] };
   const quotes = await pricesFor(player.league, player.name).catch(() => ({}) as Awaited<ReturnType<typeof pricesFor>>);
   for (const [stat, p] of Object.entries(quotes)) out.prices[stat] = p.rungs.map((r) => ({ line: r.line, chance: r.chance }));
   if (!BOX_LEAGUES[player.league]) return out;
@@ -52,6 +113,14 @@ export async function playerExtras(player: Player, stats: StatLog[], next: NextG
       // Offered once most of the player's games have their quarters, so a rate is not built on a handful.
       if (games.length >= 3 && games.length >= mine.length * 0.6) (out.parts[span.key] ??= {})[s.key] = games;
     }
+  }
+  for (const s of stats) {
+    const q = quartersOf(mine, s.key);
+    if (q.length >= 3) out.quarters[s.key] = q;
+  }
+  if (game) {
+    const page = await fetchGameDetail(game.path, game.id).catch(() => null);
+    if (page?.json) out.without = withoutTeammates(mine, rows, page.json, stats.map((s) => s.key));
   }
   if (!next) return out;
   // Basketball: against the player's own position group. Football: against everyone, since the box score has no positions.

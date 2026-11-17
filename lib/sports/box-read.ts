@@ -125,3 +125,34 @@ export function closestName(names: string[], said: string): string | null {
   const allowed = q.length >= 9 ? 3 : q.length >= 6 ? 2 : 1;
   return best && Math.floor(bestAt) <= allowed && !tie ? best : null;
 }
+
+/** Minutes in a period, for working out how much of one is left. */
+const PERIOD_SECONDS: Record<string, number> = { nba: 12 * 60, nfl: 15 * 60 };
+
+/** The share of the current period still to play, from a clock like "8:12" or "45.3". Halftime and breaks are 0. */
+export function periodLeft(league: string, clock: string): number {
+  const m = /^(?:(\d{1,2}):)?(\d{1,2})(?:\.\d)?$/.exec(clock.trim());
+  const total = PERIOD_SECONDS[league];
+  if (!m || !total) return 0;
+  return Math.max(0, Math.min(1, (Number(m[1] ?? 0) * 60 + Number(m[2])) / total));
+}
+
+/**
+ * What a player went on to get from a point in a past game: the later quarters in full, plus the
+ * unplayed share of the quarter in progress. `quarters` is that game's four quarters in order.
+ */
+export function restFrom(quarters: number[], period: number, left: number): number {
+  let sum = 0;
+  for (let q = 1; q <= 4; q++) sum += q > period ? quarters[q - 1] : q === period ? quarters[q - 1] * left : 0;
+  return Math.round(sum * 10) / 10;
+}
+
+/** A stat's four quarters for each game that has all four, newest first. */
+export function quartersOf(rows: Row[], stat: string): number[][] {
+  const out: number[][] = [];
+  for (const r of rows) {
+    const q = ["1", "2", "3", "4"].map((p) => valueOf(r.periods[p], stat));
+    if (q.every((v): v is number => v != null)) out.push(q as number[]);
+  }
+  return out;
+}
