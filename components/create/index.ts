@@ -1,12 +1,8 @@
 export * from "./types";
-export { BetSection } from "./BetSection";
 export { CategoryPills } from "./CategoryPills";
 export { ChanceSlider, fairAmerican } from "./ChanceSlider";
-export { FollowUpPrompt } from "./FollowUpPrompt";
+export { lineValueText } from "./LinePills";
 export { CREATE_PILLS, PILL_ICONS, pillForActivity } from "./icons";
-export { LinePills } from "./LinePills";
 export { CreateMicButton } from "./MicButton";
 export { ModifierPills } from "./ModifierPills";
 export { RecordChip } from "./RecordChip";
-export { SidesPills } from "./SidesPills";
-export { StakePill } from "./StakePill";

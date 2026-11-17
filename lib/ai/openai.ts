@@ -62,6 +62,8 @@ export type AiCall<T> = AiOptions & {
   /** Validate/normalize the model's JSON (zod). Return null to reject. */
   parse: (raw: unknown) => T | null;
   webSearch?: boolean;
+  /** Use this model for this call instead of OPENAI_MODEL. */
+  model?: string;
   maxOutputTokens?: number;
   userId?: string | null;
   /** Extra cache-key material (e.g. the day, for daily-rotating content). */
@@ -102,7 +104,8 @@ class IncompleteError extends Error {
 
 export async function aiJsonOutcome<T>(call0: AiCall<T>): Promise<AiOutcome<T>> {
   if (!aiEnabled()) return { ok: false, reason: "disabled" };
-  const model = aiModel();
+  // A caller may name its own model (the advisor does); everything else uses OPENAI_MODEL.
+  const model = call0.model?.trim() || aiModel();
   // The one gate for the web_search tool: whatever the caller asked, a model without it never gets it.
   const allowWeb = Boolean(call0.webSearch) && webSearchAllowed(model);
   const c: AiCall<T> = { ...call0, webSearch: allowWeb, raceWithoutWeb: allowWeb && call0.raceWithoutWeb };
@@ -122,6 +125,8 @@ export async function aiJsonOutcome<T>(call0: AiCall<T>): Promise<AiOutcome<T>> 
     }
   }
 
+  // Every public route is signed in, so user-attributed calls are the ones a stranger can trigger.
+  if (c.userId && !c.noDailyCap && !(await withinMonthlyBudget())) return { ok: false, reason: "rate_limited" };
   if (c.userId && !c.noDailyCap) {
     const rl = await rateLimit(`ai:${c.userId}`, env().AI_DAILY_LIMIT, DAY_MS);
     if (!rl.ok) {
@@ -238,6 +243,29 @@ export async function aiJsonOutcome<T>(call0: AiCall<T>): Promise<AiOutcome<T>> 
 /** Speech-to-text model for the voice-to-bet upload fallback (browsers without SpeechRecognition). */
 export const TRANSCRIBE_MODEL = "gpt-4o-mini-transcribe";
 
+/**
+ * Spend guard for a public link: every real model call (text or transcription, any user) counts
+ * against one app-wide budget per rolling 30 days. AI_MONTHLY_CALL_CAP defaults to 3000 calls, which
+ * at gpt-5-nano and short-clip transcription prices is roughly 1 to 3 US dollars. Over the cap every
+ * caller gets the rules and math fallback until the window rolls. 0 turns the model off. This is a
+ * call count, not a bill: set a hard budget on the OpenAI project as well.
+ */
+const MONTH_MS = 30 * DAY_MS;
+export function aiMonthlyCallCap(): number {
+  const n = Number(process.env.AI_MONTHLY_CALL_CAP ?? "");
+  return process.env.AI_MONTHLY_CALL_CAP && Number.isFinite(n) && n >= 0 ? Math.floor(n) : 3000;
+}
+async function withinMonthlyBudget(): Promise<boolean> {
+  try {
+    const rl = await rateLimit("ai:global:month", aiMonthlyCallCap(), MONTH_MS);
+    if (!rl.ok) console.info("[ai] monthly call cap reached; using math fallback");
+    return rl.ok;
+  } catch (e) {
+    console.warn("[ai] budget check failed:", e instanceof Error ? e.message : e);
+    return true;
+  }
+}
+
 export type TranscribeOutcome = { ok: true; text: string } | { ok: false; reason: "disabled" | "rate_limited" | "error" };
 
 /**
@@ -246,6 +274,7 @@ export type TranscribeOutcome = { ok: true; text: string } | { ok: false; reason
  */
 export async function transcribeAudio(file: File, opts: { userId?: string | null; timeoutMs?: number } = {}): Promise<TranscribeOutcome> {
   if (!aiEnabled()) return { ok: false, reason: "disabled" };
+  if (opts.userId && !(await withinMonthlyBudget())) return { ok: false, reason: "rate_limited" };
   if (opts.userId) {
     const rl = await rateLimit(`ai:${opts.userId}`, env().AI_DAILY_LIMIT, DAY_MS);
     if (!rl.ok) return { ok: false, reason: "rate_limited" };

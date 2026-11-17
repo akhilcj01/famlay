@@ -24,8 +24,8 @@ export function Card({ children, className, floating }: { children: ReactNode; c
 export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
     <div className="mb-3 mt-8 flex items-center justify-between">
-      {/* Sentence-case section head, 13px ink-2: quiet, never shouting. */}
-      <h2 className="text-[13px] font-medium leading-5 tracking-[-0.005em] text-ink-2">{children}</h2>
+      {/* Sentence-case section head, 13px ink-3: quiet, never shouting. */}
+      <h2 className="text-[13px] leading-5 text-ink-3">{children}</h2>
       {action}
     </div>
   );
@@ -118,8 +118,9 @@ export function ButtonLink({ href, children, variant = "primary", className }: {
   );
 }
 
+/** Empty state: one quiet line on the canvas. No box, no dashes. */
 export function Empty({ children }: { children: ReactNode }) {
-  return <div className="rounded-[14px] border border-dashed border-line-strong px-6 py-8 text-center text-[14px] text-ink-2">{children}</div>;
+  return <div className="py-3 text-[15px] leading-[1.45] text-ink-3">{children}</div>;
 }
 
 export function ResultDots({ results }: { results: ("W" | "L" | "P")[] }) {

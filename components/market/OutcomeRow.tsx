@@ -1,5 +1,6 @@
 "use client";
 
+import { pctOf } from "@/lib/odds/american";
 import { fmtImplied, fmtOdds, fmtSideLabel, moveFromHistory } from "@/lib/market-view";
 import { cn } from "@/lib/util";
 import { Delta } from "./Delta";
@@ -40,7 +41,7 @@ export function OutcomeRow({
   share?: boolean;
 }) {
   const move = moveFromHistory(outcome.history, outcome.prob);
-  const pct = Math.min(99, Math.max(1, Math.round(outcome.prob * 100)));
+  const pct = pctOf(outcome.prob);
   return (
     <div className={cn("py-1.5", state === "lost" && "opacity-40")}>
       <div className="flex min-h-11 items-center gap-3">

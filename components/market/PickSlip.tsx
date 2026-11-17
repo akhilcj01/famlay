@@ -8,7 +8,7 @@ import { useState, useTransition, type ReactNode } from "react";
 import { pickAction, switchStakeToPointsAction } from "@/app/actions";
 import { countStakeMismatch, fmtOdds, fmtSideLabel, slipView } from "@/lib/market-view";
 import { DUR, EASE_IN, SPRING_SHEET } from "@/lib/motion";
-import { IOU_DISCLAIMER, STAKES, isIouStake, isStakeType } from "@/lib/stakes";
+import { IOU_DISCLAIMER, STAKES, isCustomStake, isIouStake, isStakeType } from "@/lib/stakes";
 import { cn } from "@/lib/util";
 import type { MarketView, OutcomeView } from "./types";
 
@@ -28,6 +28,7 @@ export function PickSlip({
   variant,
   stakeType,
   stakeAmount,
+  stakeText,
   loggedIn,
   slug,
   onCancel,
@@ -39,6 +40,8 @@ export function PickSlip({
   stakeType: string;
   /** null when the viewer can't see amounts (§4.6, canSeeAmounts): the server doesn't send it */
   stakeAmount: number | null;
+  /** a custom stake's text; null for other stakes and whenever stakeAmount is null (same rule) */
+  stakeText?: string | null;
   loggedIn: boolean;
   slug: string;
   onCancel: () => void;
@@ -47,7 +50,7 @@ export function PickSlip({
   switchBetId?: string | null;
 }) {
   const reduce = useReducedMotion();
-  const body = leg && <SlipBody key={leg.outcome.id} leg={leg} stakeType={stakeType} stakeAmount={stakeAmount} loggedIn={loggedIn} slug={slug} onCancel={onCancel} onLocked={onLocked} switchBetId={switchBetId} />;
+  const body = leg && <SlipBody key={leg.outcome.id} leg={leg} stakeType={stakeType} stakeAmount={stakeAmount} stakeText={stakeText} loggedIn={loggedIn} slug={slug} onCancel={onCancel} onLocked={onLocked} switchBetId={switchBetId} />;
   if (variant === "rail") return body;
   return (
     <AnimatePresence>
@@ -74,6 +77,7 @@ function SlipBody({
   leg,
   stakeType,
   stakeAmount,
+  stakeText,
   loggedIn,
   slug,
   onCancel,
@@ -83,6 +87,7 @@ function SlipBody({
   leg: SlipLeg;
   stakeType: string;
   stakeAmount: number | null;
+  stakeText?: string | null;
   loggedIn: boolean;
   slug: string;
   onCancel: () => void;
@@ -94,16 +99,20 @@ function SlipBody({
   const [busy, start] = useTransition();
   const { market, outcome } = leg;
   const moved = outcome.odds !== leg.seenOdds;
-  const view = slipView(stakeType, stakeAmount, outcome.odds);
+  const view = slipView(stakeType, stakeAmount, outcome.odds, stakeText);
+  // Custom stakes print words, not numbers: the rows wrap and drop the numeral face.
+  const words = isCustomStake(stakeType);
   const already = market.myOutcomeId ? market.outcomes.find((o) => o.id === market.myOutcomeId) : null;
   const next = `/b/${slug}?pick=${outcome.id}`;
 
   function lock() {
     setError(null);
     start(async () => {
-      const r = await pickAction({ outcomeId: outcome.id, localHour: new Date().getHours() });
+      const r = await pickAction({ outcomeId: outcome.id, localHour: new Date().getHours(), odds: outcome.odds });
       if (r?.error) {
         setError(r.error);
+        // Most likely the line moved: bring the new price onto the slip.
+        router.refresh();
         return;
       }
       if (typeof navigator !== "undefined" && navigator.vibrate) navigator.vibrate(10);
@@ -138,9 +147,9 @@ function SlipBody({
       ) : (
         <>
           <dl className="mt-3 divide-y divide-line border-t border-line text-[13px]">
-            <div className="flex items-center justify-between gap-3 py-2.5">
-              <dt className="text-ink-3">Stake</dt>
-              <dd className="text-right">{view.stake}</dd>
+            <div className="flex items-baseline justify-between gap-3 py-2.5">
+              <dt className="shrink-0 text-ink-3">{words && view.visible ? "Playing for" : "Stake"}</dt>
+              <dd className="min-w-0 break-words text-right">{view.stake}</dd>
             </div>
             {view.visible ? (
               <>
@@ -150,13 +159,13 @@ function SlipBody({
                     <dd className="num-md">{view.units}</dd>
                   </div>
                 )}
-                <div className="flex items-center justify-between gap-3 py-2.5">
-                  <dt className="text-ink-3">If you win</dt>
-                  <dd className="num text-yes">{view.win}</dd>
+                <div className="flex items-baseline justify-between gap-3 py-2.5">
+                  <dt className="shrink-0 text-ink-3">If you win</dt>
+                  <dd className={cn("min-w-0 break-words text-right text-yes", !words && "num")}>{view.win}</dd>
                 </div>
-                <div className="flex items-center justify-between gap-3 py-2.5">
-                  <dt className="text-ink-3">If you lose</dt>
-                  <dd className="num text-no">{view.lose}</dd>
+                <div className="flex items-baseline justify-between gap-3 py-2.5">
+                  <dt className="shrink-0 text-ink-3">If you lose</dt>
+                  <dd className={cn("min-w-0 break-words text-right text-no", !words && "num")}>{view.lose}</dd>
                 </div>
               </>
             ) : (

@@ -1,15 +1,19 @@
 "use client";
 
 import { CheckIcon, CopyIcon, ExportIcon, LinkSimpleIcon } from "@phosphor-icons/react";
+import { useState } from "react";
+import { INVITE_TEXT } from "@/lib/invite-link";
 import { cn } from "@/lib/util";
-import { useShareLink } from "./ShareBar";
+import { QrReveal, QrToggle, useShareLink } from "./ShareBar";
 
 /**
- * Group invite as one capsule row: the link, Copy link, and a share circle. Same clipboard and
- * native share behavior as ShareBar (its useShareLink hook), without the card around it.
+ * Group invite as one capsule row: the link, Copy link, a share circle and a "Show QR" circle that
+ * opens the invite's QR inline (a friend next to you scans it, picks a username, is in). Same
+ * clipboard and native share behavior as ShareBar (its useShareLink hook), without the card around it.
  */
 export function GroupInvite({ url, title, highlight = false, className }: { url: string; title: string; highlight?: boolean; className?: string }) {
-  const { copy, share, copied, toast } = useShareLink(url, title);
+  const { copy, share, copied, toast } = useShareLink(url, title, undefined, INVITE_TEXT);
+  const [qr, setQr] = useState(false);
   const shown = url.replace(/^https?:\/\/[^/]+/, "");
   return (
     <div className={className}>
@@ -29,7 +33,9 @@ export function GroupInvite({ url, title, highlight = false, className }: { url:
         <button type="button" onClick={share} aria-label="Share" title="Share" className="press grid h-11 w-11 shrink-0 place-items-center rounded-full border border-line bg-surface-2 text-ink hover:bg-surface-3">
           <ExportIcon size={18} aria-hidden />
         </button>
+        <QrToggle open={qr} onToggle={() => setQr((v) => !v)} />
       </div>
+      <QrReveal open={qr} url={url} label={title} hint="They scan it, pick a username and land in this group." />
       <p role="status" className={cn("text-[13px] text-ink-2", toast ? "mt-2" : "sr-only")}>
         {toast?.text ?? ""}
       </p>

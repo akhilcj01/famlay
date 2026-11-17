@@ -4,12 +4,31 @@ import { ScalesIcon } from "@phosphor-icons/react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { clearDisputeAction, disputeAction, proposeSettlementAction, reopenAction, settleAction, voidAction, voteAction } from "@/app/actions";
+import { parlayResult, type ParlayLeg } from "@/lib/parlay";
 import { cn } from "@/lib/util";
 import type { Tally } from "@/lib/votes";
 import { Monogram } from "./market/Monogram";
 import { Sheet } from "./market/Sheet";
 
-type SMarket = { id: string; label: string; outcomes: { key: string; label: string }[] };
+/** `legs` is set on a parlay: its result is never entered, it follows its legs (lib/parlay.ts parlayResult). */
+type SMarket = { id: string; key?: string; label: string; legs?: ParlayLeg[] | null; outcomes: { key: string; label: string }[] };
+
+const isParlay = (m: SMarket) => !!m.legs?.length;
+
+/**
+ * What a parlay comes to under the results entered so far for its legs: an outcome key or "PUSH",
+ * or null while a leg is still open and none has lost. The server derives the same thing at settle.
+ */
+function parlayOutcome(m: SMarket, markets: SMarket[], results: Record<string, string>): string | null {
+  const byKey: Record<string, string> = {};
+  for (const x of markets) if (!isParlay(x) && x.key && results[x.id]) byKey[x.key] = results[x.id];
+  const legs = m.legs ?? [];
+  if (legs.some((l) => byKey[l.key] && byKey[l.key] !== "PUSH" && byKey[l.key] !== l.outcome)) return "no";
+  if (legs.some((l) => !byKey[l.key])) return null;
+  return parlayResult(legs, byKey);
+}
+
+const resultLabel = (m: SMarket, k: string | null | undefined) => (k === "PUSH" ? "Push" : (m.outcomes.find((o) => o.key === k)?.label ?? "–"));
 
 export type ProposalView = {
   id: string;
@@ -45,25 +64,42 @@ const input = "h-11 w-full rounded-full border border-line bg-surface-2 px-4 tex
 function ResultPicker({ markets, results, setResults }: { markets: SMarket[]; results: Record<string, string>; setResults: (f: (r: Record<string, string>) => Record<string, string>) => void }) {
   return (
     <div className="divide-y divide-line">
-      {markets.map((m) => (
-        <div key={m.id} data-settle-market={m.id} className="py-4 first:pt-1">
-          <p className="mb-2.5 text-[13px] text-ink-3">{m.label}</p>
-          <div role="radiogroup" aria-label={m.label} className="flex flex-wrap gap-2">
-            {[...m.outcomes, { key: "PUSH", label: "Push" }].map((o) => (
-              <button
-                key={o.key}
-                type="button"
-                role="radio"
-                aria-checked={results[m.id] === o.key}
-                onClick={() => setResults((r) => ({ ...r, [m.id]: o.key }))}
-                className="chip"
-              >
-                {o.label}
-              </button>
-            ))}
+      {markets.map((m) =>
+        isParlay(m) ? (
+          // A parlay is not asked for: it follows its legs.
+          <div key={m.id} data-settle-parlay={m.id} className="py-4 first:pt-1">
+            <p className="mb-1.5 text-[13px] text-ink-3">{m.label}</p>
+            <p className="text-[13px] leading-[1.45] text-ink-2">
+              Follows its legs
+              {parlayOutcome(m, markets, results) != null ? (
+                <>
+                  : <span className="text-ink">{resultLabel(m, parlayOutcome(m, markets, results))}</span>
+                </>
+              ) : (
+                ". Nothing to pick here."
+              )}
+            </p>
           </div>
-        </div>
-      ))}
+        ) : (
+          <div key={m.id} data-settle-market={m.id} className="py-4 first:pt-1">
+            <p className="mb-2.5 text-[13px] text-ink-3">{m.label}</p>
+            <div role="radiogroup" aria-label={m.label} className="flex flex-wrap gap-2">
+              {[...m.outcomes, { key: "PUSH", label: "Push" }].map((o) => (
+                <button
+                  key={o.key}
+                  type="button"
+                  role="radio"
+                  aria-checked={results[m.id] === o.key}
+                  onClick={() => setResults((r) => ({ ...r, [m.id]: o.key }))}
+                  className="chip"
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        ),
+      )}
     </div>
   );
 }
@@ -103,7 +139,10 @@ export function SettlePanel({
   const [results, setResults] = useState<Record<string, string>>({});
   const [reason, setReason] = useState("");
   const [disputing, setDisputing] = useState(false);
-  const ready = markets.every((m) => results[m.id]);
+  // Only hand-settled lines need an answer; parlays are derived from them.
+  const byHand = markets.filter((m) => !isParlay(m));
+  const ready = byHand.every((m) => results[m.id]);
+  const entered = Object.fromEntries(byHand.filter((m) => results[m.id]).map((m) => [m.id, results[m.id]]));
   const vote = mode === "VOTE";
 
   const err = error && (
@@ -238,8 +277,8 @@ export function SettlePanel({
         </div>
         <ul className="mt-1 divide-y divide-line">
           {markets.map((m) => {
-            const k = proposal.results[m.id];
-            const label = k === "PUSH" ? "Push" : (m.outcomes.find((o) => o.key === k)?.label ?? "–");
+            const k = isParlay(m) ? (parlayOutcome(m, markets, proposal.results) ?? proposal.results[m.id]) : proposal.results[m.id];
+            const label = resultLabel(m, k);
             return (
               <li key={m.id} className="flex justify-between gap-3 py-2.5 text-[13px]">
                 <span className="truncate text-ink-3">{m.label}</span>
@@ -345,7 +384,7 @@ export function SettlePanel({
             {err}
             <button
               type="button"
-              onClick={() => run(() => (vote ? proposeSettlementAction(betId, results) : settleAction(betId, results)), () => setSheet(false))}
+              onClick={() => run(() => (vote ? proposeSettlementAction(betId, entered) : settleAction(betId, entered)), () => setSheet(false))}
               disabled={!ready || pending}
               className={cn(btnPrimary, "mt-1 w-full")}
             >

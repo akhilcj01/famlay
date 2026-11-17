@@ -18,8 +18,9 @@ import { formatStake } from "@/lib/stakes";
 /**
  * Privacy sweep over every public / share surface in lib/public-surfaces.ts.
  *
- * Seeds settled bets with a money stake (37.13) and a meals stake (4 meals), an open money bet with
- * locked picks, and the Pick.net values and IOU transfers settling creates. Then, for every surface
+ * Seeds settled bets with a money stake (37.13), a meals stake (4 meals) and a custom stake (free
+ * text, CUSTOM_LABEL), open money and custom bets with locked picks, and the Pick.net values and IOU
+ * transfers settling creates. Then, for every surface
  * and every viewer it lists (logged out, a signed-in non-participant, a group member who is on none of
  * the group's money / meals bets, the share's subject):
  *
@@ -27,8 +28,9 @@ import { formatStake } from "@/lib/stakes";
  *  2. server: a real `next start` of a fresh `next build` on port 3440, fetching the HTML, the RSC
  *     flight payload (`RSC: 1`) and JSON / event-stream bodies.
  *
- * Fails on any "$", formatted stake string ("$37.13", "4 meals", "+$49.50"), raw stakeAmount /
- * Pick.net / Transfer.amount value, or a non-null amount key in a payload.
+ * Fails on any "$", formatted stake string ("$37.13", "4 meals", "1 favor", "+$49.50"), raw stakeAmount /
+ * Pick.net / Transfer.amount value, a non-null amount key in a payload, or a custom stake's text
+ * (whole, or its distinctive words, in any casing; as a value or under a "stakeLabel" key).
  *
  * PRIVACY_SWEEP_SERVER=0 skips part 2 (no build); PRIVACY_SWEEP_SKIP_BUILD=1 reuses the current .next.
  */
@@ -38,6 +40,12 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const SERVER = process.env.PRIVACY_SWEEP_SERVER !== "0";
 const MONEY = 37.13;
 const MEALS = 4;
+/**
+ * The custom stake's text. Stake information: only the people on the bet may read it. The words are
+ * made up so that no title, name or piece of UI copy can contain them by accident.
+ */
+const CUSTOM_LABEL = "Loser regrouts the quokka zeppelin";
+const CUSTOM_WORDS = ["regrouts", "quokka", "zeppelin"];
 
 const db = new PrismaClient({ datasources: { db: { url: "file:./test.db" } } });
 const tag = `ps${Date.now().toString(36)}`;
@@ -53,16 +61,16 @@ const market = () => buildMarket("ml", "moneyline", "Winner", [{ key: "a", label
 // ---------------------------------------------------------------------------------------------
 
 /** Formatted stake strings: any "N meal(s)", cents. "$" is checked separately (and context-aware for RSC). */
-const STAKE_TEXT = /\d\s*meals?\b|\d\s*¢/i;
+const STAKE_TEXT = /\d\s*meals?\b|\d\s*favors?\b|\d\s*¢/i;
 /** Payload keys that carry an amount. A null value (e.g. `myNet: null` for outsiders) is fine. */
-const AMOUNT_KEY = /"(stakeAmount|stake|net|netByStake|netByBet|myNet|amount|payout|toWin|risk)"\s*:\s*(?!null\b|"\$undefined"|\{\}|\[\])/g;
+const AMOUNT_KEY = /"(stakeAmount|stakeLabel|stakeText|stake|net|netByStake|netByBet|myNet|amount|payout|toWin|risk)"\s*:\s*(?!null\b|"\$undefined"|\{\}|\[\])/g;
 
 type Needles = { strings: string[] };
 let needles: Needles = { strings: [] };
 
 /** Every amount the seed produced, as raw numbers (only decimal ones: "4" is everywhere) and formatted. */
 async function buildNeedles(betIds: string[]): Promise<Needles> {
-  const bets = await db.bet.findMany({ where: { id: { in: betIds } }, select: { stakeType: true, stakeAmount: true } });
+  const bets = await db.bet.findMany({ where: { id: { in: betIds } }, select: { stakeType: true, stakeAmount: true, stakeLabel: true } });
   const picks = await db.pick.findMany({ where: { betId: { in: betIds } }, select: { userId: true, stake: true, net: true, bet: { select: { stakeType: true } } } });
   // Per-person settled totals by stake type: what a profile's "Net by stake" or a Wrapped outro would show.
   const totals = new Map<string, [number, string]>();
@@ -77,7 +85,8 @@ async function buildNeedles(betIds: string[]): Promise<Needles> {
     ...transfers.map((t) => [t.amount, t.stakeType] as [number, string]),
     ...totals.values(),
   ].filter(([v]) => v !== 0);
-  const out = new Set<string>();
+  // Custom stake text as stored (the words are also matched case-insensitively in scanCommon).
+  const out = new Set<string>(bets.map((b) => b.stakeLabel).filter((l): l is string => !!l));
   for (const [v, t] of vals) {
     const a = Math.abs(v);
     out.add(formatStake(a, t));
@@ -99,6 +108,12 @@ function scanCommon(where: string, text: string, out: string[]) {
   }
   const m = STAKE_TEXT.exec(text);
   if (m) out.push(`${where}: stake text ${JSON.stringify(m[0])} near ${snip(text, m.index)}`);
+  // A custom stake's text, however it was cased, cut or wrapped: any one of its words is a leak.
+  const lower = text.toLowerCase();
+  for (const w of CUSTOM_WORDS) {
+    const i = lower.indexOf(w);
+    if (i >= 0) out.push(`${where}: custom stake text ${JSON.stringify(w)} near ${snip(text, i)}`);
+  }
   for (const k of text.matchAll(AMOUNT_KEY)) out.push(`${where}: amount key ${k[0]} near ${snip(text, k.index)}`);
 }
 
@@ -218,8 +233,8 @@ async function seed(): Promise<SurfaceFixtures> {
     data: { name: "Sweep crew", inviteCode: `${tag}inv`, members: { create: [{ userId: owner.id }, { userId: rival.id }, { userId: member.id }] } },
   });
 
-  const bet = async (stakeType: "MONEY" | "MEALS", stakeAmount: number, groupId: string | null, settle: boolean, creatorId = rival.id) => {
-    const b = await createBet(db, { creatorId, title: "Lefty vs Righty", input, groupId, markets: [market()], why: [], stakeType, stakeAmount });
+  const bet = async (stakeType: "MONEY" | "MEALS" | "CUSTOM", stakeAmount: number, groupId: string | null, settle: boolean, creatorId = rival.id) => {
+    const b = await createBet(db, { creatorId, title: "Lefty vs Righty", input, groupId, markets: [market()], why: [], stakeType, stakeAmount, ...(stakeType === "CUSTOM" ? { stakeLabel: CUSTOM_LABEL } : {}) });
     const [oa, ob] = b.markets[0].outcomes;
     await placePick(db, { userId: owner.id, outcomeId: oa.id });
     await placePick(db, { userId: rival.id, outcomeId: ob.id });
@@ -232,6 +247,11 @@ async function seed(): Promise<SurfaceFixtures> {
   const openMoney = await bet("MONEY", MONEY, null, false);
   // The member organizes and settles this one ("Lefty vs Righty"), with no pick: a referee, not a side.
   const refMoney = await bet("MONEY", MONEY, group.id, true, member.id);
+  // Custom stakes: settled in the group (owner wins, the rival owes the thing), open with locked picks,
+  // and one the member only referees. The label must reach none of the sweep's viewers.
+  const groupCustom = await bet("CUSTOM", 1, group.id, true);
+  const openCustom = await bet("CUSTOM", 1, null, false);
+  const refCustom = await bet("CUSTOM", 1, group.id, true, member.id);
 
   // The visitor knows the owner through a points bet, so the owner's non-group activity reaches their feed.
   const pts = await createBet(db, { creatorId: owner.id, title: "Points side bet", input, groupId: null, markets: [market()], why: [], stakeType: "POINTS", stakeAmount: 100 });
@@ -255,6 +275,9 @@ async function seed(): Promise<SurfaceFixtures> {
     loneMoney,
     openMoney,
     refMoney,
+    groupCustom,
+    openCustom,
+    refCustom,
     owner: { id: owner.id, username: owner.username },
     visitor: { id: visitor.id, username: visitor.username },
     member: { id: member.id, username: member.username },
@@ -337,7 +360,7 @@ async function firstEvent(res: Response): Promise<string> {
 
 beforeAll(async () => {
   f = await seed();
-  needles = await buildNeedles([f.groupMoney.id, f.groupMeals.id, f.loneMoney.id, f.openMoney.id, f.refMoney.id]);
+  needles = await buildNeedles([f.groupMoney.id, f.groupMeals.id, f.loneMoney.id, f.openMoney.id, f.refMoney.id, f.groupCustom.id, f.openCustom.id, f.refCustom.id]);
   cookies.visitor = await session(f.visitor.id);
   cookies.owner = await session(f.owner.id);
   cookies.member = await session(f.member.id);
@@ -370,8 +393,24 @@ describe("privacy sweep: fixtures", () => {
     expect(await db.transfer.count({ where: { betId: f.refMoney.id } })).toBeGreaterThan(0);
   });
 
-  it("seeded real money and meals amounts to leak", () => {
-    expect(needles.strings).toEqual(expect.arrayContaining(["$37.13", "37.13", "4 meals"]));
+  it("the custom-stake bets carry the label, IOUs for it, and the member is on none of their sides", async () => {
+    const ids = [f.groupCustom.id, f.openCustom.id, f.refCustom.id];
+    const rows = await db.bet.findMany({ where: { id: { in: ids } }, select: { id: true, stakeType: true, stakeAmount: true, stakeLabel: true, status: true } });
+    expect(rows).toHaveLength(3);
+    for (const b of rows) expect(b).toMatchObject({ stakeType: "CUSTOM", stakeAmount: 1, stakeLabel: CUSTOM_LABEL });
+    expect(rows.find((b) => b.id === f.openCustom.id)!.status).toBe("OPEN");
+    expect(await db.transfer.count({ where: { betId: f.groupCustom.id, stakeType: "CUSTOM", amount: 1 } })).toBe(1);
+    expect(await db.transfer.count({ where: { betId: f.refCustom.id, stakeType: "CUSTOM", amount: 1 } })).toBe(1);
+    expect(await db.pick.count({ where: { betId: { in: ids }, userId: { in: [f.member.id, f.visitor.id] } } })).toBe(0);
+    expect((await db.bet.findUniqueOrThrow({ where: { id: f.refCustom.id }, select: { creatorId: true } })).creatorId).toBe(f.member.id);
+    // Stored feed text never names the thing, for anyone.
+    const feed = await db.activity.findMany({ where: { betId: { in: ids } }, select: { text: true } });
+    expect(feed.length).toBeGreaterThan(0);
+    expect(feed.filter((a) => CUSTOM_WORDS.some((w) => a.text.toLowerCase().includes(w)))).toEqual([]);
+  });
+
+  it("seeded real money and meals amounts, and a custom stake's text, to leak", () => {
+    expect(needles.strings).toEqual(expect.arrayContaining(["$37.13", "37.13", "4 meals", "1 favor", CUSTOM_LABEL]));
     expect(needles.strings.some((s) => s.startsWith("+$"))).toBe(true); // a settled Pick.net
   });
 

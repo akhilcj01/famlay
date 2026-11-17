@@ -1,3 +1,5 @@
+import { booksAccessOf } from "@/lib/auth";
+import { booksOn } from "@/lib/books/feed";
 import { redirect } from "next/navigation";
 import { VoiceCreate } from "@/components/create/VoiceCreate";
 import { Wizard } from "@/components/Wizard";
@@ -6,6 +8,7 @@ import { catalogTemplate, templateHref } from "@/lib/catalog-bet";
 import { prisma } from "@/lib/db";
 import { aiEnabled } from "@/lib/env";
 import { loadSuggestions } from "@/lib/personalize";
+import { VOICE_TEXT_MAX } from "@/lib/voice/types";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Call a bet" };
@@ -37,8 +40,10 @@ export default async function NewBet({ searchParams }: { searchParams: Promise<{
         me={user.username}
         friends={friends}
         groups={groups.map((g) => ({ id: g.id, name: g.name, iconKey: g.iconKey }))}
-        initialText={typeof q === "string" ? q.slice(0, 280) : undefined}
+        initialText={typeof q === "string" ? q.slice(0, VOICE_TEXT_MAX) : undefined}
         autoParse={go === "1"}
+        transcribe={aiEnabled()}
+        lines={booksOn() && (await booksAccessOf(user.id)) !== "no"}
       />
     );
   return (
@@ -49,7 +54,7 @@ export default async function NewBet({ searchParams }: { searchParams: Promise<{
       groupMates={groupMates}
       aiEnabled={aiEnabled()}
       suggestions={suggestions}
-      initialPrompt={template ? template.prompt : typeof q === "string" ? q.slice(0, 280) : undefined}
+      initialPrompt={template ? template.prompt : typeof q === "string" ? q.slice(0, 4000) : undefined}
       templateId={template?.id}
       autoParse={go === "1"}
     />

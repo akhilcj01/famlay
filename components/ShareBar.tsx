@@ -1,14 +1,22 @@
 "use client";
 
-import { CheckIcon, CopyIcon, ExportIcon, UsersThreeIcon } from "@phosphor-icons/react";
+import { CheckIcon, CopyIcon, ExportIcon, QrCodeIcon, UsersThreeIcon } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { createGroupAndSendAction, rotateShareTokenAction } from "@/app/actions";
 import { DUR, EASE_OUT } from "@/lib/motion";
+import { trackClient } from "./Analytics";
+import { InviteQR } from "./InviteQR";
 import { Sheet } from "./market/Sheet";
 
 type Toast = { text: string; id: number } | null;
+
+/** One event per share, by method. Only the kind of link is sent (an invite or a bet), never the link. */
+export function trackShare(url: string, method: "share" | "copy" | "sms" | "qr") {
+  if (/\/join\//.test(url)) trackClient("invite_shared", { method, surface: "group" });
+  else trackClient("bet_shared", { method });
+}
 
 async function writeClipboard(text: string): Promise<boolean> {
   try {
@@ -41,12 +49,13 @@ const isAbort = (e: unknown) => e instanceof DOMException && e.name === "AbortEr
  * files, so the tap goes straight to navigator.share with the card attached. Fetching inside the
  * tap handler would spend the user activation Safari requires. Falls back to URL-only share,
  * then to copying the link with a toast. A cancelled share sheet (AbortError) is silent.
+ * `shareText` replaces the bet wording ("Pick a side: ...") for links that aren't a bet (an invite).
  */
-export function useShareLink(url: string, title: string, imageUrl?: string) {
+export function useShareLink(url: string, title: string, imageUrl?: string, shareText?: string) {
   const [copied, setCopied] = useState(false);
   const [toast, setToast] = useState<Toast>(null);
   const file = useRef<File | null>(null);
-  const text = `Pick a side: ${title}`;
+  const text = shareText ?? `Pick a side: ${title}`;
 
   useEffect(() => {
     file.current = null;
@@ -78,6 +87,7 @@ export function useShareLink(url: string, title: string, imageUrl?: string) {
     async (viaFallback = false) => {
       const ok = await writeClipboard(url);
       if (ok) {
+        trackShare(url, "copy");
         setCopied(true);
         window.setTimeout(() => setCopied(false), 1600);
       }
@@ -92,6 +102,7 @@ export function useShareLink(url: string, title: string, imageUrl?: string) {
     if (f) {
       try {
         await navigator.share({ title, text, url, files: [f] });
+        trackShare(url, "share");
         return;
       } catch (e) {
         if (isAbort(e)) return;
@@ -100,6 +111,7 @@ export function useShareLink(url: string, title: string, imageUrl?: string) {
     }
     try {
       await navigator.share({ title, text, url });
+      trackShare(url, "share");
     } catch (e) {
       if (isAbort(e)) return;
       await copy(true);
@@ -129,23 +141,64 @@ function ShareToast({ toast }: { toast: Toast }) {
   );
 }
 
-/** Copy link + Share as two buttons (no raw URL field). Used by the group invite and the bet share sheet. */
+/**
+ * Copy link + Share as two buttons (no raw URL field), plus a "Show QR" circle that opens the link's
+ * QR code inline for a friend standing next to you. Used by the bet share sheet and ShareBar.
+ */
 export function ShareActions({ url, title, imageUrl, quiet }: { url: string; title: string; imageUrl?: string; /** another ink action sits next to it: Share drops to a secondary capsule */ quiet?: boolean }) {
   const { copy, share, copied, toast } = useShareLink(url, title, imageUrl);
+  const [qr, setQr] = useState(false);
+  const secondary = "press flex h-11 flex-1 items-center justify-center gap-2 rounded-full border border-line bg-surface-2 text-[13px] font-medium text-ink hover:bg-surface-3";
   return (
     <div>
       <div className="flex gap-2">
-        <button type="button" onClick={() => copy()} className="press flex h-11 flex-1 items-center justify-center gap-2 rounded-full border border-line bg-surface-2 text-[13px] font-medium text-ink hover:bg-surface-3">
+        <button type="button" onClick={() => copy()} className={secondary}>
           {copied ? <CheckIcon size={16} aria-hidden /> : <CopyIcon size={16} aria-hidden />}
           {copied ? "Copied" : "Copy link"}
         </button>
-        <button type="button" onClick={share} className={quiet ? "press flex h-11 flex-1 items-center justify-center gap-2 rounded-full border border-line bg-surface-2 text-[13px] font-medium text-ink hover:bg-surface-3" : "press flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-ink text-[13px] font-medium text-bg"}>
+        <button type="button" onClick={share} className={quiet ? secondary : "press flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-ink text-[13px] font-medium text-bg"}>
           <ExportIcon size={16} aria-hidden />
           Share
         </button>
+        <QrToggle open={qr} onToggle={() => setQr((v) => !v)} />
       </div>
+      <QrReveal open={qr} url={url} label={title} hint="A friend scans this to pick a side." />
       <ShareToast toast={toast} />
     </div>
+  );
+}
+
+/** The 44px "Show QR" circle next to a link's copy and share controls. */
+export function QrToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={open}
+      aria-label={open ? "Hide QR" : "Show QR"}
+      title={open ? "Hide QR" : "Show QR"}
+      data-qr-toggle
+      className={open ? "press grid h-11 w-11 shrink-0 place-items-center rounded-full border border-line-strong bg-surface-3 text-ink" : "press grid h-11 w-11 shrink-0 place-items-center rounded-full border border-line bg-surface-2 text-ink hover:bg-surface-3"}
+    >
+      <QrCodeIcon size={18} aria-hidden />
+    </button>
+  );
+}
+
+/** The QR a QrToggle opens, in place under the row. */
+export function QrReveal({ open, url, label, hint }: { open: boolean; url: string; label: string; hint: string }) {
+  useEffect(() => {
+    if (open) trackShare(url, "qr");
+  }, [open, url]);
+  return (
+    <AnimatePresence initial={false}>
+      {open && (
+        <motion.div key="qr" initial={{ y: 6, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: DUR[3], ease: EASE_OUT }} className="pt-4">
+          <InviteQR url={url} label={label} />
+          <p className="text-[13px] text-ink-3">{hint}</p>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 

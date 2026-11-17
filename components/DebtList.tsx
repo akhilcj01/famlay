@@ -7,7 +7,7 @@ import { useEffect, useState, useTransition } from "react";
 import { markPaidAction, unmarkPaidAction } from "@/app/actions";
 import { minus, shortDate, undoLeft } from "@/lib/market-view";
 import { DUR, EASE_OUT } from "@/lib/motion";
-import { IOU_DISCLAIMER, formatStake, isIouStake } from "@/lib/stakes";
+import { IOU_DISCLAIMER, customStakeText, formatStake, isCustomStake, isIouStake } from "@/lib/stakes";
 import { cn } from "@/lib/util";
 import { Monogram } from "./market/Monogram";
 
@@ -15,6 +15,8 @@ export type Debt = {
   id: string;
   amount: number;
   stakeType: string;
+  /** a custom stake's text ("wash the car"): only ever sent to the two people on the IOU */
+  label?: string | null;
   paidAt: string | null;
   /** viewer marked it paid and is inside the 24h undo window (computed server-side) */
   canUnmark?: boolean;
@@ -58,6 +60,7 @@ function DebtRow({ t, meId }: { t: Debt; meId: string | null }) {
   const mine = meId === t.from.id || meId === t.to.id;
   const paid = !!t.paidAt;
   const settleable = isIouStake(t.stakeType);
+  const custom = isCustomStake(t.stakeType);
   const other = t.from.id === meId ? t.to.username : t.from.username;
   const left = paid && t.canUnmark ? undoLeft(t.paidAt!, now) : null;
   const final = paid && !undoLeft(t.paidAt!, now);
@@ -100,10 +103,17 @@ function DebtRow({ t, meId }: { t: Debt; meId: string | null }) {
       <div className="flex items-center gap-3">
         <Monogram id={t.from.id} name={t.from.username} size={32} />
         <div className="min-w-0 flex-1">
-          <p className={cn("truncate text-[15px] leading-5", mine ? "text-ink" : "text-ink-2")}>{who}</p>
+          {custom ? (
+            // A custom stake has no number: the row says what is owed, in full (two lines at most).
+            <p className={cn("line-clamp-2 break-words text-[15px] leading-5", paid ? "text-ink-3" : mine ? "text-ink" : "text-ink-2")}>
+              {who}: <span className={cn(paid && "line-through")}>{customStakeText(t.label)}</span>
+            </p>
+          ) : (
+            <p className={cn("truncate text-[15px] leading-5", mine ? "text-ink" : "text-ink-2")}>{who}</p>
+          )}
           {(t.note || settleable) && <p className="mt-0.5 truncate text-[13px] text-ink-3">{[t.note, settleable ? IOU_DISCLAIMER : null].filter(Boolean).join(" · ")}</p>}
         </div>
-        <span className={cn("num-md shrink-0", paid && "text-ink-3 line-through")}>{minus(formatStake(t.amount, t.stakeType))}</span>
+        {!custom && <span className={cn("num-md shrink-0", paid && "text-ink-3 line-through")}>{minus(formatStake(t.amount, t.stakeType))}</span>}
       </div>
 
       {/* The action line only exists when there's something to do or say (no empty band under a points row). */}

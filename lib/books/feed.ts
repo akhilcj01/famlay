@@ -1,0 +1,287 @@
+import "server-only";
+import { prisma } from "../db";
+import { bookKeyOf, kalshiKeyOf, type Game } from "../sports/game";
+import { SPORT_KEYS, matchEvent, parseOdds, withBooks, type BookEvent } from "./odds";
+import { curvesFor, kalshiGameOf, kalshiLadderSeries, kalshiOutcome, kalshiQuote, kalshiSeries, kalshiSeriesFor, kalshiSeriesInfo, parseKalshi, parseLadders, sameSide, withKalshi, type KalshiEvent, type KalshiQuote } from "./kalshi";
+import { gameOf, parseSports, sportsFor, type BookSport } from "./sports";
+
+/**
+ * Sportsbook prices, the network half. One paid request returns every game of a sport across all
+ * books, so each answer is kept in the database (BookOdds) and shared by every viewer and every
+ * server instance until it is old. Odds requests cost credits (markets x regions); the sport list
+ * and the schedules are free. Three things keep the bill bounded: the shared cache, a stop when the
+ * provider says the credits are nearly gone, and a pause after any refusal. Without ODDS_API_KEY
+ * nothing here runs and the app prices real games from the scores feed alone.
+ *
+ * Only a sport key is sent to the provider: nothing about the user or the bet.
+ */
+const BASE = "https://api.the-odds-api.com/v4/sports";
+const TIMEOUT = 4_000;
+const BACKOFF = 10 * 60_000;
+/** Stop buying odds when fewer credits than this remain, so the month never runs dry mid-game. */
+const RESERVE = 20;
+const SPORTS_TTL = 12 * 3_600_000;
+const SCHEDULE_TTL = 30 * 60_000;
+
+const key = () => (process.env.SCORES_FEED === "off" ? "" : (process.env.ODDS_API_KEY ?? "").trim());
+const oddsTtl = () => Math.max(30, Number(process.env.ODDS_API_TTL_SECONDS) || 600) * 1000;
+/** us = the big books, us2 = more books, us_ex = exchanges (Kalshi, Polymarket, Novig, ProphetX). */
+const regions = () => (process.env.ODDS_API_REGIONS ?? "us,us_ex").replace(/[^a-z0-9_,]/g, "") || "us";
+
+export const booksOn = () => !!key();
+/** Any price source at all: the paid books or the free exchange. */
+export const pricesOn = () => booksOn() || kalshiOn();
+
+/**
+ * One provider answer, from the shared cache or a fresh request. `paid` requests also stop when the
+ * credits run low. A failed request falls back to the last answer, however old. Never throws.
+ */
+async function cached(id: string, path: string, ttl: number, paid: boolean, now: number): Promise<string | null> {
+  const k = key();
+  if (!k) return null;
+  return read(id, `${BASE}${path}${path.includes("?") ? "&" : "?"}apiKey=${encodeURIComponent(k)}`, ttl, paid, now);
+}
+
+/** Pauses are kept per host, so one provider refusing does not silence the other. */
+const paused = new Map<string, number>();
+
+async function read(id: string, url: string, ttl: number, paid: boolean, now: number): Promise<string | null> {
+  const host = new URL(url).host;
+  try {
+    const row = await prisma.bookOdds.findUnique({ where: { sport: id } });
+    const old = row?.payload ?? null;
+    if (row && now - row.fetchedAt.getTime() < ttl) return old;
+    if (now - (paused.get(host) ?? 0) < BACKOFF) return old;
+    if (paid && row?.remaining != null && row.remaining < RESERVE) return old;
+    const r = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT), cache: "no-store", headers: { accept: "application/json" } });
+    if (!r.ok) {
+      // 401 bad key, 422 bad request, 429 out of credits or too fast: leave it alone for a while.
+      if (r.status === 401 || r.status === 403 || r.status === 429) paused.set(host, now);
+      console.warn(`[books] ${host} answered ${r.status} for ${id}`);
+      return old;
+    }
+    const payload = await r.text();
+    const left = Number(r.headers.get("x-requests-remaining"));
+    const data = { fetchedAt: new Date(now), remaining: Number.isFinite(left) ? Math.floor(left) : null, payload };
+    await prisma.bookOdds.upsert({ where: { sport: id }, create: { sport: id, ...data }, update: data });
+    return payload;
+  } catch (e) {
+    console.warn("[books] odds lookup failed:", e instanceof Error ? e.message : e);
+    return null;
+  }
+}
+
+const json = (payload: string | null): unknown => {
+  try {
+    return payload ? JSON.parse(payload) : null;
+  } catch {
+    return null;
+  }
+};
+
+/** The provider's key for a league: one the scores feed covers, or a sportsbook-only "books/<key>". */
+export const sportKeyOf = (league: string): string | null => SPORT_KEYS[league] ?? bookKeyOf(league);
+
+/** Every priced game of one league across the books. Costs credits when the cache is old. */
+export async function bookEvents(league: string, now = Date.now()): Promise<BookEvent[]> {
+  const sport = sportKeyOf(league);
+  if (!sport) return [];
+  return parseOdds(json(await cached(sport, `/${sport}/odds?regions=${regions()}&markets=h2h,spreads,totals&oddsFormat=american&includeLinks=true`, oddsTtl(), true, now)));
+}
+
+/** When the odds for a league were last read, for "prices as of". */
+export async function bookOddsAt(league: string): Promise<Date | null> {
+  const sport = sportKeyOf(league);
+  if (!sport) return null;
+  return (await prisma.bookOdds.findUnique({ where: { sport }, select: { fetchedAt: true } }).catch(() => null))?.fetchedAt ?? null;
+}
+
+// ---------------- the free exchange ----------------
+
+const KALSHI = "https://api.elections.kalshi.com/trade-api/v2";
+/** Free to read, so it is read often: this is what makes a live line move every few seconds. */
+const KALSHI_TTL = 10_000;
+const kalshiOn = () => process.env.SCORES_FEED !== "off" && process.env.KALSHI_FEED !== "off";
+
+/** Kalshi's open games for the series that covers a league. No key, no credits. Never throws. */
+async function kalshiEvents(league: string, now: number) {
+  const series = kalshiSeries(league);
+  return series ? kalshiOpen(series, now) : [];
+}
+
+/** One series' open events, with start times. */
+async function kalshiOpen(series: string, now: number): Promise<KalshiEvent[]> {
+  if (!kalshiOn() || !/^KX[A-Z0-9]{2,44}$/.test(series)) return [];
+  return parseKalshi(json(await read(`kalshi:${series}`, `${KALSHI}/events?series_ticker=${series}&status=open&with_nested_markets=true&with_milestones=true&limit=200`, KALSHI_TTL, false, now)));
+}
+
+/**
+ * Games the words could be about in sports only Kalshi lists (esports, darts, table tennis, more
+ * leagues), or any sport at all when no sportsbook key is set. Free to ask; one series at a time.
+ */
+export async function kalshiGamesFor(said: string, now = Date.now()): Promise<Game[]> {
+  if (!kalshiOn()) return [];
+  const out: Game[] = [];
+  for (const s of kalshiSeriesFor(said)) out.push(...(await kalshiOpen(s.ticker, now)).flatMap((e) => kalshiGameOf(e, now) ?? []));
+  return out;
+}
+
+/** A Kalshi-only game's prices in the shape the price lists and the advisor read. */
+export const kalshiBookEvent = (game: Game, event: KalshiEvent): BookEvent | null => withKalshi(game, null, kalshiQuote(game, [event]));
+
+export type KalshiNow = { game: Game; event: KalshiEvent } | { over: { winner: string | null; draw: boolean } } | null;
+
+/**
+ * A Kalshi-only game as it stands: still trading (with its prices), or over (with who won). Null
+ * when it cannot be read, which is not the same as over.
+ */
+export async function kalshiNow(league: string, id: string, now = Date.now()): Promise<KalshiNow> {
+  const series = kalshiKeyOf(league)?.toUpperCase();
+  if (!series || !kalshiSeriesInfo(series) || !kalshiOn()) return null;
+  const ticker = id.toUpperCase();
+  const open = (await kalshiOpen(series, now)).find((e) => e.ticker === ticker);
+  const live = open ? kalshiGameOf(open, now) : null;
+  if (open && live) return { game: live, event: open };
+  // Off the open list: its own page says whether it has been decided.
+  const one = parseKalshi(json(await read(`kalshi-event:${ticker}`, `${KALSHI}/events/${encodeURIComponent(ticker)}?with_nested_markets=true`, KALSHI_TTL, false, now)))[0];
+  const outcome = one ? kalshiOutcome(one) : null;
+  return outcome ? { over: outcome } : null;
+}
+
+/**
+ * Who won a match that a sportsbook-only bet follows, from Kalshi's decided events: found by the two
+ * names on the bet and a day near the match. Null when Kalshi has no clean result for it.
+ */
+export async function kalshiResultFor(league: string, first: string, other: string, madeAt: Date, now = Date.now()): Promise<"first" | "other" | "draw" | null> {
+  const series = kalshiSeries(league);
+  if (!series || !kalshiOn()) return null;
+  const decided = parseKalshi(json(await read(`kalshi-settled:${series}`, `${KALSHI}/events?series_ticker=${series}&status=settled&with_nested_markets=true&with_milestones=true&limit=200`, 5 * 60_000, false, now)));
+  for (const e of decided) {
+    const a = e.sides.find((s) => sameSide(s.name, first));
+    const b = e.sides.find((s) => s !== a && sameSide(s.name, other));
+    if (!a || !b) continue;
+    // The same two can meet again: only a match played after the bet was made counts.
+    // With a start time, go by it. Without one the ticker's day is all there is, and for a
+    // tournament that is its first day, so allow three weeks.
+    const at = e.start ? Date.parse(e.start) : e.day ? Date.parse(`${e.day}T23:59:59Z`) + 21 * 86_400_000 : NaN;
+    if (!Number.isFinite(at) || at < madeAt.getTime() - 12 * 3_600_000) continue;
+    const o = kalshiOutcome(e);
+    if (!o) return null;
+    return o.draw ? "draw" : a.won ? "first" : b.won ? "other" : null;
+  }
+  return null;
+}
+
+/**
+ * The prices for a game the scores feed found: the sportsbooks' event when a provider key is set,
+ * with the free exchange's fresh quote laid in. Either half can be missing; null when both are.
+ */
+export async function bookEventFor(game: Game, now = Date.now()): Promise<BookEvent | null> {
+  const event = matchEvent(game, await bookEvents(game.league, now));
+  const quote = kalshiQuote(game, await kalshiEvents(game.league, now), event ? { home: event.home, away: event.away } : undefined);
+  return withKalshi(game, event, quote, quote ? await kalshiCurves(game, quote, now) : undefined);
+}
+
+/** The exchange's spread and total ladders for a game it lists (the big leagues only). Free; never throws. */
+async function kalshiCurves(game: Game, quote: KalshiQuote, now: number) {
+  const series = kalshiLadderSeries(game.league);
+  if (!series || !kalshiOn()) return { total: null, margin: null };
+  const ladders = async (ticker: string) => parseLadders(json(await read(`kalshi:${ticker}`, `${KALSHI}/events?series_ticker=${ticker}&status=open&with_nested_markets=true&limit=200`, KALSHI_TTL, false, now)));
+  return curvesFor(game, quote, await ladders(series.spread), await ladders(series.total));
+}
+
+/** The game with the books' consensus laid over it, and the event it came from. */
+export async function gameWithBooks(game: Game): Promise<{ game: Game; event: BookEvent | null }> {
+  if (game.noScore) return { game, event: null };
+  const event = game.state === "post" ? null : await bookEventFor(game);
+  return { game: withBooks(game, event), event };
+}
+
+// ---------------- sports with no scores feed ----------------
+
+/** Every sport the provider has in season (free to ask). */
+export async function bookSports(now = Date.now()): Promise<BookSport[]> {
+  return parseSports(json(await cached("__sports", "", SPORTS_TTL, false, now)));
+}
+
+/**
+ * Games the words could be about in sports the scores feed does not cover, from the provider's
+ * schedules (free to ask; no prices yet). One sport at a time.
+ */
+export async function bookGamesFor(said: string, now = Date.now()): Promise<Game[]> {
+  if (!booksOn()) return [];
+  const out: Game[] = [];
+  for (const s of sportsFor(said, await bookSports(now))) {
+    const events = parseOdds(json(await cached(`events:${s.key}`, `/${s.key}/events`, SCHEDULE_TTL, false, now)));
+    out.push(...events.map((e) => gameOf(s.key, e, now)));
+  }
+  return out;
+}
+
+/**
+ * When a sportsbook-only game starts, from the free schedule. Lets a bet made days ahead be left
+ * alone without buying odds for it. Null when the schedule does not list it.
+ */
+export async function bookStartsAt(league: string, id: string, now = Date.now()): Promise<number | null> {
+  const sport = bookKeyOf(league);
+  if (!sport || !booksOn()) return null;
+  const e = parseOdds(json(await cached(`events:${sport}`, `/${sport}/events`, SCHEDULE_TTL, false, now))).find((x) => x.id === id);
+  const t = e ? Date.parse(e.start) : NaN;
+  return Number.isFinite(t) ? t : null;
+}
+
+/**
+ * A sportsbook-only game as it stands now, with the books' prices. Null when the provider no longer
+ * lists it, which is what happens once it is over.
+ */
+export async function bookGame(league: string, id: string, now = Date.now()): Promise<{ game: Game; event: BookEvent } | null> {
+  const sport = bookKeyOf(league);
+  if (!sport || !booksOn()) return null;
+  const found = (await bookEvents(league, now)).find((e) => e.id === id);
+  if (!found) return null;
+  // The same match on the free exchange, when it lists it: its price is the live one.
+  const plainGame = gameOf(sport, found, now);
+  const event = withKalshi(plainGame, found, kalshiQuote(plainGame, await kalshiEvents(league, now), { home: found.home, away: found.away })) ?? found;
+  return { game: gameOf(sport, event, now), event };
+}
+
+// ---------------- for price alerts ----------------
+
+/** How old a paid odds read can be and still count as a current price. */
+const CURRENT = 15 * 60_000;
+
+/**
+ * One sport's games as they are known right now WITHOUT buying anything: the last odds read (its
+ * book prices kept only while they are current) with the free exchange's fresh quote laid in. This
+ * is what alerts are checked against, so a pending alert never costs a credit.
+ */
+export async function eventsAtNoCost(sportKey: string, now = Date.now()): Promise<BookEvent[]> {
+  if (!/^[a-z0-9_]{3,60}$/.test(sportKey)) return [];
+  const row = await prisma.bookOdds.findUnique({ where: { sport: sportKey } }).catch(() => null);
+  if (!row) return [];
+  const fresh = now - row.fetchedAt.getTime() < CURRENT;
+  const league = `books/${sportKey}`;
+  const open = await kalshiEvents(league, now);
+  return parseOdds(json(row.payload)).map((e) => {
+    const base = fresh ? e : { ...e, books: [] };
+    const game = gameOf(sportKey, e, now);
+    return withKalshi(game, base, kalshiQuote(game, open, { home: e.home, away: e.away })) ?? base;
+  });
+}
+
+/**
+ * Every sport whose prices are in hand and current, as one list of games: what a parlay can be built
+ * from across sports without buying anything. A sport appears here once someone has opened its board.
+ */
+export async function currentEvents(now = Date.now()): Promise<BookEvent[]> {
+  const rows = await prisma.bookOdds.findMany({ where: { fetchedAt: { gt: new Date(now - CURRENT) }, remaining: { not: null } }, select: { sport: true } }).catch(() => []);
+  const out: BookEvent[] = [];
+  for (const r of rows.filter((x) => /^[a-z0-9_]{3,60}$/.test(x.sport) && !x.sport.startsWith("__")).slice(0, 8)) out.push(...(await eventsAtNoCost(r.sport, now)));
+  return out;
+}
+
+/** Which sport each current game belongs to (the board itself does not carry it). */
+export async function currentSports(now = Date.now()): Promise<{ id: string; sport: string }[]> {
+  const rows = await prisma.bookOdds.findMany({ where: { fetchedAt: { gt: new Date(now - CURRENT) }, remaining: { not: null } }, select: { sport: true, payload: true } }).catch(() => []);
+  return rows.filter((x) => /^[a-z0-9_]{3,60}$/.test(x.sport) && !x.sport.startsWith("__")).flatMap((r) => parseOdds(json(r.payload)).map((e) => ({ id: e.id, sport: r.sport })));
+}

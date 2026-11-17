@@ -79,3 +79,37 @@ export function logit(p: number): number {
 export function logistic(x: number): number {
   return 1 / (1 + Math.exp(-x));
 }
+
+/**
+ * A market's chances as whole percentages that add up to 100, so a 50.5 / 49.5 line never prints as
+ * "51% and 50%". Each side is rounded down and the leftover points go to the largest remainders;
+ * every side shows at least 1%.
+ */
+export function wholePcts(probs: number[]): number[] {
+  const total = probs.reduce((a, b) => a + (Number.isFinite(b) && b > 0 ? b : 0), 0);
+  if (!(total > 0)) return probs.map(() => 0);
+  const raw = probs.map((p) => ((Number.isFinite(p) && p > 0 ? p : 0) / total) * 100);
+  const out = raw.map((r) => Math.max(1, Math.floor(r)));
+  let left = 100 - out.reduce((a, b) => a + b, 0);
+  const order = raw.map((r, k) => ({ k, rem: r - Math.floor(r) })).sort((a, b) => b.rem - a.rem);
+  for (let n = 0; left > 0 && n < order.length * 2; n++, left--) out[order[n % order.length].k]++;
+  // Floors pushed up to 1% can overshoot: take the extra back from the biggest side.
+  while (left < 0) {
+    out[out.indexOf(Math.max(...out))]--;
+    left++;
+  }
+  return out;
+}
+
+/**
+ * One side's chance as a whole percentage, 1 to 99. An exact half goes to the even number, so the
+ * two sides of a line always add to 100 wherever each is printed on its own (19.5 and 80.5 print as
+ * 20 and 80, never 20 and 81).
+ */
+export function pctOf(prob: number): number {
+  const v = Math.round((Number.isFinite(prob) ? prob : 0.5) * 1e6) / 1e4;
+  const floor = Math.floor(v);
+  const frac = v - floor;
+  const n = Math.abs(frac - 0.5) < 1e-6 ? (floor % 2 === 0 ? floor : floor + 1) : Math.round(v);
+  return Math.min(99, Math.max(1, n));
+}

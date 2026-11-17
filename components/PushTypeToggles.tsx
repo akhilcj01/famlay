@@ -15,7 +15,7 @@ const ICONS: Record<ToggleType, Icon> = {
 };
 
 /**
- * Per-type push switches: a grouped settings card, one row per type, hairlines between. Each row is a
+ * Per-type push switches: rows on the canvas, one per type, hairlines between. Each row is a
  * <label> pointing at its switch, so the whole row toggles while the <button role="switch"> stays the
  * single control. Saved through a same-origin server action on change.
  */
@@ -41,7 +41,7 @@ export function PushTypeToggles({ rows }: { rows: Row[] }) {
 
   return (
     <div data-testid="push-type-toggles">
-      <ul className="raised divide-y divide-line overflow-hidden rounded-[14px] border border-line bg-surface-1">
+      <ul className="divide-y divide-line">
         {rows.map((r) => {
           const on = state[r.type];
           const id = `${uid}-${r.type}`;
@@ -51,16 +51,16 @@ export function PushTypeToggles({ rows }: { rows: Row[] }) {
               <label
                 htmlFor={id}
                 className={cn(
-                  "flex min-h-14 items-center gap-3 py-2 pl-4 pr-2 transition-colors duration-[var(--dur-1)] ease-[var(--ease-out)]",
-                  pending ? "cursor-not-allowed" : "cursor-pointer hover:bg-surface-2",
+                  "flex min-h-14 items-center gap-3 py-2.5",
+                  pending ? "cursor-not-allowed" : "cursor-pointer",
                 )}
               >
                 <RowIcon size={20} className="shrink-0 text-ink-2" aria-hidden />
                 <span className="min-w-0 flex-1">
-                  <span id={`${id}-label`} className="block truncate text-label font-medium text-ink">
+                  <span id={`${id}-label`} className="block truncate text-[15px] leading-5 text-ink">
                     {r.label}
                   </span>
-                  <span id={`${id}-desc`} className="mt-0.5 line-clamp-2 text-label font-normal text-pretty text-ink-3">
+                  <span id={`${id}-desc`} className="mt-0.5 line-clamp-2 text-[13px] leading-[1.45] text-pretty text-ink-3">
                     {r.description}
                   </span>
                 </span>
@@ -74,19 +74,19 @@ export function PushTypeToggles({ rows }: { rows: Row[] }) {
                   aria-describedby={`${id}-desc`}
                   disabled={pending}
                   onClick={() => toggle(r.type, !on)}
-                  className="group flex h-11 w-14 shrink-0 items-center justify-center rounded-[10px] outline-none focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50"
+                  className="press group -mr-2 flex h-11 w-14 shrink-0 items-center justify-center rounded-full outline-none focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <span
                     aria-hidden
                     className={cn(
                       "flex h-6 w-10 items-center rounded-full border p-0.5 transition-colors duration-[var(--dur-2)] ease-[var(--ease-out)] motion-reduce:transition-none",
-                      on ? "border-yes bg-yes" : "border-line bg-surface-2",
+                      on ? "border-ink bg-ink" : "border-line-strong bg-surface-3",
                     )}
                   >
                     <span
                       className={cn(
                         "size-[18px] rounded-full transition-transform duration-[var(--dur-2)] ease-[var(--ease-out)] motion-reduce:transition-none",
-                        on ? "translate-x-4 bg-yes-ink" : "translate-x-0 bg-ink-2",
+                        on ? "translate-x-4 bg-bg" : "translate-x-0 bg-ink-2",
                       )}
                     />
                   </span>
@@ -97,7 +97,7 @@ export function PushTypeToggles({ rows }: { rows: Row[] }) {
         })}
       </ul>
       {error && (
-        <p role="alert" className="mt-2 flex items-center gap-1.5 text-label text-no">
+        <p role="alert" className="mt-2 flex items-center gap-1.5 text-[13px] text-no">
           <WarningCircleIcon size={16} className="shrink-0" aria-hidden />
           {error}
         </p>

@@ -27,11 +27,12 @@ export const LIMITS = {
   /** logged-out invite holds per IP (a side tap on /b/{slug}?s={token}) */
   hold: { limit: 20, windowMs: 60_000 },
   /** sign in / sign up attempts per IP */
-  auth: { limit: 10, windowMs: 15 * 60_000 },
+  // Per network, not per person: friends signing up on one wifi share this allowance.
+  auth: { limit: 40, windowMs: 15 * 60_000 },
   /** odds/parse requests (cached or not) per user, on top of the AI daily cap */
   lines: { limit: 20, windowMs: 60_000 },
   /** voice-to-bet parses (POST /api/voice-bet) per user per hour; a global daily cap sits on top (lib/voice/limits.ts) */
-  voice: { limit: 20, windowMs: 60 * 60_000 },
+  voice: { limit: 40, windowMs: 60 * 60_000 },
   /** audio uploads (POST /api/transcribe) per user per hour */
   transcribe: { limit: 20, windowMs: 60 * 60_000 },
 } as const;

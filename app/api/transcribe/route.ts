@@ -5,11 +5,15 @@ import { getCurrentUser } from "@/lib/auth";
 import { aiEnabled } from "@/lib/env";
 import { checkSameOrigin } from "@/lib/security";
 import { VOICE_USER_LIMIT_COPY, voiceGate } from "@/lib/voice/limits";
+import { VOICE_TEXT_MAX } from "@/lib/voice/types";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-/** ~60s of compressed speech fits well under this. */
+/**
+ * The upload bound. The client records speech at a low bitrate (components/create/use-recorder.ts),
+ * so this holds well over ten minutes of talking; hosts cap request bodies near this size anyway.
+ */
 const MAX_AUDIO_BYTES = 5 * 1024 * 1024;
 
 const noStore = { "cache-control": "no-store" };
@@ -21,7 +25,7 @@ const unavailable = (code: "no_key" | "daily_cap" | "ai_daily_limit", status: 50
  * POST multipart/form-data { audio: Blob } -> 200 { text }
  *
  * Speech to text for browsers without SpeechRecognition: the client records with MediaRecorder
- * (up to ~60s, 5MB) and uploads the clip. The audio goes to OpenAI through lib/ai/openai.ts and is
+ * (several minutes of speech, 5MB) and uploads the clip. The audio goes to OpenAI through lib/ai/openai.ts and is
  * never stored or logged; the key never leaves the server.
  *
  * Errors are `{ error, code?, fallback? }`:
@@ -42,7 +46,7 @@ export const POST = withSafeRoute("POST /api/transcribe", async function post(re
   if (gate === "global_cap") return unavailable("daily_cap");
 
   const len = Number(req.headers.get("content-length") ?? 0);
-  if (len > MAX_AUDIO_BYTES + 64 * 1024) return NextResponse.json({ error: "That clip is too long. Keep it under a minute." }, { status: 413 });
+  if (len > MAX_AUDIO_BYTES + 64 * 1024) return NextResponse.json({ error: "That recording is too big to send. Stop a little sooner and add the rest in a second take." }, { status: 413 });
 
   let file: File | null = null;
   try {
@@ -53,15 +57,16 @@ export const POST = withSafeRoute("POST /api/transcribe", async function post(re
     return NextResponse.json({ error: "Bad upload" }, { status: 400 });
   }
   if (!file || file.size === 0) return NextResponse.json({ error: "No audio in the upload" }, { status: 400 });
-  if (file.size > MAX_AUDIO_BYTES) return NextResponse.json({ error: "That clip is too long. Keep it under a minute." }, { status: 413 });
+  if (file.size > MAX_AUDIO_BYTES) return NextResponse.json({ error: "That recording is too big to send. Stop a little sooner and add the rest in a second take." }, { status: 413 });
   if (file.type && !/^(audio|video)\/(webm|ogg|mp4|mpeg|mp3|m4a|x-m4a|wav|x-wav|aac)\b/i.test(file.type))
     return NextResponse.json({ error: "Unsupported audio format" }, { status: 415 });
 
-  const r = await transcribeAudio(file, { userId: user.id });
+  // A long description takes longer to transcribe; the route allows 60 seconds.
+  const r = await transcribeAudio(file, { userId: user.id, timeoutMs: 50_000 });
   if (!r.ok) {
     if (r.reason === "disabled") return unavailable("no_key");
     if (r.reason === "rate_limited") return unavailable("ai_daily_limit", 429);
     return NextResponse.json({ error: "Couldn't hear that. Try again or type it." }, { status: 502, headers: noStore });
   }
-  return NextResponse.json({ text: r.text.slice(0, 1200) }, { status: 200, headers: noStore });
+  return NextResponse.json({ text: r.text.slice(0, VOICE_TEXT_MAX) }, { status: 200, headers: noStore });
 });

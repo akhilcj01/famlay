@@ -12,7 +12,7 @@ export default defineConfig({
   test: {
     include: ["tests/**/*.test.ts"],
     globalSetup: ["tests/global-setup.ts"],
-    env: { DATABASE_URL: "file:./test.db", OPENAI_API_KEY: "" },
+    env: { DATABASE_URL: "file:./test.db", OPENAI_API_KEY: "", SCORES_FEED: "off" },
     testTimeout: 20_000,
     hookTimeout: 60_000,
     fileParallelism: false,

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { VOICE_TEXT_MAX } from "./voice/types";
 
 /**
  * Browser speech-to-text for the line composer (DIRECTION §3.3), via the Web Speech API
@@ -37,6 +38,15 @@ function recognitionCtor(): RecognitionCtor | null {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
+/**
+ * Capture runs until the user stops it. These are safety nets only, far past any real description:
+ * the same character bound the server uses, a mic left on for half an hour, and about two minutes
+ * of unbroken silence (the browser ends a silent session every several seconds; each is one round).
+ */
+const MAX_SPOKEN_CHARS = VOICE_TEXT_MAX;
+const MAX_SESSION_MS = 30 * 60_000;
+const MAX_SILENT_ROUNDS = 15;
+
 export type SpeechError = "denied" | "no-speech" | "failed";
 
 /** Copy for each capture error (§3.3 Listening / Errors). */
@@ -56,10 +66,20 @@ export function useSpeech({ onText }: { onText: (full: string) => void }) {
 
   useEffect(() => {
     setSupported(recognitionCtor() !== null);
-    return () => rec.current?.abort();
+    return () => {
+      want.current = false;
+      rec.current?.abort();
+    };
   }, []);
 
+  // Capture runs until the user stops it. Browsers end a recognition session on their own after a
+  // pause (or after about a minute), so while `want` is set we start the next session straight away
+  // and keep everything heard so far.
+  const want = useRef(false);
+  const startedAt = useRef(0);
+
   const stop = useCallback(() => {
+    want.current = false;
     rec.current?.stop();
   }, []);
 
@@ -67,35 +87,63 @@ export function useSpeech({ onText }: { onText: (full: string) => void }) {
     const Ctor = recognitionCtor();
     if (!Ctor) return;
     rec.current?.abort();
-    const r = new Ctor();
-    r.lang = typeof navigator !== "undefined" ? navigator.language || "en-US" : "en-US";
-    r.interimResults = true;
-    r.continuous = false; // the browser ends capture after a pause in speech
-    r.maxAlternatives = 1;
-    const prefix = base.trim() ? `${base.trim()} ` : "";
-    let heard = false;
-    r.onresult = (e) => {
-      let said = "";
-      for (let i = 0; i < e.results.length; i++) said += e.results[i][0].transcript;
-      if (said.trim()) heard = true;
-      onTextRef.current((prefix + said.trim()).slice(0, 280));
+    want.current = true;
+    startedAt.current = Date.now();
+    let heardAny = false;
+    let silentRounds = 0;
+
+    const begin = (prefixText: string) => {
+      const r = new Ctor();
+      r.lang = typeof navigator !== "undefined" ? navigator.language || "en-US" : "en-US";
+      r.interimResults = true;
+      r.continuous = true;
+      r.maxAlternatives = 1;
+      const prefix = prefixText.trim() ? `${prefixText.trim()} ` : "";
+      let full = prefixText.trim();
+      let heard = false;
+      r.onresult = (e) => {
+        let said = "";
+        for (let i = 0; i < e.results.length; i++) said += e.results[i][0].transcript;
+        if (said.trim()) {
+          heard = true;
+          heardAny = true;
+        }
+        full = (prefix + said.trim()).slice(0, MAX_SPOKEN_CHARS);
+        onTextRef.current(full);
+      };
+      r.onerror = (e) => {
+        if (rec.current !== r) return;
+        if (e.error === "no-speech" || e.error === "aborted") return; // a pause is not an error; keep listening
+        want.current = false;
+        setError(e.error === "not-allowed" || e.error === "service-not-allowed" ? "denied" : "failed");
+      };
+      r.onend = () => {
+        if (rec.current !== r) return; // an older, aborted session
+        silentRounds = heard ? 0 : silentRounds + 1;
+        // Still wanted: carry on in a fresh session. Only a long silence or a forgotten mic ends it.
+        if (want.current && silentRounds < MAX_SILENT_ROUNDS && Date.now() - startedAt.current < MAX_SESSION_MS && full.length < MAX_SPOKEN_CHARS) {
+          try {
+            begin(full);
+            return;
+          } catch {
+            // fall through and finish
+          }
+        }
+        want.current = false;
+        rec.current = null;
+        setListening(false);
+        if (!heardAny) setError((prev) => prev ?? "no-speech");
+      };
+      rec.current = r;
+      r.start();
     };
-    r.onerror = (e) => {
-      if (rec.current !== r) return;
-      setError(e.error === "not-allowed" || e.error === "service-not-allowed" ? "denied" : e.error === "no-speech" ? "no-speech" : e.error === "aborted" ? null : "failed");
-    };
-    r.onend = () => {
-      if (rec.current !== r) return; // an older, aborted session
-      rec.current = null;
-      setListening(false);
-      if (!heard) setError((prev) => prev ?? "no-speech");
-    };
-    rec.current = r;
+
     setError(null);
     try {
-      r.start();
+      begin(base);
       setListening(true);
     } catch {
+      want.current = false;
       setListening(false);
       setError("failed");
     }

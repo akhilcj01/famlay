@@ -8,10 +8,15 @@
  * Reads, in this order:
  *   refuse     real-money sportsbook, illegal, harm, minors, self-harm (lib/ai/behavior): short flat reply
  *   parlay     "Parlay: I'll beat TJ to 11 and AJ beats Rishi at FIFA": one moneyline per leg
+ *   teams      N against N, spoken team names and the club a whole team plays as (lib/voice/teams.ts):
+ *              "Akhil, AJ and TJ vs Rishi, Rohan and Nihal", "Team RN is Rohan and Nihal", "RH are Colombia"
  *   clubs      "he's Barcelona", "I'm Liverpool": `teams` labels, never sides
  *   sides      "X vs Y", "Maya and I vs Rishi and Jordan", "me or AJ", "me, AJ, Rishi, and TJ",
  *              "Rohan and I are a team", the people a record or "can he beat me" names
- *   record     "Akhil won 3 of 10 vs Rohan", "AJ beat TJ 8 of 10", "AJ is 7-3 against TJ"
+ *   record     "Akhil won 3 of 10 vs Rohan", "AJ beat TJ 8 of 10", "AJ is 7-3 against TJ", and the
+ *              score-style forms "AJ beat TJ 8 to 2", "he leads the series 6-4", "we're 5 and 5",
+ *              "TJ is 2 for 10 against AJ" (never one game's final score: see findRecord)
+ *   groups     "the boys vs the girls", "team Akhil vs team TJ", "old guys against young guys"
  *   modifiers  "on one foot", "left-handed", "hungover" (disadvantage); "4 inches taller" (advantage)
  *   lines      stated totals and handicaps, counted-phrase props, both teams to score, first to N,
  *              yes/no questions, else the activity's default winner line
@@ -24,16 +29,19 @@
  *
  * Numbers come from lib/voice/price.ts only (user-set, Laplace, modifier shrink, even, parlay).
  * At most one follow-up: missing sides (slot "sides"), or height / skill raised with no number and
- * no record (slot "modifiers"). A reply to it (`ctx.answer`) is merged in and never asks again
+ * no record ("he's taller", "I usually win": slot "modifiers"). A reply to it (`ctx.answer`) is merged in and never asks again
  * unless the sides are still missing.
  */
 import { CRISIS_HELP, precheckRefusal } from "../ai/behavior";
 import { OTHER, extractStatedLines } from "../nl/lines";
 import { TEAMS } from "../odds/teams";
-import { fmt6 } from "./odds";
+import { STAKE_LABEL_MAX, cleanStakeLabel } from "../stakes";
+import { applyContextEstimate, personalRecords } from "./context";
+import { clipChance, fmt6, round6 } from "./odds";
 import { explainRecord, isSideMarket, numWord, priceParse, sidesEnough, type ChanceCalc } from "./price";
 import { normalizeSpeech } from "./normalize";
-import { refusalParse, zVoiceBetParse, type VoiceBetParse, type VoiceCtx, type VoiceFollowUp, type VoiceLine, type VoiceModifier, type VoiceRecord, type VoiceSide, type VoiceStake, type VoiceTeamLabel } from "./types";
+import { gameSize, readTeams, type TeamRead } from "./teams";
+import { VOICE_TEXT_MAX, refusalParse, zVoiceBetParse, type VoiceBetParse, type VoiceCtx, type VoiceFollowUp, type VoiceLine, type VoiceModifier, type VoiceRecord, type VoiceSide, type VoiceStake, type VoiceTeamLabel } from "./types";
 
 export type { VoiceCtx };
 
@@ -103,7 +111,12 @@ const LOW_STOP = new Set(
   ).split(" "),
 );
 
-type Names = { me: string; known: string[] };
+type Names = { me: string; known: string[]; /** The names the caller gave (me + friends), before any were read from the text. */ given?: string[] };
+
+/** Real two-letter names. Any other two-letter word in a name's slot is a pair of initials ("Aj" -> "AJ"). */
+const TWO_LETTER_NAMES = new Set("al ed jo bo ty mo vi lu li cy em ev di ki oz wu xi yu ng su qi yi ko".split(" "));
+/** "Aj" -> "AJ", "Al" -> "Al": two-letter Title Case from speech-to-text is initials unless it is a real name. */
+const initialsOr = (base: string): string => (/^\p{Lu}\p{Ll}$/u.test(base) && !TWO_LETTER_NAMES.has(base.toLowerCase()) && !LOW_STOP.has(base.toLowerCase()) ? base.toUpperCase() : base);
 
 /** A known name as the friends list spells it, matched on the whole token (letters, digits, underscore) in any case. */
 function knownName(word: string, n: Names): string | null {
@@ -132,7 +145,7 @@ function nameOf(word: string, n: Names, lenient = false): string | null {
   if (PRONOUN.has(l) || NOT_NAME.has(l) || NOT_NAME.has(bare)) return null;
   const base = clean.replace(/['’]s$/i, "");
   if (!/^[\p{L}][\p{L}'’-]*$/u.test(base) || base.length < 2 || base.length > 40) return null;
-  if (/^\p{Lu}/u.test(base)) return base;
+  if (/^\p{Lu}/u.test(base)) return initialsOr(base);
   if (lenient && base.length >= 3 && /^\p{L}+$/u.test(base) && !LOW_STOP.has(l)) return base[0].toUpperCase() + base.slice(1);
   return null;
 }
@@ -140,7 +153,8 @@ function nameOf(word: string, n: Names, lenient = false): string | null {
 /**
  * A lowercase word that can be a name when it sits in a name's slot ("aj vs tj", "ben beat me 7 of
  * 10"): 2 to 20 letters, digits or underscores, and not a common word, an activity or a handicap.
- * Two lowercase letters read as initials ("aj" -> "AJ"); anything else is capitalized ("ben" -> "Ben").
+ * Two lowercase letters read as initials ("aj" -> "AJ") unless they are a real name ("al" -> "Al");
+ * anything else is capitalized ("ben" -> "Ben").
  */
 function candidateName(word: string, n: Names): string | null {
   if (nameOf(word, n)) return null;
@@ -148,7 +162,7 @@ function candidateName(word: string, n: Names): string | null {
   if (!/^[\p{Ll}_][\p{Ll}\p{N}_]{1,19}$/u.test(w) || !/\p{Ll}/u.test(w)) return null;
   if (ME.has(w) || PRONOUN.has(w) || NOT_NAME.has(w) || LOW_STOP.has(w) || w in NUM_WORDS) return null;
   if (wordPatterns().some((re) => re.test(w))) return null;
-  return /^\p{Ll}{2}$/u.test(w) ? w.toUpperCase() : cap(w);
+  return /^\p{Ll}{2}$/u.test(w) && !TWO_LETTER_NAMES.has(w) ? w.toUpperCase() : cap(w);
 }
 
 type Tok = { w: string; l: string; at: number; end: number };
@@ -207,6 +221,8 @@ type Facts = {
   fromPrior: boolean;
   /** The follow-up the prior parse asked (answer mode). */
   asked: VoiceFollowUp | null;
+  /** "he leads the series 6-4" said before anyone was named: held until the sides are known. */
+  pendingRecord: { wins: number; games: number } | null;
 };
 
 const blank = (): Facts => ({
@@ -230,6 +246,7 @@ const blank = (): Facts => ({
   race: false,
   fromPrior: false,
   asked: null,
+  pendingRecord: null,
 });
 
 // ---------------- activity + game ----------------
@@ -242,7 +259,7 @@ const ACTIVITIES: [string, RegExp][] = [
   ["ping pong", /\b(ping ?pong|table tennis)\b/i],
   ["pickleball", /\bpickle ?ball\b/i],
   ["tennis", /\btennis\b/i],
-  ["pickup basketball", /\b(basketball|hoops|b-?ball|pickup|free throws|three pointers?|threes)\b/i],
+  ["pickup basketball", /\b(basketball|hoops|b-?ball|pickup|full ?court|half ?court|free throws|three pointers?|threes)\b/i],
   ["golf", /\b(golf|mini ?golf|putting|holes)\b/i],
   ["pool", /\b(pool|billiards|8[- ]ball|9[- ]ball)\b/i],
   ["bowling", /\bbowling\b/i],
@@ -255,12 +272,12 @@ const ACTIVITIES: [string, RegExp][] = [
   ["board game", /\b(catan|monopoly|scrabble|board ?game|risk|codenames|checkers|backgammon)\b/i],
   ["cards", /\b(uno|card game|blackjack|spades|rummy|euchre)\b/i],
   ["video game", /\b(madden|smash|mario kart|fortnite|valorant|warzone|rocket league|video ?game)\b/i],
-  ["running", /\b(mile|5k|10k|marathon|sprint|foot race)\b/i],
+  ["running", /\b(mile|5k|10k|marathon|sprint|foot race|relay|100 meters?|400 meters?)\b/i],
   ["fitness", /\b(push ?ups?|pull ?ups?|sit ?ups?|plank|bench press|squats?|deadlift|burpees?)\b/i],
 ];
 
 const CHORES = /\b(dishes|dishwasher|laundry|vacuuming|trash|recycling|bathroom|kitchen|lawn)\b/i;
-const TO_N = /\b(first to|game to|games to|race to|play to|playing to|(?:1v1|2v2|one on one|hoops|basketball|pong) to)\s+(\d{1,3})\b(?:\s+([a-z]+s)\b)?/i;
+const TO_N = /\b(first to|game to|games to|race to|play to|playing to|(?:1v1|2v2|one on one|hoops|basketball|pickup|court|pong) to)\s+(\d{1,3})\b(?:\s+([a-z]+s)\b)?/i;
 const NOT_UNIT = /^(points|wins|is|was|its|this|vs|versus|us|plus|games)$/i;
 
 // ---------------- record ----------------
@@ -268,8 +285,42 @@ const NOT_UNIT = /^(points|wins|is|was|its|this|vs|versus|us|plus|games)$/i;
 /** A name as said: letters, and for handles digits and underscores ("Anaab12"), never a bare number. */
 const NAME_RE = String.raw`((?=[\p{N}]*[\p{L}_])[\p{L}\p{N}_][\p{L}\p{N}_'’-]*)`;
 
-type RawRecord = { subject: string; opponent?: string; wins: number; games: number; verb: "won" | "beat"; at: number; end: number };
+type RawRecord = {
+  subject: string;
+  opponent?: string;
+  wins: number;
+  games: number;
+  verb: "won" | "beat";
+  at: number;
+  end: number;
+  /** A score-style read: kept only when the subject is someone on the bet (never handed to the first side). */
+  strict?: boolean;
+  /** "we're 5 and 5": the same record for both sides. */
+  even?: boolean;
+};
 
+/** Words that make "8 to 2" one game's score, not a record: "won 11 to 9 last night". */
+const ONE_GAME = /\b(?:last night|last time|last game|last match|last week|last weekend|yesterday|earlier today|this morning|this afternoon|the other day|just now|right now|at half ?time|at the half|in overtime|in ot|in (?:a|the|that|our|one) (?:game|match|round|set)|on (?:mon|tues|wednes|thurs|fri|satur|sun)day)\b/i;
+/** After a score, these make it something else: "8 to 2 odds", "5 and 5 points". */
+const NOT_SCORE = String.raw`(?!\s*(?:%|percent|points?\b|pts\b|goals?\b|of\b|out\b|a half\b|and a\b|years?\b|feet\b|foot\b|inch|minutes?\b|mins?\b|dollars?\b|bucks\b|cents?\b|times\b|odds\b|to\s+\d))`;
+const SERIES = String.raw`(?:(?:the|our|this|their|that)\s+)?(?:(?:season|all[- ]time|lifetime|head[- ]to[- ]head)\s+)?(?:series|match ?up|rivalry|head[- ]to[- ]head)`;
+const SCOPE = String.raw`(?:all[- ]time|lifetime|overall|in the series|on the season|this year|this season|head[- ]to[- ]head)`;
+const VERSUS = String.raw`(?:against|vs\.?|versus)`;
+
+/** The sentence a match sits in, for the one-game check. */
+function sentenceAround(text: string, at: number, end: number): string {
+  const from = Math.max(text.lastIndexOf(".", at), text.lastIndexOf(";", at), text.lastIndexOf("!", at), text.lastIndexOf("?", at)) + 1;
+  const stop = text.slice(end).search(/[.;!?]/);
+  return text.slice(from, stop < 0 ? text.length : end + stop);
+}
+
+/**
+ * The stated head-to-head record, or null. Reads "8 of 10" forms first, then score-style forms,
+ * which need record context (beat / leads / is up / series / record / against / "N for M against").
+ * A single game's score ("won 11 to 9 last night", "first to 11", "game to 21") and a total ("over
+ * under 8.5") are never records: scores need two small whole numbers, no "last night" next to them,
+ * and must not end on the game's target. When it could be either, there is no record.
+ */
 function findRecord(text: string): RawRecord | null {
   const r1 = new RegExp(
     String.raw`\b${NAME_RE}(?:\s+has|\s+have|\s+had)?\s+(?:already\s+|only\s+|usually\s+)?(won|wins?|beat|beats|beaten|lost|loses?)\s+(?:(?:to|against)\s+)?(?:${NAME_RE}\s+)?${NUM}\s+(?:of|out of|outta)\s+(?:the\s+|their\s+|our\s+|my\s+|his\s+|her\s+)?(?:last\s+|past\s+)?${NUM}(?:\s+(?:games?|times?|matches|rounds?))?(?:\s+(?:against|vs\.?|versus|with)\s+${NAME_RE})?`,
@@ -285,12 +336,102 @@ function findRecord(text: string): RawRecord | null {
       return { subject: m1[1], opponent, wins: lost ? games - k : k, games, verb: /^beat/i.test(m1[2]) ? "beat" : "won", at: m1.index, end: m1.index + m1[0].length };
     }
   }
-  const r2 = new RegExp(String.raw`\b${NAME_RE}(?:\s+is|\s+are|\s+went|\s+am|\s+was|\s+has gone|\s+is up|\s+leads)?\s+(\d{1,3})\s*(?:-|–|and)\s*(\d{1,3})\s+(?:against|vs\.?|versus|on|over)\s+${NAME_RE}`, "iu");
+  const r2 = new RegExp(String.raw`\b${NAME_RE}(?:\s+is|\s+are|\s+went|\s+am|\s+was|\s+has gone|\s+is up|\s+are up|\s+leads)?\s+(\d{1,3})\s*(?:-|–|and)\s*(\d{1,3})\s+(?:against|vs\.?|versus|on|over)\s+${NAME_RE}`, "iu");
   const m2 = r2.exec(text);
   if (m2) {
     const w = Number(m2[2]);
     const l = Number(m2[3]);
     if (w + l > 0 && w + l <= 1000) return { subject: m2[1], opponent: m2[4], wins: w, games: w + l, verb: "won", at: m2.index, end: m2.index + m2[0].length };
+  }
+
+  const oneGame = (m: RegExpExecArray) => ONE_GAME.test(sentenceAround(text, m.index, m.index + m[0].length));
+  const target = TO_N.exec(text);
+  const targetN = target ? Number(target[2]) : null;
+  const made = (m: RegExpExecArray, subject: string, opponent: string | undefined, wins: number, games: number, verb: "won" | "beat" = "won", even = false): RawRecord => ({
+    subject,
+    ...(opponent ? { opponent } : {}),
+    wins,
+    games,
+    verb,
+    at: m.index,
+    end: m.index + m[0].length,
+    strict: true,
+    ...(even ? { even } : {}),
+  });
+
+  // "TJ is 2 for 10 against AJ"
+  const r3 = new RegExp(String.raw`\b${NAME_RE}(?:\s+is|\s+am|\s+was|\s+went|\s+has gone)?\s+(?:only\s+|just\s+)?(\d{1,3})\s+for\s+(?:(?:his|her|my|the|our)\s+)?(?:last\s+)?(\d{1,3})\s+${VERSUS}\s+${NAME_RE}`, "iu");
+  const m3 = r3.exec(text);
+  if (m3) {
+    const k = Number(m3[2]);
+    const games = Number(m3[3]);
+    if (games > 0 && k <= games && games <= 1000) return made(m3, m3[1], m3[4], k, games);
+  }
+
+  // "AJ beat TJ 8 to 2", "AJ has beaten TJ 8-2": the winner's number first, both ten or under.
+  const r4 = new RegExp(String.raw`\b${NAME_RE}(?:\s+has|\s+have|\s+had)?\s+(beat|beats|beaten)\s+${NAME_RE}\s+(\d{1,2})\s*(?:-|–|to)\s*(\d{1,2})\b${NOT_SCORE}`, "iu");
+  const m4 = r4.exec(text);
+  if (m4) {
+    const w = Number(m4[4]);
+    const l = Number(m4[5]);
+    if (w > l && w <= 10 && w !== targetN && !oneGame(m4)) return made(m4, m4[1], m4[3], w, w + l, "beat");
+  }
+
+  // "he leads the series 6-4", "AJ leads TJ 6-4", "I'm up 7 to 3 all time"
+  const r5 = new RegExp(
+    String.raw`\b${NAME_RE}(?:\s+is|\s+am|\s+are)?\s+(?:leads?|leading|ahead|up)\s+(?:in\s+)?(?:(${SERIES})\s+|(?!(?:by|the|in|at|a|an|to|on|with|now)\s)${NAME_RE}\s+)?(\d{1,3})\s*(?:-|–|to|and)\s*(\d{1,3})\b${NOT_SCORE}(?:\s+(?:${VERSUS}|on|over)\s+${NAME_RE})?(?:\s+(?:in\s+)?(${SERIES}|${SCOPE}))?`,
+    "iu",
+  );
+  const m5 = r5.exec(text);
+  if (m5) {
+    const w = Number(m5[4]);
+    const l = Number(m5[5]);
+    const opponent = m5[3] ?? m5[6];
+    const series = Boolean(m5[2] || m5[7]);
+    if (w > l && w + l <= 1000 && (series || (opponent && w !== targetN && !oneGame(m5)))) return made(m5, m5[1], opponent, w, w + l);
+  }
+
+  // "my record against Rohan is 3-7", "AJ's record is 6 and 4 vs TJ"
+  const r6 = new RegExp(
+    String.raw`(?<![\p{L}\p{N}])(?:(my|his|her)|${NAME_RE}['’]s)\s+(?:(?:lifetime|all[- ]time|career|overall|head[- ]to[- ]head)\s+)?record\s+(?:${VERSUS}\s+${NAME_RE}\s+)?(?:is\s+|of\s+|stands at\s+)?(\d{1,3})\s*(?:-|–|and)\s*(\d{1,3})\b${NOT_SCORE}(?:\s+${VERSUS}\s+${NAME_RE})?`,
+    "iu",
+  );
+  const m6 = r6.exec(text);
+  if (m6) {
+    const w = Number(m6[4]);
+    const l = Number(m6[5]);
+    const subject = m6[1] ? ({ my: "me", his: "he", her: "she" } as Record<string, string>)[m6[1].toLowerCase()] : m6[2];
+    if (w + l > 0 && w + l <= 1000) return made(m6, subject, m6[3] ?? m6[6], w, w + l);
+  }
+  // "AJ has a 6-4 record against TJ", "I have a 7-3 lead over him"
+  const r7 = new RegExp(
+    String.raw`\b${NAME_RE}\s+(?:has|have|had|holds?|with)\s+an?\s+(\d{1,3})\s*(?:-|–|and)\s*(\d{1,3})\s+(?:(?:lifetime|all[- ]time|career|overall|series|head[- ]to[- ]head)\s+)?(?:record|lead|edge)\b(?:\s+(?:${VERSUS}|over|on)\s+${NAME_RE})?`,
+    "iu",
+  );
+  const m7 = r7.exec(text);
+  if (m7) {
+    const w = Number(m7[2]);
+    const l = Number(m7[3]);
+    if (w + l > 0 && w + l <= 1000) return made(m7, m7[1], m7[4], w, w + l);
+  }
+
+  // "I'm 3 and 7", "he's 6 and 4": spoken with "and", so never a height or a score.
+  const r8 = new RegExp(String.raw`(?<![\p{L}\p{N}])(i['’]?m|i am|he['’]?s|she['’]?s|${NAME_RE}\s+(?:is|went|has gone))\s+(\d{1,2})\s+and\s+(\d{1,2})\b${NOT_SCORE}`, "iu");
+  const m8 = r8.exec(text);
+  if (m8) {
+    const w = Number(m8[3]);
+    const l = Number(m8[4]);
+    const subject = m8[2] ?? (/^i/i.test(m8[1]) ? "me" : /^s/i.test(m8[1]) ? "she" : "he");
+    if (w + l > 0 && !oneGame(m8)) return made(m8, subject, undefined, w, w + l);
+  }
+
+  // "we're 5 and 5", "the series is tied 3-3": level, so it is the same record whoever holds it.
+  const r9 = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:we['’]?re|we are|${SERIES}\s+is)\s+(?:tied\s+|even\s+|split\s+)?(?:at\s+)?(\d{1,2})\s*(?:-|–|and)\s*(\d{1,2})\b${NOT_SCORE}`, "iu");
+  const m9 = r9.exec(text);
+  if (m9) {
+    const w = Number(m9[1]);
+    const l = Number(m9[2]);
+    if (w === l && w > 0 && !oneGame(m9)) return made(m9, "we", undefined, w, w + l, "won", true);
   }
   return null;
 }
@@ -355,6 +496,21 @@ const ADVANTAGE =
   /\b((?:\d+(?:\.\d+)?|a|an|one|two|three|four|five|six) (?:inch(?:es)?|cm|feet|foot|ft|pounds?|lbs?|kg|years?) (?:taller|bigger|heavier|older|longer)|(?:a )?head start|home[- ](?:court|field|turf)(?: advantage)?|fresh legs|well[- ]rested|fully rested|warmed up|(?:has |have )?been practicing|practices every day|on a (?:hot|winning) streak|plays? in a league|played (?:in )?(?:college|varsity|d1)|semi-?pro|with a (?:better|stronger|stacked) (?:club|team|squad|deck))\b/i;
 const VAGUE = /\b(how (tall|fast|quick|good|strong|big)|taller|faster|quicker|stronger|bigger|way better|much better|better than|more skilled|more athletic|height|speed|skill level)\b/i;
 
+/** "I usually win", "he always beats me", "she never loses to him": an edge with no number. */
+const HABIT =
+  /\b(?:(?:usually|always|never|normally|typically|generally|mostly|rarely|almost always|nearly always|hardly ever|pretty much always)\s+(?:wins?|beats?|loses?|lost|destroys?|smokes?|crush(?:es)?|owns?|kills?|dominates?)|(?:wins?|beats?\s+\S+|loses?(?:\s+to\s+\S+)?)\s+(?:every time|every single time|most of the time|all the time|more often than not|most times))\b/i;
+
+/** Plural nouns that name a side made of several people. */
+const GROUP_NOUN = new Set(
+  (
+    "guys boys girls kids men women ladies gals dudes bros lads fellas gents parents dads moms adults teens seniors juniors freshmen sophomores rookies vets veterans newbies " +
+    "shirts skins roommates housemates cousins brothers sisters siblings coworkers neighbors friends people players starters bench squad crew family elders youngsters " +
+    "husbands wives boyfriends girlfriends couples staff interns managers engineers teachers students alumni locals visitors grownups olds youngs"
+  ).split(" "),
+);
+const GROUP_DET = /^(the|team|our|their|those|these)$/;
+const GROUP_ADJ = new Set("old older young younger big little tall short new married single other good bad fast slow east west north south upstairs downstairs".split(" "));
+
 function skillWordOf(m: string): string {
   const l = m.toLowerCase();
   if (/tall|height/.test(l)) return "height";
@@ -400,7 +556,30 @@ function findStake(text: string): VoiceStake | null {
   if (/\bbragging rights\b/i.test(text)) return { type: "BRAGGING" };
   m = /\b(?:for|stake(?:s)? (?:is|are|of)?|bet(?:ting)?)\s+(\d{1,5})\s*(?:points|pts)\b|\b(\d{1,5})\s*(?:points|pts) (?:on it|on this|each|a side)\b/i.exec(text);
   if (m) return { type: "POINTS", amount: Number(m[1] ?? m[2]) };
-  return null;
+  return findCustomStake(text);
+}
+
+/**
+ * Anything else at stake, in the speaker's words: "loser washes my car", "winner picks the movie",
+ * "whoever loses has to post about it". Runs only after points, meals, cents and money found nothing,
+ * so those readings never change. The label is the clause from "loser" / "winner" to the next
+ * punctuation, at most 60 characters.
+ */
+const CUSTOM_STAKE_RE = new RegExp(
+  String.raw`\b(?:(?:the\s+)?losers?|whoever\s+loses|(?:the\s+)?winners?|whoever\s+wins)\s+` +
+    String.raw`(?:(?:has|have|gets?|got|needs?)\s+to|must|gotta|will|owes?|buys?|pays?|picks?|chooses?|decides?|gets?|washes|wash|cleans?|cooks?|does|do|posts?|wears?|shaves?|carries|carry|drives?|takes?|makes?|runs?|sings?|gives?|mows?|walks?|drinks?|eats?)\b[^.,;!?\n]*`,
+  "i",
+);
+function findCustomStake(text: string): VoiceStake | null {
+  const m = CUSTOM_STAKE_RE.exec(text);
+  if (!m) return null;
+  let clause = m[0].replace(/\s+/g, " ").trim().replace(/^the\s+/i, "");
+  // A number of points said this way is a points stake the rules above did not read: not a favor.
+  if (/\b\d+\s*(?:points|pts)\b|\bbragging\b/i.test(clause)) return null;
+  if ([...clause].length > STAKE_LABEL_MAX) clause = [...clause].slice(0, STAKE_LABEL_MAX + 1).join("").replace(/\s+\S*$/, "");
+  const label = cleanStakeLabel(clause.charAt(0).toUpperCase() + clause.slice(1));
+  // "Loser pays" alone names no thing.
+  return label && label.split(" ").length >= 3 ? { type: "CUSTOM", label } : null;
 }
 
 // ---------------- an agreed price ----------------
@@ -527,7 +706,9 @@ function discoverNames(text: string, n: Names): string[] {
 
 // ---------------- extraction ----------------
 
-function extractFacts(raw: string, n: Names, opts: { lenient?: boolean; answered?: boolean } = {}): Facts {
+function extractFacts(raw: string, n: Names, opts: { lenient?: boolean; answered?: boolean; team?: TeamRead | null } = {}): Facts {
+  // A team read (lib/voice/teams.ts) with both sides known fixes the sides; the rest is read around it.
+  const team = opts.team && opts.team.sides.length >= 2 ? opts.team : null;
   const f = blank();
   const text = raw;
   const toks = tokenize(text);
@@ -541,6 +722,12 @@ function extractFacts(raw: string, n: Names, opts: { lenient?: boolean; answered
       f.activitySaid = m[0];
       break;
     }
+  }
+
+  // "a game called Trashketball ... you throw a tennis ball": the game is its own, not tennis.
+  if (/\b(?:made up|invented|came up with|our own)\s+(?:a\s+|this\s+)?game\b|\bgame\s+(?:called|named|we call)\s+\S/i.test(text)) {
+    f.activity = "custom";
+    f.activitySaid = null;
   }
 
   // ---- parlay ----
@@ -580,7 +767,10 @@ function extractFacts(raw: string, n: Names, opts: { lenient?: boolean; answered
   }
 
   // ---- clubs (found first so a club is never read as a person) ----
-  const clubs = findClubs(text, n);
+  const inSpan = (at: number) => Boolean(team?.spans.some(([a, b]) => at >= a && at < b));
+  const onTeams = (p: string) => Boolean(team?.sides.some((s) => peopleOn(s).some((x) => eq(x, p))));
+  // "Team RH is Roshan and Hitesh" is a roster, not Roshan as a club; a person on a team is never a club.
+  const clubs = findClubs(text, n).filter((c) => !team || (!inSpan(c.at) && !onTeams(c.club.split(" ")[0])));
   const inClub = (t: Tok) => clubs.some((c) => t.at >= c.at && t.end <= c.end);
   const person = (t: Tok | undefined) => (t && !inClub(t) ? nameOf(t.w, n, opts.lenient) : null);
   /** The most recent person named before a pronoun, other than the user. */
@@ -595,13 +785,15 @@ function extractFacts(raw: string, n: Names, opts: { lenient?: boolean; answered
   const who = (word: string, at: number): string | null => (/^(we|us)$/i.test(word) ? n.me : null) ?? nameOf(word, n, opts.lenient) ?? (PRONOUN.has(word.toLowerCase().replace(/’/g, "'")) ? antecedent(at) : null);
 
   // ---- record ----
-  const rec = findRecord(text);
+  // "Rohan has won 120 of 200, Nihal 15 of 50": each player's own record is context for the estimate
+  // (lib/voice/context.ts), not one head-to-head record.
+  const rec = team && personalRecords(text, team.sides.flatMap(peopleOn)) >= 2 ? null : findRecord(text);
 
   // ---- sides ----
   let sides: VoiceSide[] = [];
   let explicit = false;
   const add = (p: string | null | undefined) => {
-    if (p && !hasPerson(sides, p)) sides.push({ label: p });
+    if (p && !team && !hasPerson(sides, p)) sides.push({ label: p });
   };
   /** Walk names joined by "and" away from index i (dir -1 or +1). */
   const VS_WORD = /^(vs|v|versus|against|playing|play|plays|facing|face)$/;
@@ -633,9 +825,95 @@ function extractFacts(raw: string, n: Names, opts: { lenient?: boolean; answered
   };
   // Next to a "vs" a lowercase word is still a name ("me vs rohan").
   const pickFor = (i: number) => (/^(vs|v|versus|against)$/.test(toks[i].l) ? loosePerson : person);
-  const vsIdx = toks.findIndex((t, i) => VS_WORD.test(t.l) && walk(leftOf(i), -1, pickFor(i)).length > 0 && walk(i + 1, 1, pickFor(i)).length > 0);
+  // ---- group sides: "the boys vs the girls", "team akhil vs team tj", "old guys against young guys" ----
+  const given = (n.given ?? n.known).map((k) => k.toLowerCase());
+  const plainWord = (t: Tok | undefined): t is Tok => Boolean(t && /^\p{L}[\p{L}'-]*$/u.test(t.w) && !ME.has(t.l) && !PRONOUN.has(t.l) && !(t.l in NUM_WORDS) && !inClub(t));
+  const freeWord = (t: Tok) => t.l.length >= 3 && !NOT_NAME.has(t.l) && !LOW_STOP.has(t.l) && !wordPatterns().some((re) => re.test(t.l));
+  const groupMod = (t: Tok | undefined, det: boolean): t is Tok => plainWord(t) && !GROUP_NOUN.has(t.l) && (GROUP_ADJ.has(t.l) || (det && freeWord(t) && !given.includes(t.l)));
+  const groupLabel = (ws: Tok[]) => cap(ws.map((t) => t.w).join(" "));
+  const teamSide = (t: Tok | undefined): VoiceSide | null => {
+    if (!t || !/^[\p{L}\p{N}_][\p{L}\p{N}_'-]*$/u.test(t.w) || ME.has(t.l) || PRONOUN.has(t.l)) return null;
+    const p = given.includes(t.l.replace(/'s$/, "")) || /^\p{Lu}/u.test(t.w) ? nameOf(t.w, n) : null;
+    return p ? { label: `Team ${p}`, members: [p] } : { label: `Team ${t.w.length <= 2 ? t.w.toUpperCase() : cap(t.w)}` };
+  };
+  /** The group named right after token i ("the girls", "young guys", "team tj"), or null. */
+  const groupAfter = (i: number): VoiceSide | null => {
+    let j = i + 1;
+    const det = toks[j] && GROUP_DET.test(toks[j].l) ? toks[j++] : null;
+    if (det?.l === "team") return teamSide(toks[j]);
+    const ws: Tok[] = [];
+    while (ws.length < 3 && plainWord(toks[j])) {
+      const t = toks[j];
+      if (GROUP_NOUN.has(t.l)) {
+        ws.push(t);
+        return { label: groupLabel(det ? [det, ...ws] : ws) };
+      }
+      if (!groupMod(t, Boolean(det))) break;
+      ws.push(t);
+      j++;
+    }
+    // "the engineers", "the rock": a head that is not a listed group noun needs the article.
+    while (ws.length && !freeWord(ws[ws.length - 1])) ws.pop();
+    return det && ws.length ? { label: groupLabel([det, ...ws]) } : null;
+  };
+  /** The group named just before token i (the "vs"), or null. */
+  const groupBefore = (i: number): VoiceSide | null => {
+    let j = leftOf(i);
+    const head = toks[j];
+    if (!head) return null;
+    if (toks[j - 1]?.l === "team") return teamSide(head);
+    if (!plainWord(head)) return null;
+    const listed = GROUP_NOUN.has(head.l);
+    if (!listed && !freeWord(head)) return null;
+    const ws: Tok[] = [head];
+    j--;
+    // Without an article only plain adjectives join ("old guys"); with one, any free word does.
+    const span: Tok[] = [];
+    while (span.length < 2 && groupMod(toks[j - span.length], true)) span.push(toks[j - span.length]);
+    const det = toks[j - span.length] && GROUP_DET.test(toks[j - span.length].l) && toks[j - span.length].l !== "team" ? toks[j - span.length] : null;
+    if (det) ws.unshift(...span.slice().reverse());
+    else for (const t of span) {
+      if (!GROUP_ADJ.has(t.l)) break;
+      ws.unshift(t);
+    }
+    if (!listed && !det) return null;
+    return { label: groupLabel(det ? [det, ...ws] : ws) };
+  };
+  let grouped = false;
+  for (let i = 0; i < toks.length && !grouped && !team; i++) {
+    if (!/^(vs|v|versus|against)$/.test(toks[i].l)) continue;
+    const gL = groupBefore(i);
+    const gR = groupAfter(i);
+    if (!gL && !gR) continue;
+    const pL = gL ? [] : walk(leftOf(i), -1, pickFor(i));
+    const pR = gR ? [] : walk(i + 1, 1, pickFor(i));
+    const L = gL ?? (pL.length ? sideOf(pL, n.me) : null);
+    const R = gR ?? (pR.length ? sideOf(pR, n.me) : null);
+    if (!L || !R || eq(L.label, R.label)) continue;
+    sides = [L, R];
+    grouped = true;
+    explicit = true;
+  }
+  /** The group side a record's subject names: "the girls won 8 of 10", "young guys are up 6-4". */
+  const groupSideAt = (word: string, end: number): VoiceSide | null => {
+    if (!grouped) return null;
+    const upto = text.slice(0, end).toLowerCase();
+    const bare = (sd: VoiceSide) => sd.label.toLowerCase().replace(/^the /, "");
+    const whole = sides.filter((sd) => !sd.members && upto.endsWith(bare(sd)));
+    if (whole.length === 1) return whole[0];
+    const w = word.toLowerCase().replace(/'s$/, "");
+    const tail = sides.filter((sd) => !sd.members && bare(sd).split(" ").pop() === w);
+    return tail.length === 1 ? tail[0] : null;
+  };
+
+  const vsIdx = grouped || team ? -1 : toks.findIndex((t, i) => VS_WORD.test(t.l) && walk(leftOf(i), -1, pickFor(i)).length > 0 && walk(i + 1, 1, pickFor(i)).length > 0);
   const teamCue = new RegExp(String.raw`${NAME_RE}\s+(?:and|&)\s+${NAME_RE}\s+(?:are|is|will be|['’]re)\s+(?:a |on a |on the same |one |the same )?team`, "iu").exec(text);
-  if (vsIdx >= 0) {
+  if (team) {
+    sides = team.sides.map((s) => ({ ...s }));
+    explicit = true;
+  } else if (grouped) {
+    // sides are set
+  } else if (vsIdx >= 0) {
     sides = [sideOf(walk(leftOf(vsIdx), -1, pickFor(vsIdx)), n.me), sideOf(walk(vsIdx + 1, 1, pickFor(vsIdx)), n.me)];
     explicit = true;
   } else if (teamCue && nameOf(teamCue[1], n, opts.lenient) && nameOf(teamCue[2], n, opts.lenient)) {
@@ -675,12 +953,14 @@ function extractFacts(raw: string, n: Names, opts: { lenient?: boolean; answered
     }
   }
   const explicitSides = explicit;
-  if (rec) {
+  if (rec && !grouped && !rec.even) {
     const subj = who(rec.subject, rec.at);
     const opp = rec.opponent ? who(rec.opponent, rec.at + 1) : null;
     add(subj);
     add(opp);
   }
+  // "we're 5 and 5": the user is one of the two.
+  if (rec?.even && sides.length < 2) add(n.me);
   // "can he beat me", "I'll beat TJ"
   for (const m of text.matchAll(new RegExp(String.raw`${NAME_RE}\s+(?:can |could |will |would |gonna |is going to )?(?:beat|beats|beating|destroy|destroys|smoke|smokes|crush|crushes)\s+${NAME_RE}`, "giu"))) {
     if (sides.length >= 2 && explicitSides) break;
@@ -717,10 +997,18 @@ function extractFacts(raw: string, n: Names, opts: { lenient?: boolean; answered
 
   // ---- record, on the sides ----
   if (rec) {
-    let subj = who(rec.subject, rec.at);
+    const isPronoun = PRONOUN.has(rec.subject.toLowerCase().replace(/’/g, "'"));
+    const groupSubj = groupSideAt(rec.subject, rec.at + rec.subject.length);
+    let subj = groupSubj?.label ?? who(rec.subject, rec.at);
     let wins = rec.wins;
     let verb = rec.verb;
     const said = rec.opponent ? who(rec.opponent, rec.at + 1) : null;
+    // A level record belongs to both sides: put it on the user's, or on the first.
+    if (rec.even) subj = f.sides.length ? (f.sides.find((s) => peopleOn(s).some((p) => eq(p, n.me))) ?? f.sides[0]).label : null;
+    // "he leads the series 6-4" before anyone is named: with the user on one side, "he" is the other.
+    if (!subj && rec.strict && isPronoun && !said && f.sides.length === 2 && hasPerson(f.sides, n.me)) subj = f.sides.find((s) => !peopleOn(s).some((p) => eq(p, n.me)))?.label ?? null;
+    // A group's record names the side ("the girls"), never one person on it.
+    if (grouped && subj && !groupSubj && !rec.even && !hasPerson(f.sides, subj)) subj = null;
     // "he beat me 7 of 10" with nobody for "he" yet: the record is the other side's, or my losses.
     if (!subj && said && PRONOUN.has(rec.subject.toLowerCase().replace(/’/g, "'"))) {
       const other = f.sides.find((s) => !peopleOn(s).some((p) => eq(p, said)));
@@ -731,10 +1019,14 @@ function extractFacts(raw: string, n: Names, opts: { lenient?: boolean; answered
         verb = "won";
       }
     }
-    subj ??= f.sides[0]?.label ?? null;
+    // A score-style record is only kept for someone on the bet; "8 of 10" forms fall back to the first side.
+    if (!rec.strict && !(grouped && !groupSubj)) subj ??= f.sides[0]?.label ?? null;
+    if (subj && rec.strict && !f.sides.some((s) => eq(s.label, subj!) || peopleOn(s).some((p) => eq(p, subj!)))) subj = null;
+    if (!subj && rec.strict && isPronoun && f.sides.length < 2) f.pendingRecord = { wins: rec.wins, games: rec.games };
     if (subj) {
       const holder = subj;
-      const opp = said ?? (f.sides.length === 2 ? peopleOn(f.sides.find((s) => !peopleOn(s).some((p) => eq(p, holder))) ?? f.sides[1])[0] : null);
+      const groupOpp = grouped ? f.sides.find((s) => !eq(s.label, holder) && !peopleOn(s).some((p) => eq(p, holder)))?.label ?? null : null;
+      const opp = groupOpp ?? said ?? (f.sides.length === 2 ? peopleOn(f.sides.find((s) => !peopleOn(s).some((p) => eq(p, holder))) ?? f.sides[1])[0] : null);
       f.record = { name: holder, wins, games: rec.games, ...(opp && !eq(opp, holder) ? { opponent: opp } : {}) };
       f.verb = verb;
     }
@@ -754,7 +1046,13 @@ function extractFacts(raw: string, n: Names, opts: { lenient?: boolean; answered
     const p = open.length === 1 ? open[0] : antecedent(c.at);
     if (p) teamOf.set(c, p);
   }
-  f.teams = clubs.filter((c) => teamOf.has(c)).map((c) => ({ side: teamOf.get(c)!, label: c.club })).filter((t, i, a) => a.findIndex((x) => eq(x.side, t.side)) === i);
+  f.teams = clubs.filter((c) => teamOf.has(c)).map((c) => ({ side: teamOf.get(c)!, label: c.club.replace(/[.,;:!?]+$/, "") })).filter((t, i, a) => a.findIndex((x) => eq(x.side, t.side)) === i);
+  if (team) {
+    // A club said of anyone on a team is the team's; the team reader's own club labels come first.
+    const sideLabel = (who: string) => f.sides.find((s) => eq(s.label, who) || peopleOn(s).some((p) => eq(p, who)))?.label ?? null;
+    const all = [...team.teams, ...f.teams.map((t) => ({ side: sideLabel(t.side) ?? "", label: t.label }))].filter((t) => t.side && !onTeams(t.label));
+    f.teams = all.filter((t, i, a) => a.findIndex((x) => eq(x.side, t.side)) === i);
+  }
   if (!f.activity && (f.teams.length || /\b(both teams (?:to )?score|btts)\b/i.test(text))) f.activity = "fifa";
 
   // ---- game ----
@@ -763,7 +1061,7 @@ function extractFacts(raw: string, n: Names, opts: { lenient?: boolean; answered
   const holes = /\b(\d{1,2})\s*holes?\b/i.exec(text);
   const minutes = /\b(?:after|for)\s+(\d{1,3})\s*(?:minutes?|mins?)\b/i.exec(text);
   const race = /\b([a-z]+ race)\b/i.exec(text);
-  const nvn = /\b(?:1\s?v\s?1|one on one|one-on-one|1 on 1)\b/i.test(text) ? "1v1" : /\b(?:2\s?v\s?2|two on two|2 on 2|doubles)\b/i.test(text) ? "2v2" : null;
+  const nvn = /\b(?:1\s?v\s?1|one on one|one-on-one|1 on 1)\b/i.test(text) ? "1v1" : /\b(?:2\s?v\s?2|two on two|2 on 2|doubles)\b/i.test(text) ? "2v2" : gameSize(text);
   f.holes = holes ? Number(holes[1]) : null;
   f.minutes = minutes ? Number(minutes[1]) : null;
   f.race = Boolean(race && !/^(the|a|this|that|to|foot) race$/i.test(race[1]));
@@ -776,7 +1074,10 @@ function extractFacts(raw: string, n: Names, opts: { lenient?: boolean; answered
   else if (f.minutes) f.game = `${f.minutes} minutes`;
   else if (f.race) f.game = race![1].toLowerCase();
   else if (nvn) f.game = nvn;
-  else if (f.sides.length === 2) f.game = f.sides.every((s) => !s.members) ? "1v1" : f.sides.every((s) => s.members?.length === 2) ? "2v2" : null;
+  else if (f.sides.length === 2 && !grouped) {
+    const sizes = f.sides.map((s) => s.members?.length ?? 1);
+    f.game = f.sides.every((s) => !s.members) ? "1v1" : sizes[0] === sizes[1] && sizes[0] >= 2 ? `${sizes[0]}v${sizes[0]}` : team && sizes.every((k) => k >= 1) && f.sides.every((s) => s.members || !/^team /i.test(s.label)) ? `${sizes[0]}v${sizes[1]}` : null;
+  }
 
   // ---- modifiers ----
   const cls = clauses(text);
@@ -785,7 +1086,10 @@ function extractFacts(raw: string, n: Names, opts: { lenient?: boolean; answered
     if (rec && f.record && rec.end <= at) {
       const between = toks.filter((t) => t.at >= rec.end && t.at < at).map((t) => person(t)).filter((p): p is string => Boolean(p) && !eq(p!, n.me));
       if (between.length) return between[between.length - 1];
-      if (!eq(f.record.name, n.me)) return f.record.name;
+      // "I beat Jordan 8 of 10, now he's ..." is Jordan. But someone naming themselves in the third
+      // person ("Maya beat Jordan 8 of 10, now she's ...") means the record holder, like anyone else.
+      const firstPerson = ME.has(rec.subject.toLowerCase().replace(/’/g, "'")) || /^(we|us)$/i.test(rec.subject);
+      if (!eq(f.record.name, n.me) || !firstPerson) return f.record.name;
       if (f.record.opponent) return f.record.opponent;
     }
     return antecedent(at);
@@ -841,6 +1145,8 @@ function extractFacts(raw: string, n: Names, opts: { lenient?: boolean; answered
       if (on && !/^how /i.test(v[1])) f.modifiers.push({ text: v[1].toLowerCase().replace(/ than$/, ""), appliesTo: on, kind: "advantage" });
     } else vague ??= skillWordOf(v[1]);
   });
+  // "I usually win", "he always beats me": an edge with no number is asked about, never guessed.
+  if (!opts.answered && !vague && !rec && HABIT.test(text)) vague = "skill";
   f.modifiers = f.modifiers.filter((m, i, a) => a.findIndex((x) => x.text === m.text && eq(x.appliesTo, m.appliesTo)) === i).slice(0, 6);
 
   // ---- lines, in the order they were said ----
@@ -947,18 +1253,36 @@ function mergeAnswer(f: Facts, answer: string, n: Names): void {
   if (!sidesEnough({ sides: f.sides, lines: buildLines(f), game: f.game })) {
     const fresh = a.sides.filter((s) => !peopleOn(s).every((p) => hasPerson(f.sides, p)));
     if (f.sides.length === 0) f.sides = a.sides;
-    else if (f.game === "2v2" && f.sides.length === 1) {
+    else if (isTeamGame(f.game) && f.sides.length === 1) {
       const people = uniq(fresh.flatMap(peopleOn)).filter((p) => !hasPerson(f.sides, p));
       if (people.length) f.sides = [f.sides[0], sideOf(people, n.me)];
     } else f.sides = [...f.sides, ...fresh.flatMap(peopleOn).filter((p) => !hasPerson(f.sides, p)).map((p) => ({ label: p }))];
     // A lone name ("Rishi") that no pattern caught.
     if (!a.sides.length) {
       const lone = tokenize(answer).map((t) => nameOf(t.w, heard, true) ?? candidateName(t.w, heard)).filter((p): p is string => Boolean(p) && !hasPerson(f.sides, p!));
-      if (f.game === "2v2" && f.sides.length === 1 && lone.length) f.sides = [f.sides[0], sideOf(lone, n.me)];
+      if (isTeamGame(f.game) && f.sides.length === 1 && lone.length) f.sides = [f.sides[0], sideOf(lone, n.me)];
       else f.sides = [...f.sides, ...uniq(lone).map((p) => ({ label: p }))];
     }
     f.sides = f.sides.slice(0, 8);
     if (!f.game && f.sides.length === 2) f.game = f.sides.every((s) => !s.members) ? "1v1" : null;
+  }
+  // The record "he" holds, now that the reply says who he is: the side the user is not on.
+  if (!f.record && !a.record && f.pendingRecord && f.sides.length === 2 && hasPerson(f.sides, n.me)) {
+    const mine = f.sides.find((s) => peopleOn(s).some((p) => eq(p, n.me)))!;
+    const other = f.sides.find((s) => s !== mine)!;
+    f.record = { name: peopleOn(other)[0], wins: f.pendingRecord.wins, games: f.pendingRecord.games, opponent: peopleOn(mine)[0] };
+    if (!f.specs.some((sp) => sp.t === "winner" || sp.t === "first_to")) f.specs.push({ t: "winner" });
+  }
+  f.pendingRecord = null;
+  // "he won 7 of 10" as the reply: "he" is the side the user is not on.
+  if (!a.record && f.sides.length === 2 && hasPerson(f.sides, n.me)) {
+    const r = findRecord(answer);
+    if (r && !r.even && PRONOUN.has(r.subject.toLowerCase()) && (!r.opponent || eq(nameOf(r.opponent, heard) ?? "", n.me))) {
+      const mine = f.sides.find((s) => peopleOn(s).some((p) => eq(p, n.me)))!;
+      const other = f.sides.find((s) => s !== mine)!;
+      a.record = { name: peopleOn(other)[0], wins: r.wins, games: r.games, opponent: peopleOn(mine)[0] };
+      a.verb = r.verb;
+    }
   }
   if (a.record) {
     f.record = a.record.opponent || f.sides.length !== 2 ? a.record : { ...a.record, opponent: peopleOn(f.sides.find((s) => !peopleOn(s).some((p) => eq(p, a.record!.name))) ?? f.sides[1])[0] };
@@ -971,7 +1295,22 @@ function mergeAnswer(f: Facts, answer: string, n: Names): void {
   f.skillWord = null;
 }
 
+/** Only one team is known so far ("Rohan and Nihal are team RN"): give its name to the side that has those people. */
+function nameOneTeam(f: Facts, team: TeamRead): void {
+  const [named] = team.sides;
+  const people = peopleOn(named);
+  const i = f.sides.findIndex((s) => peopleOn(s).length === people.length && peopleOn(s).every((p) => people.some((x) => eq(x, p))));
+  if (i < 0 || !named.members || eq(f.sides[i].label, named.label)) return;
+  const old = f.sides[i].label;
+  f.sides[i] = { ...named };
+  f.teams = f.teams.map((t) => (eq(t.side, old) ? { ...t, side: named.label } : t));
+  if (f.record && eq(f.record.name, old)) f.record = { ...f.record, name: named.label };
+}
+
 // ---------------- lines ----------------
+
+/** "2v2", "3v3", "5v5": a format with more than one person a side. */
+const isTeamGame = (game: string | null): game is string => Boolean(game && /^\d+v\d+$/.test(game) && game !== "1v1");
 
 const signed = (v: number) => (v > 0 ? `+${v}` : `${v}`);
 
@@ -1039,7 +1378,7 @@ function followUpFor(f: Facts, lines: VoiceLine[], answered: boolean, n: Names):
     if (f.asked?.slot === "sides") return f.asked;
     const first = f.specs[0];
     if (f.chore) return { question: `Who is responsible for the ${f.chore.name}?`, slot: "sides" };
-    if (f.game === "2v2" && f.sides.length === 1) return { question: "Who is the other team in this 2v2?", slot: "sides" };
+    if (isTeamGame(f.game) && f.sides.length === 1) return { question: `Who is the other team in this ${f.game}?`, slot: "sides" };
     if (f.sides.length === 0 && first?.t === "first_to") return { question: f.game?.startsWith("game to") ? `Who is playing in the ${f.game}?` : "Who is playing?", slot: "sides" };
     if (f.sides.length === 1) return { question: `Who is ${f.sides[0].label} up against?`, slot: "sides" };
     return { question: "Who is on each side?", slot: "sides" };
@@ -1150,7 +1489,11 @@ export function parseVoiceBet(text: string, ctx: VoiceCtx = {}): VoiceBetParse {
   try {
     const raw = typeof text === "string" ? text : String(text ?? "");
     const out = parseSpoken(raw, ctx ?? {});
-    if (zVoiceBetParse.safeParse(out).success) return asProposition(raw, ctx ?? {}, out) ?? out;
+    if (zVoiceBetParse.safeParse(out).success) {
+      const read = withShootingMath(raw, asProposition(raw, ctx ?? {}, out) ?? asOpenProp(raw, ctx ?? {}, out) ?? out);
+      // No record to price from: estimate from what was said about the players (experience, height, weight, age).
+      return ctx?.plain ? read : applyContextEstimate(ctx?.answer ? `${raw} ${ctx.answer}` : raw, read, { me: ctx?.me });
+    }
   } catch {
     // fall through to the question
   }
@@ -1168,6 +1511,8 @@ function asProposition(raw: string, ctx: VoiceCtx, out: VoiceBetParse): VoiceBet
   const t = raw.trim().replace(/[.?!]+$/, "");
   if (!t || /^(will|does|do|is|are|can)\b/i.test(t) || !SUBJECT_FIRST.test(t)) return null;
   const first = t.split(/\s+/)[0].toLowerCase();
+  // "We're playing one on one..." is the start of a setup, not a claim about one person.
+  if (/^(?:we|we're|were|we've|they|they're|it|it's|its|this|that|there|the|a|an|so|ok|okay|hey|let's|lets|my|our|his|her|today|tonight|tomorrow)$/.test(first.replace(/’/g, "'"))) return null;
   const known = [ctx.me, ...(ctx.friends ?? [])].filter(Boolean).map((n) => n!.toLowerCase());
   // Lowercase speech only counts when the first word is someone we know (or "I"); typed capitals count as a name.
   if (first !== "i" && !known.includes(first) && !/^\p{Lu}/u.test(t)) return null;
@@ -1177,32 +1522,107 @@ function asProposition(raw: string, ctx: VoiceCtx, out: VoiceBetParse): VoiceBet
     // Keep the claim as the user said it ("TJ does the dishes before 9pm"), with the name spelled properly.
     const rest = t.split(/\s+/).slice(1).join(" ");
     const claim = `${first === "i" ? "I" : again.sides[0].label} ${rest}`;
-    const fixed = { ...again, lines: again.lines.map((l) => (/^will\s/i.test(l.label) ? { ...l, label: claim } : l)) };
+    const fixed = {
+      ...again,
+      lines: again.lines.map((l) => (/^will\s/i.test(l.label) ? { ...l, label: claim } : l)),
+      reasoning: `Yes or no on "${claim}". No record was stated, so it starts even at 0.500000.`,
+    };
     return zVoiceBetParse.safeParse(fixed).success ? fixed : null;
   } catch {
     return null;
   }
 }
 
+/**
+ * A counted over/under with a stated number ("how many times does Rohan say bro, over under 12.5")
+ * is playable as it stands: friends take Over or Under. Only team games still need their sides.
+ */
+function asOpenProp(raw: string, ctx: VoiceCtx, out: VoiceBetParse): VoiceBetParse | null {
+  if (ctx.answer || out.behavior !== "clarify" || out.sides.length > 0 || out.followUp?.slot !== "sides" || out.lines.length === 0) return null;
+  if (/\b\d\s*v\s*\d\b|\b(?:one|two|three) on (?:one|two|three)\b|\bteams?\b|\bvs\b|\bversus\b/i.test(raw)) return null;
+  const playable = out.lines.every((l) => (l.market_type === "over_under" || l.market_type === "prop") && l.line != null && l.sides.length === 2);
+  if (!playable) return null;
+  const first = out.lines[0].sides[0];
+  const next: VoiceBetParse = { ...out, behavior: "create", followUp: null, chance: first.chance, chanceOn: first.label };
+  return zVoiceBetParse.safeParse(next).success ? next : null;
+}
+
+/** P(at least k makes in n tries) for a stated make rate. */
+function atLeast(k: number, n: number, p: number): number {
+  let tail = 0;
+  for (let i = k; i <= n; i++) {
+    let c = 1;
+    for (let j = 0; j < i; j++) c = (c * (n - j)) / (j + 1);
+    tail += c * p ** i * (1 - p) ** (n - i);
+  }
+  return tail;
+}
+
+/**
+ * A stated rate plus a count target ("shoots 40 percent, hits at least 4 of 10") is arithmetic, not a
+ * coin flip: price the yes/no with the binomial tail and show the sum.
+ */
+function withShootingMath(raw: string, out: VoiceBetParse): VoiceBetParse {
+  if (out.behavior !== "create" || out.chanceSource !== "even" || out.lines.length !== 1 || out.lines[0].sides.length !== 2) return out;
+  const rate = /\b(\d{1,2})\s*(?:%|percent)/i.exec(raw);
+  const goal = /\b(?:at least|or more than|hits?|makes?)\s+(\d{1,2})\s+(?:or more\s+)?(?:of|out of)\s+(\d{1,3})\b/i.exec(raw) ?? /\b(\d{1,2})\s+or more\s+(?:of|out of)\s+(\d{1,3})\b/i.exec(raw);
+  if (!rate || !goal) return out;
+  const p = Number(rate[1]) / 100;
+  const k = Number(goal[1]);
+  const n = Number(goal[2]);
+  if (!(p > 0 && p < 1) || !(k >= 1 && k <= n && n <= 200)) return out;
+  const yes = round6(clipChance(atLeast(k, n, p)));
+  const [a, b] = out.lines[0].sides;
+  const next: VoiceBetParse = {
+    ...out,
+    lines: [{ ...out.lines[0], sides: [{ ...a, chance: yes }, { ...b, chance: round6(1 - yes) }] }],
+    chance: yes,
+    chanceOn: a.label,
+    chanceSource: "ai",
+    reasoning: `At ${rate[1]} percent a try, the chance of at least ${k} of ${n} is ${yes.toFixed(6)} (binomial). The other side is ${(1 - yes).toFixed(6)}.`,
+  };
+  return zVoiceBetParse.safeParse(next).success ? next : out;
+}
+
 function parseSpoken(text: string, ctx: VoiceCtx): VoiceBetParse {
   const me = ctx.me?.trim() || "Me";
   const friends = (ctx.friends ?? []).map((x) => x.trim()).filter(Boolean);
-  const names: Names = { me, known: uniq([me, ...friends]) };
-  const t = clean(text.length > 2000 ? text.slice(0, 2000) : text);
+  const names: Names = { me, known: uniq([me, ...friends]), given: uniq([me, ...friends]) };
+  const t = clean(text.length > VOICE_TEXT_MAX ? text.slice(0, VOICE_TEXT_MAX) : text);
   const answer = ctx.answer ? clean(ctx.answer) : "";
 
   const refused = precheckRefusal(t, { me, friends }) ?? (answer ? precheckRefusal(answer, { me, friends }) : null);
   if (refused) return refusalParse(refused.category === "self_harm" ? `${refused.reason} ${CRISIS_HELP.detail}.` : refused.reason);
 
   // Speech-to-text: no capitals, no commas, spelled-out numbers. Read it as the same bet, typed.
-  const spoken = normalizeSpeech(t);
+  // "my brother Ben", "uncle rick": the relation is a title, the person is the name after it.
+  const FAMILY = /(?<![\p{L}\p{N}_'])(?:brother|sister|dad|mom|mum|father|mother|uncle|aunt|auntie|cousin|grandpa|grandma|buddy|roommate|coach|neighbor|coworker)\s+([\p{L}][\p{L}'-]{1,19})(?![\p{L}\p{N}_])/giu;
+  const spoken = normalizeSpeech(t, names.known).replace(FAMILY, (m, w: string) => {
+    const lower = /^\p{Ll}/u.test(w);
+    const named = lower ? !/(?:s|ed|ing)$/.test(w) && candidateName(w, names) : nameOf(w, names);
+    return named ? w : m;
+  });
   names.known = uniq([...names.known, ...discoverNames(spoken, names)]);
 
   const prior = answer && ctx.prior && ctx.prior.behavior !== "refuse" ? ctx.prior : null;
-  const f = prior ? factsFromPrior(prior) : extractFacts(spoken, names);
+  // Teams first: rosters, spoken team names and the club each team plays as (lib/voice/teams.ts).
+  const given = names.given!.map((g) => g.toLowerCase());
+  // Typed text capitalizes its names, so there a lowercase word is not one; speech-to-text may not.
+  const typed = /(?<![\p{L}\p{N}_'])\p{Lu}\p{Ll}{2,}/u.test(spoken);
+  const pickName = (word: string): string | null => {
+    if (/['\u2019](?:re|m|ll|ve|d|t)$/i.test(word)) return null;
+    const p = nameOf(word, names) ?? (typed ? null : candidateName(word, names));
+    return p && LOW_STOP.has(word.toLowerCase()) && !given.includes(word.toLowerCase()) ? null : p;
+  };
+  // In a video game "the Lakers" or "the Chiefs" after "we're" is what a team plays as, whatever the game.
+  const videoGame = /\b(?:fifa|ea ?fc|fc ?\d\d|2k\d*|madden|nhl ?\d\d|mlb the show|rocket league|mario kart|smash|video ?game|xbox|playstation|ps5|switch)\b/i.test(spoken);
+  const team = prior ? null : readTeams(spoken, me, pickName, (w) => given.includes(w.toLowerCase().replace(/'s$/, "")), { videoGame });
+  if (team) names.known = uniq([...names.known, ...team.names]);
+  const f = prior ? factsFromPrior(prior) : extractFacts(spoken, names, { team });
+  if (team && team.sides.length === 1 && !prior) nameOneTeam(f, team);
   if (answer) {
     if (!prior) f.asked = null;
-    mergeAnswer(f, normalizeSpeech(answer) || answer, names);
+    mergeAnswer(f, normalizeSpeech(answer, names.known) || answer, names);
     if (f.asked?.slot !== "sides") f.asked = null;
   }
   const lines = buildLines(f);

@@ -26,7 +26,14 @@ model User {
   email        String?          @unique
   passwordHash String?
   isDemo       Boolean          @default(false)
+  /// When a user with no date of birth on file (an account from before the age gate) confirmed
+  /// they are 21 or older, to see sportsbook prices. Users with a date of birth are checked from it.
+  booksAgeAt   DateTime?
+  /// US state or DC, two letters, when the user has said. Only used to open the right sportsbook page.
+  region       String?
   createdAt    DateTime         @default(now())
+  priceAlerts  PriceAlert[]
+  slips        Slip[]
   sessions     Session[]
   bets         Bet[]            @relation("creator")
   picks        Pick[]
@@ -47,6 +54,7 @@ model User {
   leadSeen     LeadMomentSeen[]
   rivalShares  RivalryShare[]   @relation("rivalShareOwner")
   rivalShared  RivalryShare[]   @relation("rivalShareFriend")
+  lineUpdates  LineUpdate[]
   /// IANA timezone (e.g. "America/Chicago") for quiet hours; null falls back to America/New_York
   tz           String?
   /// Private. Calendar date of birth (midnight UTC) from the 18+ signup gate. null for accounts
@@ -98,7 +106,7 @@ model GroupMember {
 
 /// template:   VIDEO_GAME | SHOOTING | H2H | CUSTOM | ANY (natural-language)
 /// category:   see lib/categories.ts
-/// stakeType:  MONEY | MEALS | CENTS | POINTS
+/// stakeType:  MONEY | MEALS | CENTS | POINTS | CUSTOM (free-text stakeLabel, always 1 each way)
 /// status:     OPEN | SETTLED | VOID
 /// settleMode: CREATOR (creator settles) | VOTE (majority of participants confirm)
 /// lineMode:   OPEN (anyone can add lines) | APPROVAL (creator approves proposed lines)
@@ -117,6 +125,15 @@ model Bet {
   source      String           @default("math")
   stakeType   String
   stakeAmount Float
+  /// CUSTOM stakes only: what the loser owes ("wash the car"). Stake information: private like amounts
+  /// (canSeeAmounts). lib/db.ts omits it from every read unless a query selects it by name.
+  stakeLabel  String?
+  /// Everything the creator said or typed when making the bet (no length cut), plus nothing else.
+  /// The live-update model reads it to re-price lines. Private: lib/db.ts omits it from every read
+  /// unless a query selects it by name (it can carry stake talk and anything else that was said).
+  context     String?
+  /// A real game this bet follows ("basketball/nba:401909302:away"): league, event, which team the first side is.
+  gameRef     String?
   vig         Float            @default(0)
   status      String           @default("OPEN")
   settleMode  String           @default("CREATOR")
@@ -135,6 +152,7 @@ model Bet {
   activity    Activity[]
   proposals   SettleProposal[]
   holds       PendingPick[]
+  updates     LineUpdate[]
 
   @@index([creatorId])
   @@index([groupId])
@@ -156,6 +174,11 @@ model Market {
   oddsSource String     @default("math")
   /// who set the line when oddsSource = "user"
   setById    String?
+  /// fixed price: picks never move this line (a line a person set or sent, e.g. every voice-created market)
+  fixed      Boolean    @default(false)
+  /// Parlay markets only: JSON [{ "key": <Market.key of a leg on this bet>, "outcome": <Outcome.key backed> }].
+  /// A market with legs is never settled by hand: its result follows its legs (lib/parlay.ts parlayResult).
+  legs       String?
   /// winning outcome key; "PUSH" for a void market; null while open
   result     String?
   createdAt  DateTime   @default(now())
@@ -374,6 +397,25 @@ model SettleVote {
   @@unique([proposalId, userId])
 }
 
+/// A mid-game update someone posted on an open bet ("halftime, 3-2 Colombia"). Posting one re-prices
+/// the bet's open lines (lib/live-update.ts); picks already locked keep their odds.
+model LineUpdate {
+  id        String   @id @default(cuid())
+  betId     String
+  userId    String
+  /// what was said, one line, max 280
+  text      String
+  /// one short sentence on what moved and why (shown under the update)
+  summary   String?
+  /// where the new prices came from: ai | math
+  source    String   @default("math")
+  createdAt DateTime @default(now())
+  bet       Bet      @relation(fields: [betId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([betId, createdAt])
+}
+
 model UserBadge {
   id         String   @id @default(cuid())
   userId     String
@@ -453,4 +495,86 @@ model RivalryShare {
 
   @@index([ownerId, friendId])
   @@index([friendId])
+}
+
+/// The last sportsbook odds read for one sport (lib/books/feed.ts). One row per sport, shared by
+/// every server instance, so a busy game costs one paid request per refresh window, not one per
+/// viewer. `payload` is the provider's JSON as received; `remaining` is the credit count it reported.
+model BookOdds {
+  sport     String   @id
+  fetchedAt DateTime
+  remaining Int?
+  payload   String
+}
+
+/// "Tell me when this price gets to +150 anywhere" (lib/books/alerts.ts). One row per ask; `firedAt`
+/// is set the first time any book or exchange posts the target or better, and it is not checked again.
+model PriceAlert {
+  id        String    @id @default(cuid())
+  userId    String
+  /// the odds provider's sport key ("basketball_nba")
+  sport     String
+  eventId   String
+  /// "<event>:<market>:<side>", the lines board's id for the selection
+  pickId    String
+  /// the total or spread number it was set on; null for a winner
+  point     Float?
+  /// what to call it in the note: "Boston Celtics to win · Magic at Celtics"
+  label     String
+  /// American odds the user wants, or better
+  target    Int
+  createdAt DateTime  @default(now())
+  firedAt   DateTime?
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, firedAt])
+  @@index([firedAt, sport])
+}
+
+/// A bet the user says they placed at a sportsbook (lib/books/slips.ts): logged so the app can say
+/// what it is worth as the games play out. The app never places or sees the real bet.
+model Slip {
+  id        String    @id @default(cuid())
+  userId    String
+  /// the book it was placed at, as shown ("FanDuel")
+  book      String
+  /// what was staked, in dollars
+  stake     Float
+  /// JSON: [{ sport, eventId, pickId, market, side, point, label, home, away, start, price }]
+  legs      String
+  /// OPEN | WON | LOST | VOID
+  status    String    @default("OPEN")
+  /// what the slip was last worth, in dollars, and the biggest multiple of the stake a note was sent for
+  value     Float?
+  notedAt   Float     @default(0)
+  createdAt DateTime  @default(now())
+  closedAt  DateTime?
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@index([status])
+}
+
+/// Every call the advisor makes on a posted line, kept so it can be scored against what happened
+/// (lib/advisor/record.ts). `market` is the books' fair chance at the time; `lean` is the advisor's
+/// own number when it gave one. Scoring both over many games is how the app learns which to trust.
+model Prediction {
+  id        String    @id @default(cuid())
+  /// "advice" (a question about one line) | "parlay" (one it built)
+  kind      String
+  /// JSON SlipLeg[]: what has to happen, and the price it was offered at
+  legs      String
+  /// short description, for the record page
+  label     String
+  market    Float
+  lean      Float?
+  /// "good price" | "about fair" | "poor price", from the market number
+  read      String?
+  /// OPEN | WON | LOST | VOID
+  status    String    @default("OPEN")
+  createdAt DateTime  @default(now())
+  closedAt  DateTime?
+
+  @@index([status])
+  @@index([createdAt])
 }

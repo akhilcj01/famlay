@@ -65,3 +65,18 @@ export function checkDateOfBirth(raw: string, now: Date): DobCheck {
   if (!isAdult(dob, now)) return { ok: false, error: AGE_GATE_BLOCKED };
   return { ok: true, dob };
 }
+
+/** Sportsbook prices, parlays and price advice are for 21 and over, the age most US states set for sports betting. */
+export const BOOKS_MIN_AGE = 21;
+
+/**
+ * May this person see sportsbook content? From their date of birth when there is one; an account
+ * with none (from before the age gate) has to confirm once. "no" is final until a birthday.
+ */
+export function booksAccess(u: { dateOfBirth: Date | null; booksAgeAt: Date | null }, now: Date): "yes" | "confirm" | "no" {
+  if (u.dateOfBirth && !Number.isNaN(u.dateOfBirth.getTime())) return u.dateOfBirth.getTime() <= now.getTime() && ageInYears(u.dateOfBirth, now) >= BOOKS_MIN_AGE ? "yes" : "no";
+  return u.booksAgeAt ? "yes" : "confirm";
+}
+
+/** One line shown wherever sportsbook prices are. */
+export const GAMBLING_HELP = "21+ where legal. Gambling problem? Call or text 1-800-GAMBLER.";

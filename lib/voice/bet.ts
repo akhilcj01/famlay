@@ -12,7 +12,8 @@
  *     transcript?: string;                  // what was said; stored as the bet's prompt (first 280 chars)
  *     title?: string;                       // default: voiceBetTitle(parse)
  *     groupId?: string | null;              // default null (no group, link only)
- *     stakeType?: StakeType;                // "POINTS" | "MONEY" | "MEALS" | "CENTS"; default from parse.stake
+ *     stakeType?: StakeType;                // "POINTS" | "MONEY" | "MEALS" | "CENTS" | "CUSTOM"; default from parse.stake
+ *     stakeLabel?: string;                  // CUSTOM only ("wash the car"); default from parse.stake.label
  *     stakeAmount?: number;                 // default from parse.stake, else the stake type's default
  *     settleMode?: "CREATOR" | "VOTE";      // default "CREATOR"
  *     lineMode?: "OPEN" | "APPROVAL";       // default "APPROVAL"
@@ -44,8 +45,8 @@
  * legs; the legs stay on the bet as their own markets. Clubs ride along as labels: "Akhil (Barcelona)".
  */
 import { detectCategory, type Category } from "../categories";
-import { DEFAULT_STAKE_TYPE, STAKES, type StakeType } from "../stakes";
-import type { CreateBetPayload } from "../validation";
+import { DEFAULT_STAKE_TYPE, STAKES, cleanStakeLabel, isCustomStake, type StakeType } from "../stakes";
+import { STAKE_LABEL_ERROR, type CreateBetPayload } from "../validation";
 import { parlayChance } from "./odds";
 import { withClub } from "./price";
 import type { VoiceBetParse, VoiceLine } from "./types";
@@ -54,11 +55,15 @@ export type VoiceBetOptions = {
   selected?: number[];
   parlay?: boolean;
   parlayPicks?: Record<number, number>;
+  /** Which of the selected lines are legs of the parlay (default: every selected line). */
+  parlayLegs?: number[];
   transcript?: string;
   title?: string;
   groupId?: string | null;
   stakeType?: StakeType;
   stakeAmount?: number;
+  /** CUSTOM only: what the loser owes. Falls back to the label the parse heard. */
+  stakeLabel?: string;
   settleMode?: "CREATOR" | "VOTE";
   lineMode?: "OPEN" | "APPROVAL";
   vig?: number;
@@ -150,13 +155,20 @@ export function voiceBetToCreatePayload(parse: VoiceBetParse, opts: VoiceBetOpti
   const playable = selected.filter((i) => parse.lines[i].sides.length >= 2);
   if (!playable.length) return { ok: false, error: parse.followUp?.question ?? "Add who is on each side and pick at least one line." };
 
-  const oddsSource: PayloadMarket["oddsSource"] = parse.chanceSource === "user_set" ? "user" : parse.chanceSource === "ai" ? "ai" : "math";
+  const oddsSource: PayloadMarket["oddsSource"] = parse.chanceSource === "user_set" ? "user" : parse.chanceSource === "ai" ? "ai" : parse.event ? "live" : "math";
   const markets: PayloadMarket[] = [];
-  const parlay = (opts.parlay ?? parse.game === "parlay") && playable.length >= 2;
+  // The parlay rides on the legs the creator chose; every selected line unless they narrowed it.
+  const legIdx = opts.parlayLegs ? playable.filter((i) => opts.parlayLegs!.includes(i)) : playable;
+  const parlay = (opts.parlay ?? parse.game === "parlay") && legIdx.length >= 2;
   if (parlay) {
-    const picks = playable.map((i) => parse.lines[i].sides[opts.parlayPicks?.[i] ?? 0] ?? parse.lines[i].sides[0]);
+    const picks = legIdx.map((i) => parse.lines[i].sides[opts.parlayPicks?.[i] ?? 0] ?? parse.lines[i].sides[0]);
     const p = prob(parlayChance(picks.map((s) => s.chance)));
-    const legs = playable.map((i, k) => (isSideLabel(parse.lines[i]) ? `${picks[k].label}: ${parse.lines[i].label}` : `${parse.lines[i].label} ${picks[k].label}`));
+    const legs = legIdx.map((i, k) => (isSideLabel(parse.lines[i]) ? `${picks[k].label}: ${parse.lines[i].label}` : `${parse.lines[i].label} ${picks[k].label}`));
+    const legRefs = legIdx.map((i, k) => {
+      const leg = marketFor(parse.lines[i], i, parse, oddsSource);
+      const side = leg?.outcomes[parse.lines[i].sides.indexOf(picks[k])];
+      return leg?.key && side?.key ? { key: leg.key, outcome: side.key } : null;
+    });
     markets.push({
       key: "parlay",
       kind: "custom",
@@ -167,6 +179,8 @@ export function voiceBetToCreatePayload(parse: VoiceBetParse, opts: VoiceBetOpti
         { key: "no", label: "Any leg misses", prob: 1 - p },
       ],
       oddsSource,
+      // What it rides on (leg market key + side key), so its result follows its legs (lib/parlay.ts).
+      ...(legRefs.every((l) => l != null) ? { legs: legRefs.filter((l) => l != null) } : {}),
     });
   }
   for (const i of playable) {
@@ -183,7 +197,11 @@ export function voiceBetToCreatePayload(parse: VoiceBetParse, opts: VoiceBetOpti
   const said = parse.stake;
   const stakeType: StakeType = opts.stakeType ?? (said && said.type !== "BRAGGING" ? said.type : DEFAULT_STAKE_TYPE);
   const saidAmount = said && said.type === stakeType && said.amount && said.amount > 0 ? said.amount : undefined;
-  const stakeAmount = opts.stakeAmount && opts.stakeAmount > 0 ? opts.stakeAmount : (saidAmount ?? STAKES[stakeType].defaultAmount);
+  const custom = isCustomStake(stakeType);
+  const stakeAmount = custom ? 1 : opts.stakeAmount && opts.stakeAmount > 0 ? opts.stakeAmount : (saidAmount ?? STAKES[stakeType].defaultAmount);
+  // A custom stake is its text: what the creator typed, else what the parse heard. No text, no bet.
+  const stakeLabel = custom ? cleanStakeLabel(opts.stakeLabel ?? (said?.type === "CUSTOM" ? said.label : undefined)) : null;
+  if (custom && !stakeLabel) return { ok: false, error: STAKE_LABEL_ERROR };
 
   // One "why" row per sentence; decimals like 0.650000 are not sentence ends.
   const why = parse.reasoning
@@ -198,13 +216,16 @@ export function voiceBetToCreatePayload(parse: VoiceBetParse, opts: VoiceBetOpti
     payload: {
       title,
       input: { template: "ANY", prompt: (transcript || title).slice(0, 280), participants, category },
-      markets: markets.slice(0, 12),
+      // Every voice line is fixed-price: the creator saw these numbers on the ticket and pressed Send,
+      // so picks never move them (Market.fixed), whatever the chanceSource.
+      markets: markets.slice(0, 12).map((m) => ({ ...m, fixed: true })),
       why,
       research: null,
       source: parse.chanceSource === "ai" ? "ai" : "math",
       category,
       stakeType,
       stakeAmount: Math.min(100000, stakeAmount),
+      ...(stakeLabel ? { stakeLabel } : {}),
       vig: Math.min(0.1, Math.max(0, opts.vig ?? 0)),
       groupId: opts.groupId ?? null,
       settleMode: opts.settleMode ?? "CREATOR",

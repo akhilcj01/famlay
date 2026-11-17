@@ -16,7 +16,7 @@ import { activeRivalryLink, liveRivalryLinks, rivalryCardPath, rivalryLinkPath }
 import { leadEventsFor, leadMomentsFor } from "@/lib/rivalry-load";
 import { appUrl } from "@/lib/url";
 import { fmtImplied, fmtOdds, fmtSideLabel, minus, shortDate, streakText } from "@/lib/market-view";
-import { IOU_DISCLAIMER, STAKE_TYPES, formatStake, isIouStake } from "@/lib/stakes";
+import { IOU_DISCLAIMER, STAKE_TYPES, formatStake, isCountStake, isIouStake } from "@/lib/stakes";
 import { rivalry, streakLabel, userRecord } from "@/lib/stats";
 import { cn } from "@/lib/util";
 
@@ -88,7 +88,7 @@ export default async function Rivalry({ params }: { params: Promise<{ id: string
   const nets = byStake(r.net);
   const hasIou = nets.some((x) => isIouStake(x.stakeType));
 
-  // Open IOUs (money, meals, cents), plus ones I marked paid in the last 24h so "Not settled?" stays reachable.
+  // Open IOUs (money, meals, cents, favors), plus ones I marked paid in the last 24h so "Not settled?" stays reachable.
   const now = new Date();
   const ious = r.transfers.filter((t) => isIouStake(t.stakeType) && (!t.paidAt || canUnmarkPaid(t, me.id, now)));
   const unpaid = r.unpaid.filter((t) => isIouStake(t.stakeType));
@@ -245,6 +245,7 @@ export default async function Rivalry({ params }: { params: Promise<{ id: string
                   id: t.id,
                   amount: t.amount,
                   stakeType: t.stakeType,
+                  label: t.bet.stakeLabel ?? null,
                   paidAt: t.paidAt?.toISOString() ?? null,
                   canUnmark: canUnmarkPaid(t, me.id, now),
                   from: t.from,
@@ -299,7 +300,7 @@ export default async function Rivalry({ params }: { params: Promise<{ id: string
                             {g.result}
                           </span>
                           {g.net != null && Math.abs(g.net) > 0.004 && g.stakeType && (
-                            <span className={cn("num text-[13px]", g.net > 0 ? "text-yes" : "text-no")}>{minus(formatStake(g.stakeType === "MEALS" ? Math.round(g.net) : g.net, g.stakeType, true))}</span>
+                            <span className={cn("num text-[13px]", g.net > 0 ? "text-yes" : "text-no")}>{minus(formatStake(isCountStake(g.stakeType) ? Math.round(g.net) : g.net, g.stakeType, true))}</span>
                           )}
                         </>
                       )}

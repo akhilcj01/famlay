@@ -20,8 +20,10 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
  * whole = true (count stakes: meals, chores): stakes and toWin are whole units and every transfer is
  * too. Losers' payments and winners' collections are each split pro-rata in whole units (largest
  * remainder, capped at what each put up / is owed), then matched loser-to-winner in order.
+ * each = true (custom stakes, "loser washes the car"): nothing is pooled or scaled. Every loser owes
+ * every winner the stated thing once, so each loser-winner pair gets one transfer of exactly 1.
  */
-export function settleMarket(picks: PickForSettle[], winningKey: string | null, opts: { whole?: boolean } = {}): SettleResult {
+export function settleMarket(picks: PickForSettle[], winningKey: string | null, opts: { whole?: boolean; each?: boolean } = {}): SettleResult {
   if (winningKey == null) {
     return { results: picks.map((p) => ({ pickId: p.pickId, userId: p.userId, result: "PUSH", net: 0 })), transfers: [] };
   }
@@ -34,7 +36,16 @@ export function settleMarket(picks: PickForSettle[], winningKey: string | null, 
 
   const transfers: SettleResult["transfers"] = [];
   const net = new Map<string, number>();
-  if (T > 0 && opts.whole) {
+  if (opts.each) {
+    for (const l of losers) {
+      for (const w of winners) {
+        if (l.userId === w.userId) continue;
+        transfers.push({ from: l.userId, to: w.userId, amount: 1 });
+        net.set(l.pickId, (net.get(l.pickId) ?? 0) - 1);
+        net.set(w.pickId, (net.get(w.pickId) ?? 0) + 1);
+      }
+    }
+  } else if (T > 0 && opts.whole) {
     const total = Math.floor(T + 1e-9);
     const pay = apportionWhole(total, losers.map((l) => l.stake), losers.map((l) => Math.floor(l.stake + 1e-9)));
     const get = apportionWhole(total, owed, owed.map((o) => Math.floor(o + 1e-9)));

@@ -10,6 +10,7 @@ export const CHANCE_SOURCE_LABEL: Record<ChanceSource, string> = {
   user_set: "You set this",
   even: "Even",
   ai: "Callit AI",
+  live: "Real game",
 };
 
 /** Display-only fair American odds for a 0-100 chance (the parent may pass real odds instead). */
@@ -27,7 +28,7 @@ const isSide = (s: VoiceSide, who: string | null) => !!who && (s.label === who |
  * 0-1 probability of `chanceOn`; the slider shows sides[0] on the left either way. Drag anywhere on
  * the track, arrows (1), Page keys (10), Home/End. 3+ sides render a read-only split bar.
  */
-export function ChanceSlider({ sides, chance, chanceOn, chanceSource, reasoning, onChange, odds, disabled }: ChanceSliderProps) {
+export function ChanceSlider({ sides, chance, chanceOn, chanceSource, reasoning, onChange, odds, disabled, shares }: ChanceSliderProps) {
   const track = useRef<HTMLDivElement>(null);
   const interactive = !disabled && !!onChange && sides.length === 2;
   const onRight = sides.length === 2 && isSide(sides[1], chanceOn);
@@ -41,18 +42,21 @@ export function ChanceSlider({ sides, chance, chanceOn, chanceSource, reasoning,
   );
 
   if (sides.length !== 2) {
-    const each = Math.round(100 / Math.max(1, sides.length));
+    const even = Math.round(100 / Math.max(1, sides.length));
+    // Three or more sides: each one's own share when the line has been priced, an even split until then.
+    const pct = (i: number) => (shares && shares.length === sides.length && Number.isFinite(shares[i]) ? Math.round(shares[i] * 100) : even);
+    const top = Math.max(...sides.map((_, i) => pct(i)));
     return (
       <div>
         <div className="flex h-1.5 gap-1">
           {sides.map((s, i) => (
-            <span key={s.label} className={cn("h-full rounded-full", i === 0 ? "bg-ink" : "bg-line-strong")} style={{ width: `${each}%` }} />
+            <span key={s.label} className={cn("h-full rounded-full", pct(i) === top ? "bg-ink" : "bg-line-strong")} style={{ width: `${Math.max(3, pct(i))}%` }} />
           ))}
         </div>
-        <div className="mt-2 flex justify-between text-[13px] text-ink-2">
-          {sides.map((s) => (
-            <span key={s.label} className="num">
-              {s.label} {each}%
+        <div className="mt-2 flex flex-wrap justify-between gap-x-4 gap-y-1 text-[13px] text-ink-2">
+          {sides.map((s, i) => (
+            <span key={s.label} className={cn("num", pct(i) === top && "text-ink")}>
+              {s.label} {pct(i)}%
             </span>
           ))}
         </div>

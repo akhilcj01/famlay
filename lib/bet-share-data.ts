@@ -7,7 +7,8 @@ import { CLOSED_LINE_STATUSES } from "./bets";
  *
  * Share-surface privacy: these loaders never read an amount column. `loadBetPage` omits the bet's
  * stakeAmount, every pick's stake and net, and every transfer's amount, so nothing amount-shaped can
- * reach the HTML or RSC payload of a viewer who isn't on the bet. `betAmounts` is the one place the
+ * reach the HTML or RSC payload of a viewer who isn't on the bet. A custom stake's text (stakeLabel)
+ * is stake information under the same rule, omitted here too. `betAmounts` is the one place the
  * page reads them, and the page calls it only for insiders (creator and pickers, §4.6; not the rest of the bet's group).
  */
 const person = { select: { id: true, username: true } } as const;
@@ -15,7 +16,7 @@ const person = { select: { id: true, username: true } } as const;
 export async function loadBetPage(db: PrismaClient, slug: string) {
   return db.bet.findUnique({
     where: { slug },
-    omit: { stakeAmount: true },
+    omit: { stakeAmount: true, stakeLabel: true },
     include: {
       creator: person,
       group: { select: { id: true, name: true } },
@@ -39,17 +40,18 @@ export async function loadBetPage(db: PrismaClient, slug: string) {
   });
 }
 
-export type BetAmounts = { stakeAmount: number; pickStake: Map<string, number>; pickNet: Map<string, number>; transferAmount: Map<string, number> };
+export type BetAmounts = { stakeAmount: number; /** a custom stake's text, null for every other stake */ stakeLabel: string | null; pickStake: Map<string, number>; pickNet: Map<string, number>; transferAmount: Map<string, number> };
 
-/** Insiders only: the stake, each pick's stake and settled net, and each transfer's amount, keyed by id. */
+/** Insiders only: the stake (and a custom stake's text), each pick's stake and settled net, and each transfer's amount, keyed by id. */
 export async function betAmounts(db: PrismaClient, betId: string): Promise<BetAmounts> {
   const [bet, picks, transfers] = await Promise.all([
-    db.bet.findUniqueOrThrow({ where: { id: betId }, select: { stakeAmount: true } }),
+    db.bet.findUniqueOrThrow({ where: { id: betId }, select: { stakeAmount: true, stakeLabel: true } }),
     db.pick.findMany({ where: { betId }, select: { id: true, stake: true, net: true } }),
     db.transfer.findMany({ where: { betId }, select: { id: true, amount: true } }),
   ]);
   return {
     stakeAmount: bet.stakeAmount,
+    stakeLabel: bet.stakeLabel ?? null,
     pickStake: new Map(picks.map((p) => [p.id, p.stake])),
     pickNet: new Map(picks.map((p) => [p.id, p.net])),
     transferAmount: new Map(transfers.map((t) => [t.id, t.amount])),

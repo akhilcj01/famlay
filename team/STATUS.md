@@ -8,6 +8,16 @@
 
 ---
 
+## Live link (Sat Nov 14, 2026)
+
+**https://callit-three.vercel.app** on Akhil's personal Vercel (project `callit`, Hobby) with a free Neon Postgres (`callit-db`). `NEXT_PUBLIC_APP_URL` is that origin; migrations run in the build (`vercel.json`). Deploy with `vercel --global-config ~/.vercel-callit deploy --prod`.
+
+Gate, checked against the live URL by a 26-step, five-persona Playwright run (26/26): no seed data or demo login; 18+ gate refuses a 16-year-old; cold invite joins in two taps; voice bet 65/35 with fixed line (+186 both ways); bystander, organizer and logged-out visitor see no amounts; leaderboard has no amounts; 1-1 vote is a dispute; sportsbook prompt refused; og:image absolute and noindex; unauthenticated POSTs to /api/voice-bet, /api/transcribe, /api/parse, /api/odds return 401. Local suite: 1308 tests, tsc and build green.
+
+Not done: real-phone pass; the persona run's test accounts (`*@persona.test`) are still in the production DB; OpenAI hard budget must be set in the OpenAI dashboard (the app caps calls at `AI_MONTHLY_CALL_CAP=3000` per 30 days).
+
+---
+
 ## Pass 5 re-test, 5755e53 (stopped mid-e2e)
 
 **When:** Friday, Nov 13, 2026, 1:22 PM America/New_York  

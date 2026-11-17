@@ -17,13 +17,18 @@ import type { ReactNode } from "react";
 /* 1. Voice-to-bet parse (voice-to-bet-spec.md, "Output object")       */
 /* ------------------------------------------------------------------ */
 
-export type VoiceSlot = "activity" | "game" | "sides" | "teams" | "record" | "modifiers" | "lines" | "stake";
+/** "context" is an open question the model asks to sharpen the line (it never blocks sending). */
+export type VoiceSlot = "activity" | "game" | "sides" | "teams" | "record" | "modifiers" | "lines" | "stake" | "context";
 
-export type ChanceSource = "laplace" | "laplace+modifier" | "user_set" | "even" | "ai";
+export type ChanceSource = "laplace" | "laplace+modifier" | "user_set" | "even" | "ai" | "live";
+
+/** A real game the bet follows: its stored reference, "Warriors at Spurs", and whether it is being played now. */
+/** `books`: how many sportsbooks the price is the consensus of (absent when it came from the scores feed alone). */
+export type VoiceEvent = { ref: string; label: string; live: boolean; books?: number };
 
 export type VoiceSide = {
   label: string;
-  members?: string[]; // 2v2 or n-person team
+  members?: string[]; // the people on an n-person team (2v2 through 10v10)
 };
 
 export type VoiceTeamLabel = {
@@ -58,11 +63,15 @@ export type VoiceLine = {
   line_on?: string;
   unit?: string;
   sides: VoiceLineSide[];
+  /** A line the app or the model proposed (total goals, a handicap, a player prop), not one the user said. Its prices are kept as they are. */
+  suggested?: true;
 };
 
 export type VoiceStake = {
-  type: "POINTS" | "MEALS" | "CENTS" | "BRAGGING";
+  type: "POINTS" | "MEALS" | "CENTS" | "BRAGGING" | "CUSTOM";
   amount?: number; // never shown on share surfaces
+  /** CUSTOM only: what was said ("Loser washes my car"). Stake information: never on share surfaces. */
+  label?: string;
 };
 
 export type VoiceFollowUp = {
@@ -85,7 +94,14 @@ export type VoiceBetParse = {
   chanceSource: ChanceSource;
   reasoning: string;
   followUp: VoiceFollowUp | null;
+  /** One short line on how the game was understood ("Kemps: partners win by collecting four of a kind"), so the user can see it got it. */
+  understanding?: string;
+  /** Set when the bet is on a real game from the scores feed: the line is priced from it and keeps following it. */
+  event?: VoiceEvent;
 };
+
+/** One turn of the back-and-forth: a question the app asked and what the user said (null: skipped). */
+export type VoiceTurn = { question: string; answer: string | null };
 
 /* ------------------------------------------------------------------ */
 /* 2. Presentational props                                             */
@@ -157,6 +173,8 @@ export type ChanceSliderProps = {
   /** Display-only odds per side label, already formatted (e.g. "+186"). */
   odds?: Record<string, string>;
   disabled?: boolean;
+  /** Three or more sides: each side's 0-1 share, in `sides` order. Missing means an even split. */
+  shares?: number[];
 };
 
 export type LinePillsProps = {
@@ -224,6 +242,7 @@ export const SLOT_SECTION: Record<VoiceSlot, CardSection> = {
   teams: "who",
   record: "chances",
   modifiers: "chances",
+  context: "chances",
   lines: "lines",
   stake: "stake",
 };

@@ -1,3 +1,4 @@
+import { booksAccess } from "./age";
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
@@ -30,6 +31,22 @@ const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
 export const publicUserSelect = { id: true, username: true, email: true, isDemo: true, createdAt: true } as const;
 export type SessionUser = { id: string; username: string; email: string | null; isDemo: boolean; createdAt: Date };
+
+/**
+ * The state a user has saved (Settings), or null. Read by name where it is needed rather than
+ * carried on the session user, so it never rides along to a page or a client component by accident.
+ */
+export async function regionOf(userId: string | null | undefined): Promise<string | null> {
+  if (!userId) return null;
+  return (await prisma.user.findUnique({ where: { id: userId }, select: { region: true } }))?.region ?? null;
+}
+
+/** Whether a user may see sportsbook content (21+): see lib/age.ts booksAccess. Signed out is "no". */
+export async function booksAccessOf(userId: string | null | undefined): Promise<"yes" | "confirm" | "no"> {
+  if (!userId) return "no";
+  const u = await prisma.user.findUnique({ where: { id: userId }, select: { dateOfBirth: true, booksAgeAt: true } });
+  return u ? booksAccess(u, new Date()) : "no";
+}
 
 export async function createSession(userId: string) {
   const token = randomBytes(32).toString("base64url");

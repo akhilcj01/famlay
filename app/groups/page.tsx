@@ -1,4 +1,4 @@
-import { CaretRightIcon } from "@phosphor-icons/react/ssr";
+import { CaretRightIcon, QrCodeIcon } from "@phosphor-icons/react/ssr";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createGroupAction } from "@/app/actions";
@@ -50,7 +50,13 @@ export default async function Groups({ searchParams }: { searchParams: Promise<{
           ))}
         </ul>
       ) : (
-        <p className="mt-5 border-y border-line py-5 text-[15px] text-ink-2">No groups yet. Start one and drop the invite link in the group chat.</p>
+        <div className="mt-5 border-y border-line py-5">
+          <p className="text-[15px] text-ink-2">No groups yet. Get an invite link and a friend who opens it lands in your group.</p>
+          <Link href="/invite" className="chip mt-4 text-ink">
+            <QrCodeIcon size={16} aria-hidden />
+            Invite a friend
+          </Link>
+        </div>
       )}
 
       <form action={createGroupAction} className="mt-10">

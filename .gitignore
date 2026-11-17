@@ -14,3 +14,10 @@ claude-build.log
 .DS_Store
 # local screenshots / logs
 team/.lock
+.vercel
+
+# local scratch
+dev.log
+shadow-check.db
+prisma/*.db.*-backup
+*.mac-backup

@@ -20,7 +20,7 @@ describe("default stake", () => {
   });
 
   it("IOU stakes stay available and are labeled as not real money", () => {
-    for (const t of ["MONEY", "MEALS", "CENTS"] as const) {
+    for (const t of ["MONEY", "MEALS", "CENTS", "CUSTOM"] as const) {
       expect(STAKE_TYPES).toContain(t);
       expect(STAKES[t].iou).toBe(true);
       expect(STAKES[t].hint).toContain(IOU_DISCLAIMER);

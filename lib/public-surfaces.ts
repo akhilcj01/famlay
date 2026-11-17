@@ -12,8 +12,8 @@ import { groupStory, userStory, wrappedCardData } from "./wrapped-data";
 /**
  * Every public or share surface: pages anyone with a link can open, link-preview images, and the
  * JSON / event streams those pages call. tests/privacy-sweep.test.ts walks this list and fails on any
- * stake or settled amount ("$", "N meals", stakeAmount, Pick.net, IOU amounts) reaching a viewer who
- * isn't on the bet.
+ * stake or settled amount ("$", "N meals", "N favors", stakeAmount, Pick.net, IOU amounts) or a custom
+ * stake's text (Bet.stakeLabel) reaching a viewer who isn't on the bet.
  *
  * TEAM RULE: a new public or share page (or OG image, or JSON a share page fetches) goes in this list.
  * So does every leaderboard (group standings, home rail standings): those show no amounts to ANY
@@ -48,6 +48,12 @@ export type SurfaceFixtures = {
    * creator sees no amounts.
    */
   refMoney: SweepBet;
+  /** Settled CUSTOM-stake bet in the group ("loser owes <label>"): the label is stake information. */
+  groupCustom: SweepBet;
+  /** OPEN CUSTOM-stake bet with locked picks, no group (invite landing, open board). */
+  openCustom: SweepBet;
+  /** Settled CUSTOM-stake bet in the group that the MEMBER organized without being a side (referee). */
+  refCustom: SweepBet;
   /** The winner on every money / meals bet: the profile and Wrapped subject. */
   owner: { id: string; username: string };
   /** Signed in, not on any money / meals bet, not in the group; knows the owner from a points bet. */
@@ -85,7 +91,7 @@ export type PublicSurface = {
 };
 
 const viewerId = (f: SurfaceFixtures, v: ViewerKind) => (v === "anon" ? null : f[v].id);
-const allBets = (f: SurfaceFixtures) => [f.groupMoney, f.groupMeals, f.loneMoney, f.openMoney, f.refMoney];
+const allBets = (f: SurfaceFixtures) => [f.groupMoney, f.groupMeals, f.loneMoney, f.openMoney, f.refMoney, f.groupCustom, f.openCustom, f.refCustom];
 const TITLE = "Lefty vs Righty";
 /** Wrapped decks are at most ~12 slides; the OG route clamps the index, so this covers every card. */
 const CARD_SIZES = ["og", "square", "story"] as const;

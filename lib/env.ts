@@ -14,6 +14,8 @@ const schema = z.object({
   NEXT_PUBLIC_APP_URL: z.url().optional(),
   OPENAI_API_KEY: z.string().optional(),
   OPENAI_MODEL: z.string().min(1).default("gpt-5-nano"),
+  /** The model that writes the advisor's answers. Unset: the same as OPENAI_MODEL. A stronger model here only costs more on advisor questions. */
+  ADVISOR_MODEL: z.string().min(1).optional(),
   /** Max uncached AI calls per user per day. */
   AI_DAILY_LIMIT: z.coerce.number().int().min(0).max(1000).default(25),
   /** Set to "0" to skip AI phrasing of suggested bets. */

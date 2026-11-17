@@ -1,5 +1,6 @@
 "use server";
 
+import { track } from "@/lib/analytics";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { precheckRefusal } from "@/lib/ai/behavior";
@@ -11,10 +12,10 @@ import { recordNotices, selectInvitedToBet } from "@/lib/notify";
 import type { BetInput, Market } from "@/lib/odds/types";
 import { RateLimitError, enforce } from "@/lib/ratelimit";
 import { CsrfError, assertSameOrigin } from "@/lib/security";
-import { STAKE_TYPES, type StakeType } from "@/lib/stakes";
-import { createBetSchema, firstError, zId } from "@/lib/validation";
+import { createBetSchema, firstError } from "@/lib/validation";
 import { voiceBetToCreatePayload } from "@/lib/voice/bet";
-import { zVoiceBetParse, type VoiceBetParse } from "@/lib/voice/types";
+import { voiceBetActionSchema } from "@/lib/voice/action-schema";
+import { VOICE_TEXT_MAX, exchangeText, type VoiceBetParse } from "@/lib/voice/types";
 
 /**
  * Post a voice-built bet. Same rules as createBetAction in app/actions.ts (same-origin, signed in,
@@ -26,12 +27,15 @@ import { zVoiceBetParse, type VoiceBetParse } from "@/lib/voice/types";
  *     selectedLines?,   // indices into parse.lines; default: every line with 2+ sides
  *     parlay?,          // add the combined "Parlay" market (product of the selected legs)
  *     parlayPicks?,     // line index -> side index backed in the parlay (default 0)
- *     stakeType?,       // "POINTS" | "MONEY" | "MEALS" | "CENTS"; default from parse.stake
+ *     parlayLegs?,      // which selected lines are parlay legs (default: all selected)
+ *     exchange?,        // the questions asked and the replies; stored with `text` as the bet's context
+ *     stakeType?,       // "POINTS" | "MONEY" | "MEALS" | "CENTS" | "CUSTOM"; default from parse.stake
  *     stakeAmount?,
+ *     stakeLabel?,      // CUSTOM only: what the loser owes ("wash the car"); default from parse.stake.label
  *     groupId?,         // null: no group, share by link
  *     settleMode?,      // "CREATOR" (default) | "VOTE"
  *     lineMode?,        // "APPROVAL" (default) | "OPEN"
- *     text?,            // what was said; stored as the bet's prompt
+ *     text?,            // everything that was said; its first 280 characters are the bet's prompt, all of it is kept as private context
  *     title?,
  *   }) -> { slug } on success, { error, ref? } otherwise
  *
@@ -39,19 +43,6 @@ import { zVoiceBetParse, type VoiceBetParse } from "@/lib/voice/types";
  * what the bet schema allows); the server derives the American odds. The bet page then lives at
  * /b/{slug} and its invite link comes from the existing share bar, exactly like any other bet.
  */
-const voiceBetActionSchema = z.object({
-  parse: zVoiceBetParse,
-  selectedLines: z.array(z.number().int().min(0).max(11)).max(12).optional(),
-  parlay: z.boolean().optional(),
-  parlayPicks: z.record(z.string().regex(/^\d{1,2}$/), z.number().int().min(0).max(11)).optional(),
-  stakeType: z.enum(STAKE_TYPES as [StakeType, ...StakeType[]]).optional(),
-  stakeAmount: z.number().positive("Stake must be positive").max(100000).optional(),
-  groupId: zId.nullable().optional(),
-  settleMode: z.enum(["CREATOR", "VOTE"]).optional(),
-  lineMode: z.enum(["OPEN", "APPROVAL"]).optional(),
-  text: z.string().trim().max(1200).optional(),
-  title: z.string().trim().max(120).optional(),
-});
 export type VoiceBetActionInput = z.input<typeof voiceBetActionSchema>;
 
 export async function createVoiceBetAction(input: VoiceBetActionInput): Promise<{ slug?: string; error?: string; ref?: string }> {
@@ -65,18 +56,20 @@ export async function createVoiceBetAction(input: VoiceBetActionInput): Promise<
 
     // The parse comes back from the browser: the refusal rules run again on what will be stored.
     const shown = [d.text ?? "", d.title ?? "", ...parse.lines.map((l) => l.label)].join(". ");
-    const refused = precheckRefusal(shown.slice(0, 1500), { me: user.username });
+    const refused = precheckRefusal(shown, { me: user.username });
     if (parse.behavior === "refuse" || refused) throw new BetError(refused?.reason ?? (parse.reasoning || "We can't make that bet."));
 
     const built = voiceBetToCreatePayload(parse, {
       selected: d.selectedLines,
       parlay: d.parlay,
+      parlayLegs: d.parlayLegs,
       parlayPicks: d.parlayPicks ? Object.fromEntries(Object.entries(d.parlayPicks).map(([k, v]) => [Number(k), v])) : undefined,
       transcript: d.text,
       title: d.title,
       groupId: d.groupId ?? null,
       stakeType: d.stakeType,
       stakeAmount: d.stakeAmount,
+      stakeLabel: d.stakeLabel,
       settleMode: d.settleMode,
       lineMode: d.lineMode,
     });
@@ -89,6 +82,10 @@ export async function createVoiceBetAction(input: VoiceBetActionInput): Promise<
       markets: p.markets.map((m) => ({ ...m, line: m.line ?? undefined, outcomes: m.outcomes.map((o) => ({ ...o, odds: o.odds ?? 0 })) })) as Market[],
       research: null,
       creatorId: user.id,
+      // A bet on a real game keeps following it (validated again in createBet).
+      gameRef: parse.event?.ref ?? null,
+      // The whole description, kept privately on the bet for later re-pricing (the prompt is only its first 280 characters).
+      context: [d.text?.trim(), exchangeText(d.exchange)].filter(Boolean).join("\n\n").slice(0, VOICE_TEXT_MAX) || null,
     });
     if (bet.groupId) {
       // invited_to_bet, as in createBetAction: group members only; a copied link never pings.
@@ -96,6 +93,15 @@ export async function createVoiceBetAction(input: VoiceBetActionInput): Promise<
       await recordNotices(prisma, selectInvitedToBet({ bet, creatorName: user.username, invitees: members.map((m) => m.userId), pickedUserIds: [] })).catch(() => 0);
     }
     revalidatePath("/");
+    await track("bet_created", user.id, {
+      source: "voice",
+      stake_type: bet.stakeType,
+      markets: p.markets.length,
+      has_group: Boolean(bet.groupId),
+      settle_mode: bet.settleMode,
+      chance_source: d.parse.chanceSource,
+      parlay: Boolean(d.parlay),
+    });
     return { slug: bet.slug };
   } catch (e) {
     if (e instanceof BetError || e instanceof RateLimitError || e instanceof CsrfError) return { error: e.message };

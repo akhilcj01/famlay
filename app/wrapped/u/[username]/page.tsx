@@ -37,8 +37,8 @@ export default async function SharedWrapped({ params, searchParams }: P) {
   if (!story) notFound();
   return (
     <div>
-      <h1 className="mb-3 flex min-w-0 items-center gap-3 text-2xl font-medium tracking-tight">
-        <Monogram id={story.user.id} name={story.user.username} size={40} />
+      <h1 className="mb-2 flex min-h-11 min-w-0 items-center gap-2.5 text-[15px] text-ink">
+        <Monogram id={story.user.id} name={story.user.username} size={32} />
         <span className="truncate">{story.user.username}&apos;s Wrapped</span>
       </h1>
       <WrappedStory
@@ -49,7 +49,7 @@ export default async function SharedWrapped({ params, searchParams }: P) {
         basePath={`/wrapped/u/${encodeURIComponent(story.user.username)}`}
         startAt={parseSlide(sp.slide)}
       />
-      <ButtonLink href="/wrapped" variant="ghost" className="mt-4 w-full">
+      <ButtonLink href="/wrapped" variant="ghost" className="mt-3 h-12 w-full rounded-full text-[15px] text-ink-2">
         See your own Wrapped
       </ButtonLink>
     </div>

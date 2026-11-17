@@ -5,7 +5,7 @@ export const metadata = { title: "Privacy", description: `${APP.name} privacy po
 
 export default function Privacy() {
   return (
-    <LegalPage title="Privacy Policy" updated="November 13, 2026">
+    <LegalPage title="Privacy Policy" updated="November 14, 2026">
       <section>
         <h2>What we collect</h2>
         <ul>
@@ -33,6 +33,15 @@ export default function Privacy() {
       <section>
         <h2>Cookies</h2>
         <p>We use one essential, httpOnly session cookie. No tracking cookies.</p>
+      </section>
+      <section>
+        <h2>Product analytics</h2>
+        <p>
+          We use PostHog to see how the app is used so we can improve it: which screens are opened, which buttons are tapped, and events such as a bet being
+          created or settled. These are tied to a random account id. We do not send your email, username, date of birth, the text of your bets, the names on
+          them, or any stake. Page addresses are reduced to their shape (for example /b/:slug) and share links are never sent. Screen recordings, where
+          enabled, mask all text and inputs. Analytics uses your browser&apos;s local storage, not cookies, and honors Do Not Track.
+        </p>
       </section>
       <section>
         <h2>Your choices</h2>

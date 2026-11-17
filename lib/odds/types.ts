@@ -83,6 +83,13 @@ export type Market = {
   unit?: string;
   /** Where the odds came from. Missing means "math". */
   oddsSource?: MarketOddsSource;
+  /** Fixed price: picks never move this line. Stored as Market.fixed (see isFixedLine in ./live). */
+  fixed?: boolean;
+  /**
+   * Parlay markets only: the lines it rides on, as { key: another market's key on this bet, outcome:
+   * the outcome key backed }. Stored as Market.legs; its result follows its legs (lib/parlay.ts).
+   */
+  legs?: { key: string; outcome: string }[];
 };
 
 export type Research = {

@@ -5,7 +5,7 @@ export const metadata = { title: "Terms", description: `${APP.name} terms of use
 
 export default function Terms() {
   return (
-    <LegalPage title="Terms of Use" updated="November 13, 2026">
+    <LegalPage title="Terms of Use" updated="November 16, 2026">
       <section>
         <h2>Not gambling</h2>
         <p>
@@ -15,9 +15,23 @@ export default function Terms() {
         </p>
       </section>
       <section>
+        <h2>Sportsbook prices, parlays and advice</h2>
+        <p>
+          {APP.name} shows prices posted by licensed sportsbooks and regulated exchanges, suggests parlays, and says whether a price looks good, fair or
+          poor. This part is for people <strong>21 and over</strong>. The numbers are estimates worked out from posted prices and public game
+          data. They are not predictions, they can be wrong or out of date, and nothing here is financial advice or a promise that any bet will win.
+          Most parlays lose.
+        </p>
+        <p>
+          {APP.name} never places a bet, never holds or moves money, and never has access to your sportsbook accounts. A link opens the
+          sportsbook; any bet there is placed by you, with them, under their terms and the law where you are. Slips you log are your own record:
+          {" "}{APP.name} cannot see your real bet. If gambling is causing you problems, call or text 1-800-GAMBLER.
+        </p>
+      </section>
+      <section>
         <h2>Your responsibility</h2>
         <ul>
-          <li>You must be 18+ (or the age of majority where you live) to use {APP.name}.</li>
+          <li>You must be 18+ (or the age of majority where you live) to use {APP.name}, and 21+ to see sportsbook prices, parlays and price advice.</li>
           <li>Any settling up between friends happens outside {APP.name}, at your own discretion, and must follow the laws where you live.</li>
           <li>Don&apos;t use {APP.name} to organize illegal gambling, harass anyone, or bet on anything harmful or dangerous. Dares should be safe and consensual.</li>
           <li>Keep your password private. You&apos;re responsible for activity on your account.</li>

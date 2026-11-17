@@ -6,7 +6,7 @@ import { z } from "zod";
 import { AGE_ACK_REQUIRED, AGE_GATE_LABEL, checkDateOfBirth } from "./age";
 import { MARKET_ODDS_SOURCES } from "./odds/types";
 import { DEFAULT_GROUP_ICON, GROUP_ICON_KEYS } from "./group-icons";
-import { DEFAULT_STAKE_TYPE, STAKES, STAKE_TYPES } from "./stakes";
+import { DEFAULT_STAKE_TYPE, STAKES, STAKE_LABEL_MAX, STAKE_LABEL_MIN, STAKE_TYPES, cleanStakeLabel, isCustomStake } from "./stakes";
 
 export const zId = z.string().min(1).max(64).regex(/^[a-zA-Z0-9_-]+$/, "Bad id");
 const zText = (max: number) => z.string().trim().max(max);
@@ -86,6 +86,10 @@ export const zMarket = z.object({
   dist: z.array(z.number()).max(400).optional(),
   unit: z.string().max(30).optional(),
   oddsSource: z.enum(MARKET_ODDS_SOURCES).optional(),
+  /** Fixed price: picks never move this line (voice-created markets send true). */
+  fixed: z.boolean().optional(),
+  /** Parlay markets only: the other markets (by key) and the side of each this one rides on. */
+  legs: z.array(z.object({ key: z.string().min(1).max(40), outcome: z.string().min(1).max(24) })).min(2).max(8).optional(),
 });
 
 /** Where a market's odds came from (Market.oddsSource). */
@@ -133,7 +137,23 @@ export const zResearch = z
   })
   .nullable();
 
-export const createBetSchema = z.object({
+export const STAKE_LABEL_ERROR = `Say what you're playing for (${STAKE_LABEL_MIN} to ${STAKE_LABEL_MAX} characters)`;
+
+/**
+ * The stake fields every create path shares. A CUSTOM stake needs its text (cleaned to one line, 2 to
+ * 60 characters) and is always 1 each way; on any other stake type a label is ignored (null).
+ */
+export function refineStake<T extends { stakeType?: string; stakeAmount?: number; stakeLabel?: string | null }>(v: T, ctx: z.RefinementCtx): T {
+  if (!v.stakeType || !isCustomStake(v.stakeType)) return { ...v, stakeLabel: null };
+  const stakeLabel = cleanStakeLabel(v.stakeLabel);
+  if (!stakeLabel) {
+    ctx.addIssue({ code: "custom", path: ["stakeLabel"], message: STAKE_LABEL_ERROR });
+    return z.NEVER;
+  }
+  return { ...v, stakeLabel, stakeAmount: 1 };
+}
+
+const createBetObject = z.object({
   title: zText(120),
   input: zBetInput,
   markets: z.array(zMarket).min(1, "Add at least one market").max(12, "Too many markets (max 12)"),
@@ -143,14 +163,27 @@ export const createBetSchema = z.object({
   category: z.string().max(30).optional().default("other"),
   stakeType: z.enum(STAKE_TYPES as [string, ...string[]]).default(DEFAULT_STAKE_TYPE),
   stakeAmount: z.number().positive("Stake must be positive").max(100000).default(STAKES[DEFAULT_STAKE_TYPE].defaultAmount),
+  // Raw here (bounded only so a huge string can't ride along); refineStake cleans and checks it.
+  stakeLabel: z.string().max(400).nullish(),
   vig: z.number().min(0).max(0.1),
   groupId: zId.nullable(),
   settleMode: z.enum(["CREATOR", "VOTE"]).default("CREATOR"),
   lineMode: z.enum(["OPEN", "APPROVAL"]).default("APPROVAL"),
 });
+export const createBetSchema = createBetObject.transform(refineStake);
 export type CreateBetPayload = z.input<typeof createBetSchema>;
 
-export const pickSchema = z.object({ outcomeId: zId, localHour: z.number().int().min(0).max(23).optional() });
+export const pickSchema = z.object({ outcomeId: zId, localHour: z.number().int().min(0).max(23).optional(), /** the price on screen when the pick was tapped */ odds: z.number().int().min(-100000).max(100000).optional() });
+
+/** Build a parlay on a posted bet: one side on each of 2 to 8 of its lines. */
+export const parlaySchema = z.object({
+  betId: zId,
+  legs: z.array(z.object({ marketId: zId, outcomeId: zId })).min(2, "Pick a side on at least two lines").max(8, "A parlay has at most 8 legs"),
+  localHour: z.number().int().min(0).max(23).optional(),
+});
+
+/** A mid-game update on an open bet ("halftime, 3-2 Colombia"). Cleaned to one line by postLineUpdate. */
+export const lineUpdateSchema = z.object({ betId: zId, text: z.string().trim().min(2, "Say what happened").max(600) });
 
 export const settleSchema = z.object({ betId: zId, results: z.record(zId, z.string().min(1).max(24)) });
 

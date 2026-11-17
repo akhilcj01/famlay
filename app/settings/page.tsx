@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { PushTypeToggles } from "@/components/PushTypeToggles";
-import { getCurrentUser } from "@/lib/auth";
+import { setRegionAction } from "@/app/actions";
+import { getCurrentUser, regionOf } from "@/lib/auth";
+import { US_STATES } from "@/lib/books/odds";
 import { prisma } from "@/lib/db";
 import { TOGGLE_COPY, TOGGLE_TYPES, pushPrefs } from "@/lib/notify-prefs";
 
@@ -12,6 +14,7 @@ export default async function Settings() {
   const user = await getCurrentUser();
   if (!user) redirect("/welcome?next=/settings");
   const prefs = await pushPrefs(prisma, user.id);
+  const region = await regionOf(user.id);
   const rows = TOGGLE_TYPES.map((type) => ({ type, ...TOGGLE_COPY[type], push: prefs[type] }));
   return (
     <div>
@@ -31,6 +34,23 @@ export default async function Settings() {
           </Link>
           .
         </p>
+      </section>
+      <section className="mt-10 border-t border-line pt-6" aria-labelledby="settings-state">
+        <h2 id="settings-state" className="text-[13px] text-ink-3">
+          Your state
+        </h2>
+        <p className="mt-1 max-w-[60ch] text-[15px] text-ink-2">Some sportsbooks have a different site for each state. Tell us yours and their links open the right one. It is not shown to anyone.</p>
+        <form action={setRegionAction} className="mt-4 flex items-center gap-2">
+          <select name="region" defaultValue={region ?? ""} aria-label="Your state" className="h-11 rounded-[10px] border border-line bg-bg px-3 text-[15px] text-ink focus:border-line-strong focus:outline-none">
+            <option value="">Not set</option>
+            {US_STATES.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+          <button className="press h-11 rounded-full bg-ink px-4 text-[15px] font-medium text-bg">Save</button>
+        </form>
       </section>
     </div>
   );

@@ -1,4 +1,4 @@
-import { CaretRightIcon } from "@phosphor-icons/react/ssr";
+import { CaretRightIcon, QrCodeIcon, UsersThreeIcon } from "@phosphor-icons/react/ssr";
 import Link from "next/link";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
@@ -56,7 +56,7 @@ export default async function Home() {
     prisma.pick.findMany({ where: { userId: user.id }, select: { betId: true, net: true } }),
     loadSuggestions(prisma, user, 4),
     prisma.userBadge.findMany({ where: { userId: user.id }, orderBy: { unlockedAt: "desc" } }),
-    prisma.transfer.count({ where: { paidAt: null, OR: [{ fromId: user.id }, { toId: user.id }], stakeType: { in: ["MONEY", "MEALS", "CENTS"] } } }),
+    prisma.transfer.count({ where: { paidAt: null, OR: [{ fromId: user.id }, { toId: user.id }], stakeType: { in: ["MONEY", "MEALS", "CENTS", "CUSTOM"] } } }),
   ]);
   const netByBet = new Map<string, number>();
   myPicks.forEach((p) => netByBet.set(p.betId, (netByBet.get(p.betId) ?? 0) + p.net));
@@ -80,6 +80,13 @@ export default async function Home() {
               <SuggestedBets initial={suggestions} ai={aiEnabled()} />
             </section>
           )}
+
+          {/* The way in for a friend: QR, share sheet and a prefilled text all live on /invite. */}
+          <Link href="/invite" className="press mt-4 flex h-11 items-center gap-2.5 rounded-full border border-line bg-surface-2 px-4 text-[13px] text-ink transition-colors duration-[var(--dur-1)] hover:bg-surface-3" data-invite-entry>
+            <UsersThreeIcon size={16} className="shrink-0 text-ink-2" aria-hidden />
+            <span className="min-w-0 flex-1 truncate">Invite friends</span>
+            <QrCodeIcon size={16} className="shrink-0 text-ink-3" aria-hidden />
+          </Link>
 
           <section className="mt-10">
             <div className="mb-2 flex items-baseline justify-between">

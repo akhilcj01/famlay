@@ -13,8 +13,8 @@ export function stripEmoji(s: string): string {
   return s.replace(EMOJI, "").replace(/\s{2,}/g, " ").trim();
 }
 
-/** "$10", "$4.56", "100 pts", "2 meals", "41¢" (with an optional leading sign). */
-const AMOUNT = /[+\-\u2212]?(?:\$\d[\d,]*(?:\.\d+)?|\d[\d,]*(?:\.\d+)?\s?(?:pts|meals?|¢)(?![a-z]))/gi;
+/** "$10", "$4.56", "100 pts", "2 meals", "41¢", "1 favor" (with an optional leading sign). */
+const AMOUNT = /[+\-\u2212]?(?:\$\d[\d,]*(?:\.\d+)?|\d[\d,]*(?:\.\d+)?\s?(?:pts|meals?|favors?|¢)(?![a-z]))/gi;
 
 /**
  * Remove stake amounts from a row for viewers outside the bet (§4.6, §3.4: "Amounts show only to

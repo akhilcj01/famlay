@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseVoiceBet } from "@/lib/voice/fallback";
-import { normalizeSpeech } from "@/lib/voice/normalize";
+import { joinInitials, normalizeSpeech } from "@/lib/voice/normalize";
 import { zVoiceBetParse, type VoiceCtx } from "@/lib/voice/types";
 
 /**
@@ -12,6 +12,7 @@ import { zVoiceBetParse, type VoiceCtx } from "@/lib/voice/types";
  */
 const CTX: VoiceCtx = { me: "Ana", friends: ["Ana", "Ben"] };
 const HANDLES: VoiceCtx = { me: "Anaab12", friends: ["Anaab12", "Benab12"] };
+const CREW: VoiceCtx = { me: "Akhil", friends: ["Akhil", "AJ", "TJ", "Rishi", "Rohan"] };
 
 type Mod = [kind: "advantage" | "disadvantage", appliesTo: string, text?: string];
 type Case = {
@@ -204,11 +205,81 @@ const CASES: Case[] = [
   { kind: "filler around a record", text: "okay so um aj against tj in pool and aj has won seven of the last ten", sides: ["AJ", "TJ"], record: ["AJ", 7, 10], chance: 0.666667, source: "laplace" },
   { kind: "a spoken yes/no claim", text: "bet aj can't eat 10 wings in 5 minutes", sides: ["AJ"], chance: 0.5, chanceOn: "Yes", source: "even", line: ["yes_no"] },
   { kind: "a spoken yes/no question", text: "will ben do the dishes by 8", sides: ["Ben"], chance: 0.5, source: "even", line: ["yes_no"] },
+
+  // ---- spelled-out initials ----
+  { kind: "initials spelled out, known friends", text: "a j versus t j one on one a j beat t j 8 of 10", ctx: CREW, sides: ["AJ", "TJ"], record: ["AJ", 8, 10], chance: 0.75, chanceOn: "AJ", source: "laplace", game: "1v1" },
+  { kind: "dotted initials", text: "A.J. vs T.J.", ctx: CREW, sides: ["AJ", "TJ"], chance: 0.5, source: "even", line: ["moneyline"] },
+  { kind: "dotted initials, lowercase, with a record", text: "a.j. beat t.j. eight of ten", ctx: CREW, sides: ["AJ", "TJ"], record: ["AJ", 8, 10], chance: 0.75, source: "laplace" },
+  { kind: "capital letters apart", text: "A J vs T J", ctx: CREW, sides: ["AJ", "TJ"], chance: 0.5, source: "even" },
+  { kind: "initials after vs", text: "me vs a j", ctx: CREW, sides: ["Akhil", "AJ"], chance: 0.5, source: "even" },
+  { kind: "initials of strangers in a name slot", text: "d k versus m r", ctx: CREW, sides: ["DK", "MR"], chance: 0.5, source: "even" },
+  { kind: "stranger initials, heard once then reused", text: "a k vs m r one on one a k beat m r eight of ten", ctx: CREW, sides: ["AK", "MR"], record: ["AK", 8, 10], chance: 0.75, source: "laplace" },
+  { kind: "initials on a team", text: "me and d k vs rishi and t j", ctx: CREW, sides: ["Akhil + DK", "Rishi + TJ"], chance: 0.5, source: "even", game: "2v2" },
+  { kind: "the article a is not an initial", text: "a game to 11 me vs rohan", ctx: CREW, sides: ["Akhil", "Rohan"], chance: 0.5, source: "even", line: ["first_to", 11] },
+  { kind: "the pronoun i is not an initial", text: "i beat t j 8 of 10", ctx: CREW, sides: ["Akhil", "TJ"], record: ["Akhil", 8, 10], chance: 0.75, chanceOn: "Akhil", source: "laplace" },
+  { kind: "i v tj is me versus TJ", text: "i v tj", ctx: CREW, sides: ["Akhil", "TJ"], chance: 0.5, source: "even" },
+  { kind: "a and i in an ordinary sentence", text: "plan a i guess me vs rohan", ctx: CREW, sides: ["Akhil", "Rohan"], chance: 0.5, source: "even" },
+
+  // ---- score-style records ----
+  { kind: "beat 8 to 2", text: "AJ beat TJ 8 to 2", ctx: CREW, sides: ["AJ", "TJ"], record: ["AJ", 8, 10], chance: 0.75, chanceOn: "AJ", source: "laplace" },
+  { kind: "beat eight to two", text: "aj beat tj eight to two", ctx: CREW, sides: ["AJ", "TJ"], record: ["AJ", 8, 10], chance: 0.75, source: "laplace" },
+  { kind: "is up 8-2 on", text: "aj is up 8-2 on tj", ctx: CREW, sides: ["AJ", "TJ"], record: ["AJ", 8, 10], chance: 0.75, source: "laplace" },
+  { kind: "we're 5 and 5, nobody else named", text: "we're 5 and 5", ctx: CREW, behavior: "clarify", sides: ["Akhil"], record: ["Akhil", 5, 10], chance: null, source: "even", followUpSlot: "sides" },
+  { kind: "we're five and five", text: "me vs rohan we're five and five", ctx: CREW, sides: ["Akhil", "Rohan"], record: ["Akhil", 5, 10], chance: 0.5, source: "laplace" },
+  { kind: "i'm 3 and 7 against", text: "i'm 3 and 7 against rohan", ctx: CREW, sides: ["Akhil", "Rohan"], record: ["Akhil", 3, 10], chance: 0.333333, chanceOn: "Akhil", source: "laplace" },
+  { kind: "i'm 3 and 7, opponent from the sides", text: "me vs rohan i'm 3 and 7", ctx: CREW, sides: ["Akhil", "Rohan"], record: ["Akhil", 3, 10], chance: 0.333333, source: "laplace" },
+  { kind: "he leads the series 6-4", text: "me vs rohan he leads the series 6-4", ctx: CREW, sides: ["Akhil", "Rohan"], record: ["Rohan", 6, 10], chance: 0.583333, chanceOn: "Rohan", source: "laplace" },
+  { kind: "leads a named opponent", text: "rohan leads me 6-4", ctx: CREW, sides: ["Akhil", "Rohan"], record: ["Rohan", 6, 10], chance: 0.583333, source: "laplace" },
+  { kind: "2 for 10 against", text: "tj is 2 for 10 against aj", ctx: CREW, sides: ["TJ", "AJ"], record: ["TJ", 2, 10], chance: 0.25, chanceOn: "TJ", source: "laplace" },
+  { kind: "my record against him", text: "me vs rohan my record against him is 3-7", ctx: CREW, sides: ["Akhil", "Rohan"], record: ["Akhil", 3, 10], chance: 0.333333, source: "laplace" },
+  { kind: "has a 6-4 record against", text: "aj has a 6-4 record against tj", ctx: CREW, sides: ["AJ", "TJ"], record: ["AJ", 6, 10], chance: 0.583333, source: "laplace" },
+  { kind: "one game's score is not a record", text: "me vs rohan i won 11 to 9 last night", ctx: CREW, sides: ["Akhil", "Rohan"], chance: 0.5, source: "even" },
+  { kind: "a score over ten is not a record", text: "aj beat tj 11 to 9", ctx: CREW, sides: ["AJ", "TJ"], chance: 0.5, source: "even" },
+  { kind: "yesterday's score is not a record", text: "aj beat tj 5 to 3 yesterday", ctx: CREW, sides: ["AJ", "TJ"], chance: 0.5, source: "even" },
+  { kind: "a score that ends on the game target", text: "aj vs tj game to 7 aj beat tj 7 to 5", ctx: CREW, sides: ["AJ", "TJ"], chance: 0.5, source: "even", line: ["first_to", 7] },
+  { kind: "first to 11 is not a record", text: "me vs rohan first to 11", ctx: CREW, sides: ["Akhil", "Rohan"], chance: 0.5, source: "even", line: ["first_to", 11] },
+  { kind: "game to 21 is not a record", text: "aj vs tj game to 21", ctx: CREW, sides: ["AJ", "TJ"], chance: 0.5, source: "even", line: ["first_to", 21] },
+  { kind: "over under is not a record", text: "me vs rohan fifa over under 8.5", ctx: CREW, sides: ["Akhil", "Rohan"], chance: 0.5, source: "user_set", line: ["over_under", 8.5] },
+  { kind: "we're 6 and 4 does not say who leads", text: "me vs rohan we're 6 and 4", ctx: CREW, sides: ["Akhil", "Rohan"], chance: 0.5, source: "even" },
+  { kind: "heights are not records", text: "me vs rohan i'm 6-2 and he's 5-10", ctx: CREW, sides: ["Akhil", "Rohan"], chance: 0.5, source: "even" },
+  { kind: "a live score is not a record", text: "me vs rohan i'm up 6 to 4 right now", ctx: CREW, sides: ["Akhil", "Rohan"], chance: 0.5, source: "even" },
+  { kind: "a score nobody on the bet holds", text: "the score is 3 and 2 me vs rohan", ctx: CREW, sides: ["Akhil", "Rohan"], chance: 0.5, source: "even" },
+
+  // ---- group sides ----
+  { kind: "the boys vs the girls", text: "the boys vs the girls", ctx: CREW, sides: ["The boys", "The girls"], chance: 0.5, chanceOn: "The boys", source: "even", line: ["moneyline"], game: null },
+  { kind: "shirts vs skins", text: "shirts vs skins", ctx: CREW, sides: ["Shirts", "Skins"], chance: 0.5, source: "even", game: null },
+  { kind: "team X vs team Y", text: "team akhil vs team tj", ctx: CREW, sides: ["Team Akhil", "Team TJ"], chance: 0.5, source: "even" },
+  { kind: "teams that are not people", text: "team rocket vs team magma", ctx: CREW, sides: ["Team Rocket", "Team Magma"], chance: 0.5, source: "even" },
+  { kind: "two named pairs", text: "me and rishi vs aj and tj", ctx: CREW, sides: ["Akhil + Rishi", "AJ + TJ"], chance: 0.5, source: "even", game: "2v2" },
+  { kind: "adjective groups with a target", text: "old guys against young guys in pickup to 21", ctx: CREW, sides: ["Old guys", "Young guys"], chance: 0.5, source: "even", line: ["first_to", 21], game: "game to 21" },
+  { kind: "a pair against a group", text: "me and rishi vs the girls", ctx: CREW, sides: ["Akhil + Rishi", "The girls"], chance: 0.5, source: "even" },
+  { kind: "a group with a record", text: "the boys vs the girls the girls won 8 of 10", ctx: CREW, sides: ["The boys", "The girls"], record: ["The girls", 8, 10], chance: 0.75, chanceOn: "The girls", source: "laplace" },
+  { kind: "a group record by adjective", text: "old guys vs young guys young guys are up 6-4 on old guys", ctx: CREW, sides: ["Old guys", "Young guys"], record: ["Young guys", 6, 10], chance: 0.583333, source: "laplace" },
+  { kind: "the world is not a side", text: "me against the world", ctx: CREW, behavior: "clarify", sides: [], chance: null, source: "even", followUpSlot: "sides" },
+  { kind: "activities are still not groups", text: "the basketball vs the soccer", ctx: CREW, behavior: "clarify", sides: [], chance: null, source: "even", followUpSlot: "sides" },
+
+  // ---- an edge with no number asks once ----
+  { kind: "I usually win", text: "me vs rohan i usually win", ctx: CREW, behavior: "clarify", sides: ["Akhil", "Rohan"], chance: 0.5, source: "even", followUpSlot: "modifiers" },
+  { kind: "he always beats me", text: "me vs rohan he always beats me", ctx: CREW, behavior: "clarify", sides: ["Akhil", "Rohan"], chance: 0.5, source: "even", followUpSlot: "modifiers" },
+  { kind: "she never loses to him", text: "aj vs tj she never loses to him", ctx: CREW, behavior: "clarify", sides: ["AJ", "TJ"], chance: 0.5, source: "even", followUpSlot: "modifiers" },
+  { kind: "beats me every time", text: "me vs rohan he beats me every time", ctx: CREW, behavior: "clarify", sides: ["Akhil", "Rohan"], chance: 0.5, source: "even", followUpSlot: "modifiers" },
+  { kind: "usually, with the number", text: "me vs rohan i usually win 8 of 10", ctx: CREW, sides: ["Akhil", "Rohan"], record: ["Akhil", 8, 10], chance: 0.75, source: "laplace" },
+
+  // ---- two-letter Title Case ----
+  { kind: "Aj / Tj from speech-to-text, not friends", text: "Aj versus Tj", sides: ["AJ", "TJ"], chance: 0.5, source: "even" },
+  { kind: "Aj / Tj, friends", text: "Aj versus Tj", ctx: CREW, sides: ["AJ", "TJ"], chance: 0.5, source: "even" },
+  { kind: "unknown two-letter pair", text: "Zk vs Qp", sides: ["ZK", "QP"], chance: 0.5, source: "even" },
+  { kind: "Al and Ed are names", text: "Al vs Ed", sides: ["Al", "Ed"], chance: 0.5, source: "even" },
+  { kind: "Jo and Bo are names", text: "Jo versus Bo", sides: ["Jo", "Bo"], chance: 0.5, source: "even" },
+  { kind: "Ty and Mo are names", text: "Ty vs Mo at chess", sides: ["Ty", "Mo"], chance: 0.5, source: "even" },
+  { kind: "Vi is a name", text: "Vi vs me", sides: ["Vi", "Ana"], chance: 0.5, source: "even" },
+  { kind: "lowercase al and ed are names", text: "al vs ed to 11", sides: ["Al", "Ed"], chance: 0.5, source: "even", line: ["first_to", 11] },
+  { kind: "lowercase cj and dj are initials", text: "cj vs dj", sides: ["CJ", "DJ"], chance: 0.5, source: "even" },
 ];
 
 describe("spoken forms the rules parser must read", () => {
-  it("covers at least 40 phrasings", () => {
-    expect(CASES.length).toBeGreaterThanOrEqual(40);
+  it("covers at least 100 phrasings", () => {
+    expect(CASES.length).toBeGreaterThanOrEqual(100);
   });
 
   for (const c of CASES) {
@@ -263,6 +334,43 @@ describe("spoken forms the rules parser must read", () => {
     expect(r.sides.map((s) => s.label)).toEqual(["Ben12", "Ana"]);
   });
 
+  it("group sides carry members only when people were named", () => {
+    expect(parseVoiceBet("me and rishi vs aj and tj", CREW).sides).toEqual([
+      { label: "Akhil + Rishi", members: ["Akhil", "Rishi"] },
+      { label: "AJ + TJ", members: ["AJ", "TJ"] },
+    ]);
+    expect(parseVoiceBet("team akhil vs team tj", CREW).sides).toEqual([
+      { label: "Team Akhil", members: ["Akhil"] },
+      { label: "Team TJ", members: ["TJ"] },
+    ]);
+    expect(parseVoiceBet("the boys vs the girls", CREW).sides).toEqual([{ label: "The boys" }, { label: "The girls" }]);
+    const mixed = parseVoiceBet("me and rishi vs the girls", CREW).sides;
+    expect(mixed).toEqual([{ label: "Akhil + Rishi", members: ["Akhil", "Rishi"] }, { label: "The girls" }]);
+  });
+
+  it("a record held by 'he' waits for the reply that says who he is", () => {
+    const asked = parseVoiceBet("he leads the series 6-4", CREW);
+    expect(asked.behavior).toBe("clarify");
+    expect(asked.followUp?.slot).toBe("sides");
+    expect(asked.record).toBeNull();
+    const p = parseVoiceBet("he leads the series 6-4", { ...CREW, answer: "me and rohan" });
+    expect(p.sides.map((s) => s.label)).toEqual(["Akhil", "Rohan"]);
+    expect(p.record).toEqual({ name: "Rohan", wins: 6, games: 10, opponent: "Akhil" });
+    expect(p.chanceSource).toBe("laplace");
+    expect(p.chanceOn).toBe("Rohan");
+    expect(Number(p.chance?.toFixed(6))).toBe(0.583333);
+  });
+
+  it("an edge with no number is asked about once, then never again", () => {
+    const first = parseVoiceBet("me vs rohan he always beats me", CREW);
+    expect(first.followUp?.slot).toBe("modifiers");
+    expect(first.reasoning).toContain("skill");
+    const p = parseVoiceBet("me vs rohan he always beats me", { ...CREW, answer: "he won 7 of 10" });
+    expect(p.followUp).toBeNull();
+    expect(p.record).toEqual({ name: "Rohan", wins: 7, games: 10, opponent: "Akhil" });
+    expect(parseVoiceBet("me vs rohan he always beats me", { ...CREW, answer: "no idea" }).followUp).toBeNull();
+  });
+
   it("stakes survive the spoken form", () => {
     expect(parseVoiceBet("me versus ben one on one to eleven loser buys lunch", CTX).stake).toEqual({ type: "MEALS", amount: 1 });
     expect(parseVoiceBet("me vs ben 1v1 for 50 points", CTX).stake).toEqual({ type: "POINTS", amount: 50 });
@@ -303,6 +411,33 @@ describe("normalizeSpeech", () => {
     ["aj takes on tj", "aj vs tj"],
   ];
   for (const [said, read] of REWRITES) it(`"${said}" reads as "${read}"`, () => expect(normalizeSpeech(said)).toBe(read));
+
+  const KNOWN = ["Akhil", "AJ", "TJ", "Rishi", "Rohan"];
+  const INITIALS: [string, string][] = [
+    ["a j versus t j", "AJ versus TJ"],
+    ["A.J. vs T.J.", "AJ vs TJ"],
+    ["a.j. beat t.j. eight of ten", "AJ beat TJ eight of ten"],
+    ["A. J. vs me", "AJ vs me"],
+    ["me vs d k", "me vs DK"],
+    ["d k beat m r", "DK beat MR"],
+    ["a game to 11", "a game to 11"],
+    ["i a game", "i a game"],
+    ["i v tj", "i v tj"],
+    ["plan a b c", "plan a b c"],
+    ["o u 2.5", "o u 2.5"],
+    ["e.g. me vs ben", "e.g. me vs ben"],
+    ["tip off at 7 p.m. sharp", "tip off at 7 p.m. sharp"],
+    ["me vs ben 1 v 1", "me vs ben 1 v 1"],
+  ];
+  for (const [said, read] of INITIALS) it(`initials: "${said}" reads as "${read}"`, () => expect(joinInitials(said, KNOWN)).toBe(read));
+
+  it("score words become digits, and the typed fixtures still come back unchanged with friends known", () => {
+    expect(normalizeSpeech("aj beat tj eight to two")).toBe("aj beat tj 8 to 2");
+    expect(normalizeSpeech("we're five and five")).toBe("we're 5 and 5");
+    expect(normalizeSpeech("tj is two for ten against aj")).toBe("tj is 2 for 10 against aj");
+    expect(normalizeSpeech("over under 2 and a half goals")).toBe("over under 2.5 goals");
+    for (const f of FIXTURES) expect(normalizeSpeech(f.prompt, [...KNOWN, "Maya", "Jordan", "Ben"]), f.id).toBe(f.prompt);
+  });
 
   it("keeps the words that only look like filler or numbers", () => {
     expect(normalizeSpeech("I like over 220.5")).toBe("I like over 220.5");

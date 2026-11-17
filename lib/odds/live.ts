@@ -40,6 +40,18 @@ export function liveMarket(model: number[], picks: number[], vig = 0, opts?: Liv
   return priceOutcomes(liveProbs(model, picks, opts), vig);
 }
 
+/**
+ * A fixed line never moves with picks: every pick locks at the price it was posted with, and no
+ * new OddsTick is written. A line is fixed when a person set or sent it:
+ *   - Market.fixed (every voice-created market: the creator saw the price on the ticket),
+ *   - oddsSource "user" (a hand-set, proposed, accepted or countered line),
+ *   - a proposed line from before oddsSource existed (stored "math" with a proposer).
+ * Model / AI / reference-priced markets from the wizard stay live.
+ */
+export function isFixedLine(m: { fixed?: boolean | null; oddsSource?: string | null; proposerId?: string | null }): boolean {
+  return m.fixed === true || m.oddsSource === "user" || !!m.proposerId;
+}
+
 /** Downsample a long tick history for a sparkline, always keeping the first and last point. */
 export function sparkPoints(values: number[], max = 24): number[] {
   if (values.length <= max) return values;

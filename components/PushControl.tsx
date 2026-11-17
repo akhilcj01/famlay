@@ -90,8 +90,8 @@ export function PushControl({ publicKey }: { publicKey: string | null }) {
 
   if (state === "checking" || state === "unsupported") return null;
 
-  // One calm inline card (§4.13): surface-2, hairline, 14px text, one Phosphor icon, one clear action.
-  const card = "mt-4 flex items-start gap-3 rounded-[10px] border border-line bg-surface-2 px-3.5 py-3 text-[14px] leading-5";
+  // One calm row on the canvas (§4.13): hairlines above and below, one Phosphor icon, one clear action.
+  const card = "mt-4 flex items-start gap-3 border-y border-line py-3.5 text-[13px] leading-[1.45]";
 
   if (state === "ios-tab")
     return (
@@ -103,7 +103,7 @@ export function PushControl({ publicKey }: { publicKey: string | null }) {
 
   if (state === "denied")
     return (
-      <p className="mt-3 flex items-start gap-2 text-label text-ink-3">
+      <p className="mt-3 flex items-start gap-2 text-[13px] leading-[1.45] text-ink-3">
         <InfoIcon size={16} className="mt-px shrink-0" aria-hidden />
         <span>Notifications are blocked in this browser&apos;s settings. Everything still shows up here.</span>
       </p>
@@ -115,13 +115,13 @@ export function PushControl({ publicKey }: { publicKey: string | null }) {
       <p className="min-w-0 flex-1 text-ink-2">
         {state === "on" ? "Notifications are on for this device. Quiet 10 PM to 8 AM." : "Get notified when someone takes the other side or invites you to a bet."}
         {note && (
-          <span className="mt-1 block text-label text-ink" role="status">
+          <span className="mt-1 block text-[13px] text-ink" role="status">
             {note}
           </span>
         )}
       </p>
       {state === "on" ? (
-        <button type="button" onClick={turnOff} className="press h-11 shrink-0 rounded-[10px] px-3 text-label font-medium text-ink-2 hover:text-ink">
+        <button type="button" onClick={turnOff} className="press -mr-2 h-11 shrink-0 rounded-full px-3 text-[13px] text-ink-2 hover:text-ink">
           Turn off
         </button>
       ) : (
@@ -129,7 +129,7 @@ export function PushControl({ publicKey }: { publicKey: string | null }) {
           type="button"
           onClick={turnOn}
           disabled={state === "busy"}
-          className="press h-11 shrink-0 rounded-[10px] bg-ink px-3.5 text-label font-medium text-bg disabled:opacity-60"
+          className="press h-11 shrink-0 rounded-full bg-ink px-4 text-[13px] font-medium text-bg disabled:opacity-60"
         >
           {state === "busy" ? "One sec…" : "Turn on notifications"}
         </button>

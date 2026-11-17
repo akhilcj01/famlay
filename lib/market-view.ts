@@ -2,9 +2,10 @@
  * Pure view helpers for the market UI (bet page, composer preview, pick slip, settle up).
  * No React, no DB. Formatting rules follow team/design/DIRECTION.md §2.1 and §4.
  */
+import { pctOf } from "./odds/american";
 import { americanToProb, formatAmericanDisplay } from "./odds/american";
 import { CATEGORIES, isCategory } from "./categories";
-import { formatStake, isCountStake, stakeTerms } from "./stakes";
+import { CUSTOM_STAKE_GENERIC, customStakeText, formatStake, isCountStake, isCustomStake, stakeTerms } from "./stakes";
 
 const MINUS = "−";
 
@@ -19,7 +20,7 @@ export function fmtOdds(odds: number): string {
 /** Implied probability as a whole percent: 0.462 -> "46%". Clamped to 1..99 so a price never reads 0% or 100%. */
 export function fmtImplied(prob: number): string {
   if (!Number.isFinite(prob)) return "–";
-  return `${Math.min(99, Math.max(1, Math.round(prob * 100)))}%`;
+  return `${pctOf(prob)}%`;
 }
 
 /** Novig-style price: implied probability of the American odds as a decimal, "0.40". */
@@ -167,7 +168,12 @@ export const SETTLE_RULE_DETAIL =
  * (lib/stakes.ts stakeTerms, the same math settlement uses). Count stakes also get
  * `units` ("You put up 4 meals to win 1") and `suggestPoints` when whole units can't match the odds.
  */
-export function slipOutcome(stakeAmount: number, odds: number, stakeType: string): { win: string; lose: string; units?: string; suggestPoints: boolean } {
+export function slipOutcome(stakeAmount: number, odds: number, stakeType: string, stakeLabel?: string | null): { win: string; lose: string; units?: string; suggestPoints: boolean } {
+  // A custom stake is the stated thing, once, whatever the price: the rows say who would owe it.
+  if (isCustomStake(stakeType)) {
+    const thing = customStakeText(stakeLabel);
+    return { win: `You're owed: ${thing}`, lose: `You owe: ${thing}`, suggestPoints: false };
+  }
   const t = stakeTerms(stakeAmount, odds, stakeType);
   return {
     win: minus(formatStake(t.win, stakeType, true)),
@@ -254,14 +260,14 @@ export type SlipView =
  * gets "Stakes private" (or "For bragging rights") and one calm note, with no units, no win/lose
  * numbers and no switch-to-points nudge.
  */
-export function slipView(stakeType: string, stakeAmount: number | null | undefined, odds: number): SlipView {
+export function slipView(stakeType: string, stakeAmount: number | null | undefined, odds: number, stakeLabel?: string | null): SlipView {
   if (stakeAmount == null) return { visible: false, stake: stakeSummary(stakeType, 0, false), note: AMOUNTS_HIDDEN_NOTE };
-  return { visible: true, stake: stakeSummary(stakeType, stakeAmount), ...slipOutcome(stakeAmount, odds, stakeType) };
+  return { visible: true, stake: stakeSummary(stakeType, stakeAmount, true, undefined, stakeLabel), ...slipOutcome(stakeAmount, odds, stakeType, stakeLabel) };
 }
 
 /** The quiet row under a count stake when rounding drifts >25% from fair (§4.3). */
 export function countStakeMismatch(stakeType: string): string | null {
-  if (!isCountStake(stakeType)) return null;
+  if (!isCountStake(stakeType) || isCustomStake(stakeType)) return null;
   return `Whole ${(STAKE_NAME[stakeType] ?? "unit").toLowerCase()} can't match these odds closely.`;
 }
 
@@ -391,17 +397,20 @@ export function ladderRows(
 
 // ---------- Stake chip ----------
 
-const STAKE_NAME: Record<string, string> = { MONEY: "Money", MEALS: "Meals", CENTS: "Cents" };
+const STAKE_NAME: Record<string, string> = { MONEY: "Money", MEALS: "Meals", CENTS: "Cents", CUSTOM: CUSTOM_STAKE_GENERIC };
 
 /**
  * Stake chip copy (§4.2 item 2): "For bragging rights", "Money · $10 per pick", "Meals · whole units".
  * Count stakes (meals) aren't a flat amount per pick: the odds set how many whole units each side
  * puts up (lib/stakes.ts stakeTerms), so the chip says "whole units", or, when one price is known
  * (`odds`), the actual split: "4 meals to win 1". Amounts only for participants.
+ * A custom stake reads as its text ("Loser washes the car"); that text is stake information, so it
+ * is passed (and shown) only where amounts are: everyone else gets "Stakes private".
  */
-export function stakeSummary(stakeType: string, stakeAmount: number, showAmount = true, odds?: number): string {
+export function stakeSummary(stakeType: string, stakeAmount: number, showAmount = true, odds?: number, stakeLabel?: string | null): string {
   if (!STAKE_NAME[stakeType]) return "For bragging rights";
   if (!showAmount) return "Stakes private";
+  if (isCustomStake(stakeType)) return customStakeText(stakeLabel);
   if (isCountStake(stakeType)) {
     if (odds == null) return `${STAKE_NAME[stakeType]} · whole units`;
     const t = stakeTerms(stakeAmount, odds, stakeType);
@@ -412,7 +421,7 @@ export function stakeSummary(stakeType: string, stakeAmount: number, showAmount 
 
 /** Stake type as a short text chip for list cards (§2.4): no amounts, no glyphs. */
 export function stakeTypeLabel(stakeType: string): string {
-  return { MONEY: "IOU money", MEALS: "Meals", CENTS: "Cents" }[stakeType] ?? "Bragging";
+  return { MONEY: "IOU money", MEALS: "Meals", CENTS: "Cents", CUSTOM: CUSTOM_STAKE_GENERIC }[stakeType] ?? "Bragging";
 }
 
 /**

@@ -1,3 +1,4 @@
+import { CaretRightIcon } from "@phosphor-icons/react/ssr";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { GroupMark } from "@/components/GroupMark";
@@ -22,17 +23,20 @@ export default async function MyWrapped({ searchParams }: { searchParams: Promis
   if (!story) redirect("/");
   return (
     <div>
-      <h1 className="mb-3 text-2xl font-medium tracking-tight">Callit Wrapped</h1>
+      <h1 className="mb-2 flex min-h-11 items-center text-[13px] text-ink-3">Callit Wrapped</h1>
       <WrappedStory slides={story.slides} shareUrl={await absoluteUrl(`/wrapped/u/${encodeURIComponent(user.username)}`)} periods={PERIOD_OPTIONS} period={period} basePath="/wrapped" />
       {groups.length > 0 && (
         <>
           <SectionTitle>Group Wrapped</SectionTitle>
-          <div className="space-y-2">
+          <div className="divide-y divide-line">
             {groups.map((g) => (
-              <Link key={g.id} href={`/groups/${g.id}/wrapped?period=${period}`} className="flex items-center gap-3 rounded-xl border border-line bg-panel px-3.5 py-3 text-sm font-medium hover:border-mute/40">
+              <Link key={g.id} href={`/groups/${g.id}/wrapped?period=${period}`} className="press flex min-h-14 items-center gap-3 py-2.5 text-[15px] text-ink">
                 <GroupMark id={g.id} iconKey={g.iconKey} size={32} />
-                <span className="flex-1 truncate">{g.name}</span>
-                <span className="text-xs text-yes">Play →</span>
+                <span className="min-w-0 flex-1 truncate">{g.name}</span>
+                <span className="flex shrink-0 items-center gap-1 text-[13px] text-ink-3">
+                  Play
+                  <CaretRightIcon size={14} aria-hidden />
+                </span>
               </Link>
             ))}
           </div>

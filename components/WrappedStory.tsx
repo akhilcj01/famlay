@@ -1,22 +1,50 @@
 "use client";
 
 import { CaretLeftIcon, CaretRightIcon, CheckIcon, ExportIcon } from "@phosphor-icons/react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useHydrated } from "@/lib/use-hydrated";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Slide } from "@/lib/wrapped-slides";
+import { DUR, EASE_OUT } from "@/lib/motion";
 import { cn } from "@/lib/util";
 import { claimCelebration, winConfetti } from "./confetti";
 import { BadgeIcon } from "./BadgeIcon";
+import { SplitBar } from "./market/SplitBar";
 
-const toneText: Record<Slide["tone"], string> = { yes: "text-yes", no: "text-no", gold: "text-gold", ink: "text-ink" };
-const toneGlow: Record<Slide["tone"], string> = {
-  yes: "shadow-[0_0_120px_-30px_#00f08a]",
-  no: "shadow-[0_0_120px_-30px_#ff3d63]",
-  gold: "shadow-[0_0_120px_-30px_#ffc940]",
-  ink: "shadow-[0_0_120px_-40px_#ffffff]",
-};
+/**
+ * The share a slide carries, when it carries one: a W-L record ("11-4", "7-3 against them") or a
+ * percent ("40% of your calls"). Read from the slide's own copy so the split bar never shows a
+ * number the slide doesn't already print.
+ */
+function slideShare(s: Slide): number | null {
+  const rec = /^(\d+)-(\d+)$/.exec(s.big) ?? /^(\d+)-(\d+)(?!\d)/.exec(s.headline);
+  if (rec) {
+    const w = Number(rec[1]);
+    const l = Number(rec[2]);
+    return w + l > 0 ? w / (w + l) : null;
+  }
+  const pct = /^(\d+)%/.exec(s.headline);
+  return pct ? Number(pct[1]) / 100 : null;
+}
+
+/** Archivo is subset to scoreboard glyphs, so only a count, a record or a price gets the condensed numerals. */
+const isNumeral = (big: string) => /^[\d\s+\-\u2212\u2013%.,:WLT]+$/.test(big);
+
+/** Hero size by length: a count or a record goes as big as the screen allows, a name steps down. */
+function heroSize(big: string): string {
+  const n = big.length;
+  if (isNumeral(big)) {
+    if (n <= 3) return "clamp(96px, 42vw, 176px)";
+    if (n <= 5) return "clamp(88px, 34vw, 144px)";
+    return "clamp(64px, 23vw, 104px)";
+  }
+  if (n <= 5) return "clamp(64px, 22vw, 96px)";
+  if (n <= 8) return "clamp(56px, 17vw, 80px)";
+  if (n <= 12) return "clamp(44px, 13vw, 64px)";
+  return "clamp(36px, 10.5vw, 52px)";
+}
+
 const SLIDE_MS = 5200;
 
 /** Story-style recap: tap right/left to move, hold to pause, auto-advances. */
@@ -40,6 +68,7 @@ export function WrappedStory({
   const [i, setI] = useState(Math.min(Math.max(0, startAt), slides.length - 1));
   const [paused, setPaused] = useState(false);
   const hydrated = useHydrated();
+  const reduce = useReducedMotion();
   const [copied, setCopied] = useState(false);
   const holdStart = useRef(0);
   const s = slides[i];
@@ -85,23 +114,27 @@ export function WrappedStory({
   }
 
   if (!s) return null;
+  const split = slideShare(s);
+  // Gold has two jobs here: rank 1 and a streak. Everything else is ink.
+  const gold = s.id === "streak" || s.id === "champ";
+  const rise = (delay: number) => ({
+    initial: hydrated ? (reduce ? { opacity: 0 } : { opacity: 0, y: 8 }) : false,
+    animate: { opacity: 1, y: 0 },
+    transition: { duration: DUR[3], ease: EASE_OUT, delay: reduce ? 0 : delay },
+  });
   return (
     <div>
-      <div className="no-scrollbar -mx-4 mb-3 flex gap-1.5 overflow-x-auto px-4">
+      <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 py-1 lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0">
         {periods.map((p) => (
-          <Link
-            key={p.id}
-            href={`${basePath}?period=${p.id}`}
-            replace
-            className={cn("shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium", p.id === period ? "border-yes bg-yes-dim text-yes" : "border-line text-mute")}
-          >
+          <Link key={p.id} href={`${basePath}?period=${p.id}`} replace aria-current={p.id === period ? "page" : undefined} data-selected={p.id === period ? "" : undefined} className="chip shrink-0">
             {p.label}
           </Link>
         ))}
       </div>
 
+      {/* The slide: full bleed on the canvas. No frame, no texture; the numeral is the picture. */}
       <div
-        className={cn("relative aspect-[9/14] w-full select-none overflow-hidden rounded-[14px] border border-line bg-panel", toneGlow[s.tone])}
+        className="relative -mx-4 mt-3 flex h-[calc(100dvh-336px)] min-h-[420px] cursor-pointer select-none flex-col overflow-hidden border-b border-line px-4 lg:mx-0 lg:h-[min(560px,calc(100dvh-300px))] lg:px-0"
         onPointerDown={() => {
           holdStart.current = Date.now();
           setPaused(true);
@@ -118,15 +151,15 @@ export function WrappedStory({
         aria-roledescription="carousel"
         aria-label={`Wrapped slide ${i + 1} of ${slides.length}`}
       >
-        <div className="absolute inset-x-3 top-3 z-10 flex gap-1">
+        <div className="flex shrink-0 gap-[3px]">
           {slides.map((x, j) => (
-            <div key={x.id} className="h-1 flex-1 overflow-hidden rounded-full bg-white/15">
+            <div key={x.id} className="h-[3px] flex-1 overflow-hidden rounded-full bg-surface-3">
               {j < i ? (
-                <div className="h-full w-full bg-ink" />
+                <div className="h-full w-full rounded-full bg-ink" />
               ) : j === i ? (
                 <div
                   key={i}
-                  className="h-full bg-ink"
+                  className="h-full rounded-full bg-ink"
                   style={
                     i === slides.length - 1
                       ? { width: "100%" }
@@ -138,64 +171,55 @@ export function WrappedStory({
           ))}
         </div>
 
-        <div className="pointer-events-none absolute inset-0 opacity-[0.07] [background-image:radial-gradient(circle_at_1px_1px,#fff_1px,transparent_0)] [background-size:18px_18px]" />
-
         <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={s.id}
-            initial={hydrated ? { opacity: 0, y: 24 } : false}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -24 }}
-            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-            className="absolute inset-0 flex flex-col justify-center px-7"
-          >
-            <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-mute">{s.kicker}</p>
-            {s.badges && s.badges.length > 0 && (
-              <motion.div initial={hydrated ? { opacity: 0, y: 8 } : false} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, delay: 0.1 }} className="mt-4 flex gap-2">
-                {s.badges.map((b, k) => (
-                  <BadgeIcon key={k} icon={b.icon} tier={b.tier} unlocked size={40} />
-                ))}
-              </motion.div>
-            )}
-            <motion.p
-              initial={hydrated ? { scale: 0.6, opacity: 0 } : false}
-              animate={{ scale: 1, opacity: 1 }}
-              transition={{ type: "spring", stiffness: 260, damping: 18, delay: 0.15 }}
-              className={cn(
-                "num mt-3 break-words font-medium leading-[0.95] tracking-tight",
-                s.big.length > 12 ? "text-[clamp(36px,11vw,56px)]" : "text-[clamp(44px,15vw,80px)]",
-                toneText[s.tone],
+          <motion.div key={s.id} initial={false} exit={{ opacity: 0 }} transition={{ duration: DUR[1], ease: EASE_OUT }} className="flex min-h-0 flex-1 flex-col pb-5 pt-4">
+            <motion.p {...rise(0)} className="text-[13px] leading-5 text-ink-3">
+              {s.kicker}
+            </motion.p>
+            <div className="mt-auto">
+              {s.badges && s.badges.length > 0 && (
+                <motion.div {...rise(0.04)} className="mb-4 flex gap-2">
+                  {s.badges.map((b, k) => (
+                    <BadgeIcon key={k} icon={b.icon} tier={b.tier} unlocked size={40} />
+                  ))}
+                </motion.div>
               )}
-            >
-              {s.big}
-            </motion.p>
-            <motion.p initial={hydrated ? { opacity: 0, y: 8 } : false} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="mt-3 text-2xl font-medium leading-tight">
-              {s.headline}
-            </motion.p>
-            <motion.p initial={hydrated ? { opacity: 0 } : false} animate={{ opacity: 1 }} transition={{ delay: 0.45 }} className="mt-2 text-sm text-ink/70">
-              {s.sub}
-            </motion.p>
+              <motion.p {...rise(0.04)} className={cn("break-words", isNumeral(s.big) ? "num-hero" : "font-medium tracking-[-0.035em]", gold ? "text-gold" : "text-ink")} style={{ fontSize: heroSize(s.big), lineHeight: isNumeral(s.big) ? 0.9 : 1 }}>
+                {s.big}
+              </motion.p>
+              {split != null && (
+                <motion.div {...rise(0.08)} className="mt-5">
+                  <SplitBar left={split} />
+                </motion.div>
+              )}
+              <motion.p {...rise(0.1)} className="mt-5 text-[22px] leading-[1.2] tracking-[-0.02em] text-ink">
+                {s.headline}
+              </motion.p>
+              <motion.p {...rise(0.14)} className="mt-1.5 text-[15px] leading-[1.45] text-ink-3">
+                {s.sub}
+              </motion.p>
+            </div>
           </motion.div>
         </AnimatePresence>
 
-        <div className="absolute inset-x-0 bottom-0 flex items-center justify-between px-5 pb-4 text-[11px] font-medium uppercase tracking-[0.2em] text-mute">
-          <span>Callit</span>
+        <div className="flex shrink-0 items-center justify-between pb-3 text-[13px] text-ink-3">
+          <span className="text-ink-2">Callit</span>
           <span className="num">
             {i + 1}/{slides.length}
           </span>
         </div>
       </div>
 
-      <div className="mt-3 flex gap-2">
-        <button onClick={prev} disabled={i === 0} className="rounded-xl border border-line px-4 py-3 text-sm font-medium text-mute disabled:opacity-30" aria-label="Previous slide">
-          <CaretLeftIcon size={20} aria-hidden />
+      <div className="mt-4 flex items-center gap-2">
+        <button onClick={prev} disabled={i === 0} className="press grid h-12 w-12 shrink-0 place-items-center rounded-full border border-line bg-surface-2 text-ink hover:bg-surface-3 disabled:opacity-30" aria-label="Previous slide">
+          <CaretLeftIcon size={18} aria-hidden />
         </button>
-        <motion.button whileTap={{ scale: 0.98 }} onClick={share} className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-yes py-3 text-sm font-medium uppercase tracking-wider text-black">
-          {copied ? <CheckIcon size={18} weight="bold" aria-hidden /> : <ExportIcon size={18} weight="bold" aria-hidden />}
+        <button onClick={share} className="press flex h-12 min-w-0 flex-1 items-center justify-center gap-2 rounded-full bg-ink px-5 text-[15px] font-medium text-bg">
+          {copied ? <CheckIcon size={16} aria-hidden /> : <ExportIcon size={16} aria-hidden />}
           {copied ? "Link copied" : "Share this card"}
-        </motion.button>
-        <button onClick={next} disabled={i === slides.length - 1} className="rounded-xl border border-line px-4 py-3 text-sm font-medium text-mute disabled:opacity-30" aria-label="Next slide">
-          <CaretRightIcon size={20} aria-hidden />
+        </button>
+        <button onClick={next} disabled={i === slides.length - 1} className="press grid h-12 w-12 shrink-0 place-items-center rounded-full border border-line bg-surface-2 text-ink hover:bg-surface-3 disabled:opacity-30" aria-label="Next slide">
+          <CaretRightIcon size={18} aria-hidden />
         </button>
       </div>
     </div>

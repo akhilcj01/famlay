@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckIcon, ExportIcon, PlusIcon } from "@phosphor-icons/react";
+import { CheckIcon, ExportIcon, PlusIcon, StackIcon } from "@phosphor-icons/react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -8,7 +8,10 @@ import { useCallback, useEffect, useMemo, useState, useTransition, type ReactNod
 import { invitePickAction } from "@/app/actions";
 import { DUR, EASE_OUT } from "@/lib/motion";
 import { BLANK_LINE, LineSheet, PendingLines, draftFrom, type LineDraft, type PendingLine } from "./LinePanel";
+import { fmtSideLabel } from "@/lib/market-view";
+import { PARLAY_MIN_LEGS, legPhrase } from "@/lib/parlay";
 import { MarketTile } from "./market/MarketTile";
+import { ParlaySheet } from "./market/ParlaySheet";
 import { PickSlip, SlipRail, type SlipLeg } from "./market/PickSlip";
 import { PriceLadder, type OfferedLine } from "./market/PriceLadder";
 import { SettleRule } from "./market/SettleRule";
@@ -36,7 +39,9 @@ export function BetBoard({
   audience,
   stakeType,
   stakeAmount,
-  stakeLabel,
+  vig = 0,
+  stakeSummaryLine,
+  stakeText,
   shareUrl,
   title,
   imageUrl,
@@ -65,7 +70,11 @@ export function BetBoard({
   stakeType: string;
   /** null for viewers who can't see amounts (§4.6): the server doesn't send it */
   stakeAmount: number | null;
-  stakeLabel: string;
+  /** the bet's margin, so the parlay slip prices a combination exactly as the server will */
+  vig?: number;
+  stakeSummaryLine: string;
+  /** a custom stake's text, sent only to viewers who may see amounts (null otherwise) */
+  stakeText?: string | null;
   shareUrl: string;
   title: string;
   imageUrl: string;
@@ -105,6 +114,9 @@ export function BetBoard({
     }
   }, [initialToast]);
   const [sheet, setSheet] = useState<{ draft: LineDraft; counter: PendingLine | null } | null>(null);
+  const [parlayOpen, setParlayOpen] = useState(false);
+  // A parlay needs two or more lines that are not parlays themselves and are still undecided.
+  const canParlay = open && !invite?.oneTap && markets.filter((m) => !m.parlay && !m.result).length >= PARLAY_MIN_LEGS;
   const { share } = useShareLink(shareUrl, title, imageUrl);
 
   // Resolve the leg against fresh props so a price move shows up in the slip.
@@ -175,8 +187,19 @@ export function BetBoard({
       onPick={(oid) => pick(m.id, oid)}
       dimmed={status === "VOID"}
     >
+      {m.parlay && m.parlay.legs.length > 0 && (
+        <ul className="mt-3 space-y-1 text-[13px] leading-5 text-ink-2" aria-label="Legs">
+          {m.parlay.legs.map((l, i) => (
+            <li key={i} className="flex items-baseline gap-2">
+              <span className="num w-4 shrink-0 text-ink-3">{i + 1}</span>
+              <span className="min-w-0 truncate">{fmtSideLabel(legPhrase(l))}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       {open && (
-        <PriceLadder market={m} offered={offeredFor(m)} canTake={!m.myOutcomeId} onTake={pick} onMake={loggedIn ? () => makeFrom(m) : undefined} hasExtraLines={extraLines} />
+        // A parlay's price is its legs': there is no rival line to make on it.
+        <PriceLadder market={m} offered={offeredFor(m)} canTake={!m.myOutcomeId} onTake={pick} onMake={loggedIn && !m.parlay ? () => makeFrom(m) : undefined} hasExtraLines={extraLines} />
       )}
     </MarketTile>
   );
@@ -209,17 +232,26 @@ export function BetBoard({
           {tile(m, false)}
         </div>
       ))}
-      {open &&
-        (loggedIn ? (
-          <button type="button" onClick={() => makeFrom()} className="chip mt-4">
-            <PlusIcon size={14} aria-hidden />
-            Add a line
-          </button>
-        ) : (
-          <Link href={joinHref} className="chip mt-4">
-            Join to add a line
-          </Link>
-        ))}
+      {open && (
+        <div className="mt-4 flex flex-wrap gap-2">
+          {loggedIn ? (
+            <button type="button" onClick={() => makeFrom()} className="chip">
+              <PlusIcon size={14} aria-hidden />
+              Add a line
+            </button>
+          ) : (
+            <Link href={joinHref} className="chip">
+              Join to add a line
+            </Link>
+          )}
+          {canParlay && (
+            <button type="button" onClick={() => (setSel(null), setParlayOpen(true))} className="chip">
+              <StackIcon size={14} aria-hidden />
+              Build a parlay
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 
@@ -233,7 +265,7 @@ export function BetBoard({
         </div>
         <SlipRail>
           {leg ? (
-            <PickSlip leg={leg} variant="rail" stakeType={stakeType} stakeAmount={stakeAmount} loggedIn={loggedIn} slug={slug} switchBetId={canSwitchStake ? betId : null} onCancel={() => setSel(null)} onLocked={(t) => (setSel(null), setTicket(t))} />
+            <PickSlip leg={leg} variant="rail" stakeType={stakeType} stakeAmount={stakeAmount} stakeText={stakeText} loggedIn={loggedIn} slug={slug} switchBetId={canSwitchStake ? betId : null} onCancel={() => setSel(null)} onLocked={(t) => (setSel(null), setTicket(t))} />
           ) : ticket ? (
             <Ticket text={ticket} onShare={share} />
           ) : (
@@ -241,7 +273,7 @@ export function BetBoard({
               <p className="text-[17px] leading-6 tracking-[-0.01em] text-ink">{open ? "Pick a side" : status === "VOID" ? "Voided" : "Final"}</p>
               <p className="mt-1 text-[13px] leading-[1.45] text-ink-3">{open ? "Tap a price to fill your slip. Odds lock at the price you see." : "This bet is closed."}</p>
               {railIdle}
-              <p className="mt-5 border-t border-line pt-4 text-[13px] text-ink-2">{stakeLabel}</p>
+              <p className="mt-5 border-t border-line pt-4 text-[13px] text-ink-2">{stakeSummaryLine}</p>
               {markets[0] && (
                 <div className="mt-2">
                   <SettleRule text={markets[0].rule} />
@@ -255,7 +287,7 @@ export function BetBoard({
         </SlipRail>
       </div>
 
-      <PickSlip leg={leg} variant="sheet" stakeType={stakeType} stakeAmount={stakeAmount} loggedIn={loggedIn} slug={slug} switchBetId={canSwitchStake ? betId : null} onCancel={() => setSel(null)} onLocked={(t) => (setSel(null), setTicket(t))} />
+      <PickSlip leg={leg} variant="sheet" stakeType={stakeType} stakeAmount={stakeAmount} stakeText={stakeText} loggedIn={loggedIn} slug={slug} switchBetId={canSwitchStake ? betId : null} onCancel={() => setSel(null)} onLocked={(t) => (setSel(null), setTicket(t))} />
 
       {/* Phone: the slip collapses into a "You're in" ticket above the bottom nav. */}
       <AnimatePresence>
@@ -291,6 +323,20 @@ export function BetBoard({
           </motion.p>
         )}
       </AnimatePresence>
+
+      <ParlaySheet
+        open={parlayOpen && canParlay}
+        onClose={() => setParlayOpen(false)}
+        betId={betId}
+        slug={slug}
+        markets={markets}
+        vig={vig}
+        stakeType={stakeType}
+        stakeAmount={stakeAmount}
+        stakeText={stakeText}
+        loggedIn={loggedIn}
+        onLocked={(t) => (setParlayOpen(false), setTicket(t))}
+      />
 
       <LineSheet
         open={!!sheet}

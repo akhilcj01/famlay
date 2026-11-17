@@ -1,0 +1,43 @@
+# What is free now, and what will need paying for
+
+Kept up to date as features land. Prices are the providers' published monthly prices as read on
+2026-11-16; check the provider's page before buying.
+
+## Running free today
+
+| What | Provider | Free limit | What happens at the limit |
+|---|---|---|---|
+| Scores, clock, one posted line | Public scores feed (no key, unofficial) | None stated; it refuses requests now and then | Bets on real games become ordinary bets; following pauses 10 minutes |
+| Sportsbook prices, all books, all sports | The Odds API, free plan | 500 credits a month. One odds read = 6 credits and covers every game of one sport. About 80 reads a month | The app stops asking when 20 credits are left and shows the last prices it has |
+| Sport list and schedules | The Odds API | Free, not counted | n/a |
+| Live win prices for the main leagues, tennis, UFC, boxing and more | Kalshi public market data (no key) | Free; read once a minute per league | Falls back to the paid books' last prices |
+| Bet understanding and pricing | OpenAI small model | Capped in the app (AI_DAILY_LIMIT, AI_MONTHLY_CALL_CAP) | Falls back to the built-in rules |
+| Hosting and database | Vercel free plan | Free plan is for non-commercial use | Needs the paid plan once this is a business |
+
+## To pay for later, in the order it will be needed
+
+| # | What it unlocks | Provider and plan | Price | When to buy |
+|---|---|---|---|---|
+| 1 | Prices fresh enough to follow a live game (a read every minute instead of every 10) | The Odds API 20K or 100K | $30 or $59 a month | As soon as friends use it on live games. 80 reads a month is roughly one evening |
+| 2 | Many live games at once, player props per game | The Odds API 5M | $119 a month | When several groups use it on the same night |
+| 3 | Commercial hosting | Vercel Pro | about $20 a month | Before a public launch |
+| 4 | Live play-by-play for the game-aware advisor, one league | balldontlie GOAT | $39.99 a month per league (7-day trial) | When the advisor is built; NFL first |
+| 5 | Play-by-play for every league | balldontlie All-Access | $299.99 a month | When the advisor covers more than about seven leagues |
+| 6 | A stronger model for the advisor | OpenAI, pay per use | est. $10 to $50 a month early on | With the advisor |
+| 7 | A lawyer's read on tap-to-open links, on placing orders on Kalshi for users, and on the age and state rules | A gaming lawyer | one-off | Before a public launch |
+
+## Built on the free tier, limited until paid
+
+- Lines board and parlay slip (/lines): one sport's board costs 6 credits per refresh, so the free plan covers about 80 board loads a month across all users.
+- The advisor: answers from the live game (score, drive, recent plays, drive results this game) and posted prices. Each question is one small model call under the existing daily cap.
+
+## Not built yet
+
+- Player props across books (a touchdown scorer, points over/under). The provider charges per game for these, so they need plan 1 or 2 above.
+- Season-long tendencies ("teams score a touchdown 28% of the time from here"). The data is free (nflverse, NFL only) but has to be downloaded and summarised first.
+- Placing an order on Kalshi from the app. Waits on item 7.
+
+## Not planned
+
+- Enterprise data (OpticOdds, Sportradar): reported at $1,000 to $10,000+ a month.
+- Holding users' sportsbook logins: against the books' terms, and their location checks would fail.

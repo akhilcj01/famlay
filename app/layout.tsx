@@ -1,3 +1,4 @@
+import { GameSweep } from "@/components/GameSweep";
 import { MedalIcon } from "@phosphor-icons/react/ssr";
 import { GeistMono } from "geist/font/mono";
 import { GeistSans } from "geist/font/sans";
@@ -5,6 +6,7 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import Link from "next/link";
 import "./globals.css";
+import { Analytics } from "@/components/Analytics";
 import { BadgeToast } from "@/components/BadgeToast";
 import { BottomNav } from "@/components/BottomNav";
 import { HeaderBell } from "@/components/HeaderBell";
@@ -108,7 +110,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         </div>
         {user && <BadgeToast badges={newBadges} userId={user.id} />}
         {user && <BottomNav />}
+        {user && <GameSweep />}
         <ServiceWorker />
+        <Analytics userId={user?.id ?? null} />
       </body>
     </html>
   );

@@ -6,7 +6,7 @@ import { Monogram } from "@/components/market/Monogram";
 import { prisma } from "@/lib/db";
 import { rivalBoard } from "@/lib/home-ledgers";
 import { fmtOdds, fmtSideLabel, minus, shortDate } from "@/lib/market-view";
-import { formatStake } from "@/lib/stakes";
+import { formatStake, isCountStake } from "@/lib/stakes";
 import { cn } from "@/lib/util";
 import { homeRows } from "./data";
 
@@ -91,7 +91,7 @@ export async function HomeRail({
                     <span className="block truncate text-[15px] leading-5 text-ink">{b.title}</span>
                     <span className="num mt-0.5 block text-[13px] text-ink-3">{b.status === "VOID" ? "Void" : b.settledAt ? shortDate(b.settledAt) : ""}</span>
                   </span>
-                  <span className={cn("num-md shrink-0", b.net! > 0.004 ? "text-yes" : b.net! < -0.004 ? "text-no" : "text-ink-2")}>{minus(formatStake(b.stakeType === "MEALS" ? Math.round(b.net!) : b.net!, b.stakeType, true))}</span>
+                  <span className={cn("num-md shrink-0", b.net! > 0.004 ? "text-yes" : b.net! < -0.004 ? "text-no" : "text-ink-2")}>{minus(formatStake(isCountStake(b.stakeType) ? Math.round(b.net!) : b.net!, b.stakeType, true))}</span>
                 </Link>
               </li>
             ))}

@@ -15,6 +15,9 @@
  *   totals              "o u 2.5", "over under is 2.5" -> "o/u 2.5", "over under 2.5"
  *   both teams score    "both teams will score" -> "both teams to score"
  *   bare "to 11"        "me vs ben to 11" -> "me vs ben game to 11"
+ *   initials            "a j", "A.J.", "a.j." -> "AJ" (joinInitials: a known two-letter friend, or two
+ *                       single letters where a name sits; never the article "a" or the pronoun "i")
+ *   scores              "eight to two", "five and five", "two for ten" -> digits
  */
 
 const SMALL: Record<string, number> = {
@@ -56,13 +59,76 @@ const LEAD_BET = /^(?:i(?:'ll| will| wanna| want to)?\s+)?bet(?:ting)?(?:\s+(?:y
 /** A word before "to 11" that already makes it a target (or makes it something else). */
 const TO_SKIP = /^(?:first|game|games|race|play|playing|plays|1v1|2v2|3v3|one|hoops|basketball|pong|up|from|down|close|next|back|go|going|goes|want|wants|have|has|need|needs|got|used|able|how)$/i;
 
-export function normalizeSpeech(raw: string): string {
+/** Dotted pairs that are abbreviations, not a person's initials. */
+const DOTTED_SKIP = /^(?:eg|ie|am|pm|vs|ou|ok|us|uk|tv|ps|no|vv)$/;
+/** A word before a pair of single letters that makes the pair a name ("vs a j", "beat t j", "me and d k"). */
+const SLOT_BEFORE = /(?:^|[\s,;:])(?:vs\.?|v\.?|versus|verses|against|beat|beats|beaten|beating|and|&|or|plays|playing|play|played|to|with|bet|that|will|can|team)\s+$/i;
+/** A word after the pair that does the same ("a j vs", "d k beat", "d k is 8 and 2"). */
+const SLOT_AFTER = /^(?:['\u2019]s\b|[\s,]+(?:vs\.?|v\.?|versus|verses|against|beat|beats|beaten|and|&|or|is|has|have|won|wins|win|lost|loses|leads|takes|plays|playing|can|can't|cant|will|won't|wont|usually|always|never)(?=[\s,.;!?]|$))/i;
+
+/**
+ * Speech-to-text spells initials out: "a j versus t j", "A.J. vs T.J.". A pair of single letters is
+ * joined into initials when the joined form is a known friend (in the friend's own spelling), or
+ * when the pair sits where a name would. "a game to 11" and the pronoun "i" are never touched: the
+ * second word has to be a single letter too, and a pair that starts with "a" or "i" must have a
+ * name slot on both sides.
+ */
+export function joinInitials(text: string, known: readonly string[] = [], depth = 0): string {
+  if (!text || !/(?:^|[^\p{L}\p{N}])[A-Za-z](?:\.\s?| )[A-Za-z](?![\p{L}\p{N}])/u.test(text)) return text;
+  const two = new Map<string, string>();
+  for (const k of known) {
+    const name = typeof k === "string" ? k.trim() : "";
+    if (/^[A-Za-z]{2}$/.test(name)) two.set(name.toLowerCase(), name);
+  }
+  // "A.J.", "a.j", "A. J."
+  let t = text.replace(/(?<![\p{L}\p{N}.'\u2019])([A-Za-z])\.(?:([A-Za-z])\.?|\s([A-Za-z])\.)(?![\p{L}\p{N}])/gu, (m, a: string, b1: string | undefined, b2: string | undefined) => {
+    const k = (a + (b1 ?? b2 ?? "")).toLowerCase();
+    if (two.has(k)) return two.get(k)!;
+    return DOTTED_SKIP.test(k) || k.includes("v") ? m : k.toUpperCase();
+  });
+  // "a j", "T J"
+  const re = /(?<![\p{L}\p{N}'\u2019.\-\/])([A-Za-z]) ([A-Za-z])(?![\p{L}\p{N}])(?!['\u2019](?!s(?![\p{L}\p{N}])))/gu;
+  let out = "";
+  let last = 0;
+  const heard: string[] = [];
+  for (let m = re.exec(t); m; m = re.exec(t)) {
+    const k = (m[1] + m[2]).toLowerCase();
+    let joined = two.get(k) ?? null;
+    if (!joined && !k.includes("v") && k !== "ou") {
+      const before = t.slice(0, m.index);
+      const after = t.slice(m.index + m[0].length);
+      const B = SLOT_BEFORE.test(before);
+      const A = SLOT_AFTER.test(after);
+      const S = /^[\s,.;:!?]*$/.test(before);
+      const E = /^[\s,.;:!?]*$/.test(after);
+      const ok = /^[ai]/.test(k) ? (B || S) && (A || E) : B || A || (S && E);
+      if (ok) {
+        joined = k.toUpperCase();
+        heard.push(joined);
+      }
+    }
+    if (!joined) {
+      re.lastIndex = m.index + 1;
+      continue;
+    }
+    out += t.slice(last, m.index) + joined;
+    last = m.index + m[0].length;
+  }
+  t = out + t.slice(last);
+  // A pair read as a name once is that name everywhere: "a k vs m r 1v1 a k beat m r 8 of 10".
+  return heard.length && depth === 0 ? joinInitials(t, [...known, ...heard], 1) : t;
+}
+
+export function normalizeSpeech(raw: string, known: readonly string[] = []): string {
   if (!raw) return raw;
   let t = raw;
 
   // ---- ALL CAPS (three or more words, no lowercase letter anywhere) ----
   const words = t.split(/\s+/).filter((w) => /\p{L}/u.test(w));
   if (words.length >= 3 && /\p{Lu}/u.test(t) && !/\p{Ll}/u.test(t)) t = t.toLowerCase();
+
+  // ---- spelled-out initials ----
+  t = joinInitials(t, known);
 
   // ---- filler ----
   t = t.replace(/^(?:hey|ok|okay|yo|hi)[\s,]+call it[\s,.!]+/i, "");
@@ -108,12 +174,19 @@ export function normalizeSpeech(raw: string): string {
       return `${x} ${of} ${det ?? ""}${last ?? ""}${y}`;
     },
   );
-  // "eight and two against"
-  t = t.replace(new RegExp(String.raw`\b(${NPH})(\s*-\s*|\s+and\s+)(${NPH})(\s+(?:against|vs|on|over)\b)`, "gi"), (m, a: string, sep: string, b: string, tail: string) => {
+  // "eight and two against", "we're five and five", "eight-two"
+  t = t.replace(new RegExp(String.raw`\b(${NPH})(\s*-\s*|\s+and\s+)(${NPH})\b(?!\s+(?:a|one)\s+half\b)`, "gi"), (m, a: string, sep: string, b: string) => {
     if (!isWord(a) && !isWord(b)) return m;
     const x = spokenNumber(a);
     const y = spokenNumber(b);
-    return x == null || y == null ? m : `${x}${sep}${y}${tail}`;
+    return x == null || y == null || !Number.isInteger(x) || !Number.isInteger(y) ? m : `${x}${sep}${y}`;
+  });
+  // "eight to two", "two for ten"
+  t = t.replace(new RegExp(String.raw`\b(${NPH})\s+(to|for)\s+(${NPH})\b`, "gi"), (m, a: string, mid: string, b: string) => {
+    if (!isWord(a) && !isWord(b)) return m;
+    const x = spokenNumber(a);
+    const y = spokenNumber(b);
+    return x == null || y == null || !Number.isInteger(x) || !Number.isInteger(y) ? m : `${x} ${mid.toLowerCase()} ${y}`;
   });
   // "to eleven"
   t = t.replace(new RegExp(String.raw`\bto\s+(${NWORD})\b(?!\s+(?:of|on|v|vs|or|and a)\b)`, "gi"), (m, a: string) => {

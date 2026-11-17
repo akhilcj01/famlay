@@ -1,3 +1,4 @@
+import { CaretLeftIcon } from "@phosphor-icons/react/ssr";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { WrappedStory } from "@/components/WrappedStory";
@@ -20,10 +21,13 @@ export default async function GroupWrapped({ params, searchParams }: { params: P
   if (!story) notFound();
   return (
     <div>
-      <Link href={`/groups/${id}`} className="text-xs font-medium text-mute">
-        ← {story.group.name}
-      </Link>
-      <h1 className="mb-3 mt-2 text-2xl font-medium tracking-tight">Group Wrapped</h1>
+      <div className="mb-2 flex min-h-11 items-center justify-between gap-3">
+        <Link href={`/groups/${id}`} className="press -ml-1 flex min-h-11 min-w-0 items-center gap-1 text-[13px] text-ink-2 hover:text-ink">
+          <CaretLeftIcon size={14} aria-hidden className="shrink-0" />
+          <span className="truncate">{story.group.name}</span>
+        </Link>
+        <h1 className="shrink-0 text-[13px] text-ink-3">Group Wrapped</h1>
+      </div>
       <WrappedStory slides={story.slides} shareUrl={await absoluteUrl(`/wrapped/g/${id}`)} periods={PERIOD_OPTIONS} period={period} basePath={`/groups/${id}/wrapped`} />
     </div>
   );

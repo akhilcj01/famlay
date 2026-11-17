@@ -2,6 +2,7 @@ import { PrismaClient } from "@prisma/client";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { parseVoiceBet } from "@/lib/voice/fallback";
 import { setUserChance } from "@/lib/voice/price";
+import { withSuggestions } from "@/lib/voice/suggest";
 
 /**
  * createVoiceBetAction (app/new/voice-actions.ts) against the test DB: a voice-built parse posts
@@ -73,6 +74,42 @@ describe("createVoiceBetAction", () => {
     expect(bet.markets[0].oddsSource).toBe("user");
     expect(bet.markets[0].setById).toBe(user.id);
     expect([bet.stakeType, bet.stakeAmount, bet.settleMode]).toEqual(["MEALS", 2, "VOTE"]);
+  });
+
+  it("a long description (5000+ characters) sends: the prompt is its first 280, all of it is kept as context", async () => {
+    await signIn();
+    const said = "2v2 FIFA, Rohan and Nihal versus Roshan and Hitesh. Team RN is Rohan and Nihal, team RH is Roshan and Hitesh. Roshan and Hitesh are Colombia, Rohan and Nihal are Argentina. ";
+    const text = (said + "Rohan has played about 200 games and won 120, and he likes to press high and counter. ".repeat(70)).trim();
+    expect(text.length).toBeGreaterThan(5000);
+    const parse = withSuggestions(parseVoiceBet(text, { me: "Rohan", friends: [] }));
+    expect(parse.sides.map((s) => s.label)).toEqual(["Team RN", "Team RH"]);
+    const r = await createVoiceBetAction({ parse, text, selectedLines: [0, 1, 2], parlay: true, parlayPicks: { "0": 1, "1": 0, "2": 0 } });
+    expect(r.error).toBeUndefined();
+    const bet = await load(r.slug!);
+    expect(bet.prompt).toBe(text.slice(0, 280));
+    expect(bet.context).toBe(text);
+    expect(bet.title).toBe("Team RN vs Team RH, fifa");
+    expect(bet.markets.map((m) => m.label)).toEqual([expect.stringMatching(/^Parlay: /), "Winner", "Total goals", "Goal handicap"]);
+    expect(bet.markets[1].outcomes.map((o) => o.label)).toEqual(["Team RN (Argentina)", "Team RH (Colombia)"]);
+    // The parlay backs Team RH on the winner line, as picked.
+    expect(bet.markets[0].outcomes[0].prob).toBeCloseTo(parse.lines[0].sides[1].chance * parse.lines[1].sides[0].chance * parse.lines[2].sides[0].chance, 4);
+  });
+
+  it("the questions and replies are stored with the text as the bet's context, and the parlay rides on the chosen legs", async () => {
+    await signIn();
+    const text = "Me vs TJ in FC 26, I won 6 of 8";
+    const parse = withSuggestions(parseVoiceBet(text, CTX));
+    const exchange = [
+      { question: "Have you two played since the update, and who won?", answer: "Twice, we split them" },
+      { question: "Is either of you out of practice?", answer: null },
+    ];
+    const r = await createVoiceBetAction({ parse, text, exchange, parlay: true, parlayLegs: [0, 1] });
+    expect(r.error).toBeUndefined();
+    const bet = await load(r.slug!);
+    expect(bet.prompt).toBe(text);
+    expect(bet.context).toBe(`${text}\n\nQ: Have you two played since the update, and who won?\nA: Twice, we split them\nQ: Is either of you out of practice?\nA: (skipped)`);
+    expect(bet.markets).toHaveLength(parse.lines.length + 1);
+    expect(bet.markets[0].outcomes[0].prob).toBeCloseTo(parse.lines[0].sides[0].chance * parse.lines[1].sides[0].chance, 5);
   });
 
   it("a parlay posts the combined market at the product of its legs", async () => {

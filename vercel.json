@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "buildCommand": "DATABASE_URL=\"${DATABASE_URL_UNPOOLED:-$DATABASE_URL}\" node scripts/db.mjs migrate deploy && npm run build",
+  "crons": [
+    {
+      "path": "/api/cron/games",
+      "schedule": "0 10 * * *"
+    }
+  ]
+}

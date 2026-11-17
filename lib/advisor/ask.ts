@@ -1,0 +1,405 @@
+import "server-only";
+import { z } from "zod";
+import { aiJsonOutcome } from "../ai/openai";
+import { bookEventFor, bookEvents, bookGame, bookGamesFor, currentEvents, kalshiBookEvent, kalshiGamesFor, kalshiNow, sportKeyOf } from "../books/feed";
+import type { SlipLeg } from "../books/slips";
+import { prisma } from "../db";
+import { clampLean, logPrediction, recordSummary, trustLean } from "./record";
+import { buildParlays, legName, parlayAsk } from "../books/parlay-builder";
+import { american, boardOf, valuePicks, type BoardEvent, type BoardPick, type BookEvent } from "../books/odds";
+import { currentSports } from "../books/feed";
+import { fetchGameDetail, gamesFor, nextGameFor } from "../sports/feed";
+import { bookKeyOf, decodeRef, kalshiKeyOf, leagueOf, matchGame, matchup, scoreLine, whenSaid, type Game, type GameMatch } from "../sports/game";
+import { compute, readOf, type Computed } from "./compute";
+import { angleLines } from "./nfl-angles";
+import { driveChance, tendencyLines } from "./nfl-tendencies";
+import { backgroundLines, situationLines, situationOf, type Situation } from "./situation";
+
+/**
+ * The advisor: a question about a real game ("should I take the Chiefs to score this drive?",
+ * "is Warriors +6.5 any good?") answered from what is actually known right now: the score and
+ * clock, the drive and recent plays, how drives have gone this game, and what the sportsbooks are
+ * posting. The model only reasons over those facts; with no model it still returns the facts and
+ * the price comparison. It gives an estimate and a read on the price, never a promise.
+ */
+export type Advice = {
+  /** The game the question was read as being about, or null when none was found. */
+  game: string | null;
+  live: boolean;
+  answer: string;
+  /** The model's estimated chance of the thing asked, when it gave one. */
+  chance: number | null;
+  /** How the best posted price compares with that chance. */
+  read: "good price" | "about fair" | "poor price" | "no price" | null;
+  /**
+   * The advisor's own number for the thing asked, when the injuries, form and records in the facts
+   * gave it a reason to sit off the market's. An opinion, kept within a few points of the market and
+   * scored against results; it only decides the verdict once its record has earned that.
+   */
+  lean?: { chance: number; why: string; trusted: boolean } | null;
+  /** The facts it was given, shown so the answer can be checked. */
+  facts: string[];
+  source: "ai" | "facts";
+};
+
+/** The long dash, which the app never shows (written by code so this file does not contain one). */
+const DASH = new RegExp(String.fromCharCode(8212), "g");
+const pct = (p: number) => `${Math.min(99, Math.max(1, Math.round(p * 100)))}%`;
+
+const breakEven = (price: number) => (price < 0 ? -price / (-price + 100) : 100 / (price + 100));
+
+/** One line per posted price: "Warriors to win: best +198 at DraftKings, books' fair chance 33%". */
+export function priceLines(event: BookEvent | null): string[] {
+  const board = event ? boardOf([event])[0] : null;
+  if (!board) return [];
+  return board.picks.map((p: BoardPick) => `${p.group === "Winner" && p.label !== "Draw" ? `${p.label} to win` : p.label}: best ${american(p.prices[0].price)} at ${p.prices[0].title} (needs ${pct(breakEven(p.prices[0].price))} to break even)${p.fair != null ? `, books' fair chance ${pct(p.fair)}` : ""} (${p.prices.length} ${p.prices.length === 1 ? "book" : "books"})`);
+}
+
+/** Everything known about the game, as plain lines. Pure, so it is tested without a network. */
+export function factsFor(game: Game, json: unknown, event: BookEvent | null): string[] {
+  const league = leagueOf(game.league)?.name ?? "";
+  const state = game.noScore ? (game.state === "in" ? "under way (no score feed for this sport)" : `starts ${game.detail}`) : game.state === "in" ? scoreLine(game) : game.state === "post" ? `final: ${scoreLine(game)}` : `not started (${game.detail})`;
+  const out = [`${league ? `${league}: ` : ""}${matchup(game)}, ${state}`];
+  if (!game.noScore && game.state === "in" && game.liveHomeWin != null) out.push(`Live win chance: ${game.home.short} ${pct(game.liveHomeWin)}, ${game.away.short} ${pct(1 - game.liveHomeWin)}`);
+  if (!game.noScore && game.preHomeWin != null) out.push(`Before the game: ${game.home.short} ${pct(game.preHomeWin)} to win${game.total != null ? `, total ${game.total}` : ""}${game.spreadHome != null ? `, ${game.home.short} ${game.spreadHome > 0 ? "+" : ""}${game.spreadHome}` : ""}`);
+  if (json) {
+    const sit = situationOf(json);
+    out.push(...backgroundLines(json));
+    out.push(...situationLines(sit));
+    // The NFL has three seasons of history to compare this spot with.
+    if (game.league === "football/nfl" && game.state === "in") out.push(...tendencyLines(sit));
+  }
+  // The NFL angles bettors argue over (primetime, underdog and spread records), before or during the game.
+  if (game.league === "football/nfl") out.push(...angleLines({ home: game.home.abbr, away: game.away.abbr, start: game.start, spreadHome: game.spreadHome }));
+  out.push(...priceLines(event));
+  return out.map((l) => l.replace(DASH, ", "));
+}
+
+/**
+ * "Do they score on this drive?", "touchdown this drive?": answered from the NFL's history for the
+ * spot, leaned toward how these two teams' drives have gone this season. Null for any other question,
+ * any other league, or when no drive is in progress.
+ */
+export function driveAnswer(question: string, game: Game, sit: Situation | null): Computed | null {
+  if (game.league !== "football/nfl" || game.state !== "in" || !sit?.offense) return null;
+  const q = question.toLowerCase();
+  if (!/\b(this|the|current|that)\s+(drive|possession|series)\b|\bon (this|the) drive\b/.test(q)) return null;
+  const what = /\b(touchdown|td|end ?zone|punch it in)\b/.test(q) ? "touchdown" : /\b(score|scores|points|field goal|fg)\b/.test(q) ? "score" : null;
+  if (!what) return null;
+  const r = driveChance(sit, what);
+  if (!r) return null;
+  const p = r.chance;
+  const odds = p >= 0.5 ? -Math.round((p / (1 - p)) * 100) : Math.round(((1 - p) / p) * 100);
+  return { chance: p, read: "no price", line: `For the thing asked (${sit.offense} ${what === "touchdown" ? "touchdown" : "points"} on this drive): about ${pct(p)}, from how NFL drives have ended from this spot (${r.n.toLocaleString("en-US")} plays) and how these two teams' drives have gone this season. A fair price would be about ${american(odds)}` };
+}
+
+/** The model for advisor answers: ADVISOR_MODEL when set, else whatever the rest of the app uses. */
+const advisorModel = (): string | undefined => process.env.ADVISOR_MODEL?.trim() || undefined;
+
+const SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["answer", "chance", "read", "lean", "leanWhy"],
+  properties: {
+    lean: { anyOf: [{ type: "number" }, { type: "null" }] },
+    leanWhy: { anyOf: [{ type: "string" }, { type: "null" }] },
+    answer: { type: "string" },
+    chance: { anyOf: [{ type: "number" }, { type: "null" }] },
+    read: { type: "string", enum: ["good price", "about fair", "poor price", "no price"] },
+  },
+};
+const zOut = z.object({ lean: z.number().nullable().optional().transform((n) => (typeof n !== "number" || !Number.isFinite(n) ? null : n > 1 && n <= 100 ? n / 100 : n >= 0 && n <= 1 ? n : null)), leanWhy: z.string().nullable().optional().transform((x) => (x ? x.slice(0, 300) : null)), answer: z.string().min(1).transform((x) => x.slice(0, 1200)), chance: z.number().nullable().transform((n) => (typeof n !== "number" || !Number.isFinite(n) ? null : n > 1 && n <= 100 ? n / 100 : n >= 0 && n <= 1 ? n : null)), read: z.enum(["good price", "about fair", "poor price", "no price"]) });
+
+const INSTRUCTIONS = `You are a veteran sports bettor talking a buddy through a bet. Talk the way people actually talk about games: loose, direct, first person, contractions, short sentences. Use the words bettors use (dog, chalk, the hook, juice, a number, a spot, laying the points, getting the points) where they fit, and a little dry humour is fine. Never sound like a report: no "the books' fair chance is", no "based on the facts provided", no bullet points. Say "the books have this right around 50%" or "you're getting +103, so you only need it to hit 49% of the time". No swearing and no crude jokes.
+You think in angles: the spot on the schedule, primetime, home and road, dog or favourite, records against the spread, who they've actually played, streaks, injuries. And you always weigh an angle against the price, because a good story at a bad number is still a bad bet. When a popular angle has no league-wide support in the FACTS, say so straight. When a record is a tiny sample, say that too. A team that hasn't covered in a long time is not "due": every spread is set fresh, so a streak by itself means nothing, though who those games were against might.
+You are given FACTS about one real game: the score and clock, the drive or recent plays, how drives have gone this game, box score leaders, and the best posted sportsbook price for each line with the books' own fair chance.
+Answer the QUESTION in 3 to 5 short plain sentences.
+- Work the angles. Pick the two or three FACTS that matter most for this question (a spread record, a primetime or underdog record, a home or road split, a key injury, the league-wide result of the angle) and say which way each one cuts, by name and number. Do not answer with only the price when the FACTS hold angles: a bettor would never stop there.
+- Then weigh them: do the angles agree with each other, and do they hold up against the league-wide numbers and the sample sizes? Say which side they favour, or that they cancel out.
+- If the FACTS have a line starting "For the thing asked", that line is the answer's numbers: use its chance and its verdict exactly, do not replace them with your own, and spend your sentences on why (the situation, the score, how the game has gone).
+- Use only the FACTS. Never invent a stat, a player, an injury, a price or a season-long tendency. If the facts do not cover something, say you do not have it.
+- Give your estimated chance of the thing asked, as a number from 0 to 1 in "chance", and say it in the answer as a percent. Reason from the situation: field position and down, how each side's drives have gone, time left, the score, the live win chance.
+- Each posted price line gives the chance it needs to break even. Compare your chance with that number: "good price" only when your chance is at least 3 points above it, "poor price" when at least 3 points below, otherwise "about fair". The books' fair chance is a strong guide: without a concrete reason from the FACTS, stay within a few points of it, which usually means "about fair".
+- If the question compares two options, say which is the better value and by how much, set "chance" to null, and set "read" for the better option.
+- If no price for that exact thing is in the FACTS (most player props and drive results are not), set "read" to "no price", and say what odds would be a fair price for your estimated chance so the user can compare with what their book shows.
+- You may say where you lean and why ("I lean Chargers plus the points here, because..."), in your own voice. Do not order the user around, do not say how much to stake, and never call anything a lock or a sure thing: the choice is theirs.
+- Separately, give your own lean in "lean" (0 to 1) with one sentence in "leanWhy": where YOU would put the chance of the thing asked after weighing the injuries, records, season series and form in the FACTS. Name the specific fact that moves you. It may differ from the market by a few points at most; the market already knows most of what you know. If nothing in the FACTS gives a concrete reason to differ, set both to null. Do not repeat the lean inside "answer".
+- A FACT starting "Note:" is something the user needs to hear first (for example that the team does not play on the day they asked about, and which game this is instead). Open with it, in your own words.
+- If the QUESTION names a team, player or matchup that is not the game in the FACTS, say that first and do not give a chance for the thing they asked.
+- Say the chance once. When your number is just the books' number, say the books have it there; do not call it your estimate and do not repeat it.
+- If the FACTS have no line starting "For the thing asked", the user has not asked about one exact bet, so you are giving an opinion. Say which side or bet you lean to and why, call it a lean, and judge its price against the books' fair chance for that line in the FACTS, not against a number of your own. Trends like spread records do not beat the books by themselves, so they never make a price "good"; set "read" to null.
+- Small samples are weak evidence: three drives say little. Say so when the estimate leans on them.
+- Never promise an outcome, never say a bet is safe or a lock, never tell the user how much to stake.
+- No emoji, no em dash, no lists.`;
+
+export type AskInput = { question: string; gameRef?: string | null; userId?: string | null };
+type Found = { game: Game; json: unknown; event: BookEvent | null; note?: string };
+
+const NIGHT_FOOTBALL = /\b(?:(thursday|monday|sunday) night football|tnf|mnf|snf)\b/i;
+/** "Thursday Night Football", with no team named: that night's game (the last to kick off). */
+async function nightFootball(question: string): Promise<Game | null> {
+  const m = NIGHT_FOOTBALL.exec(question);
+  if (!m) return null;
+  const day = m[1]?.toLowerCase() ?? ({ tnf: "thursday", mnf: "monday", snf: "sunday" } as Record<string, string>)[m[0].toLowerCase()];
+  const q = `nfl ${day}`;
+  const when = whenSaid(q);
+  if (!when || when.past) return null;
+  const starts = (g: Game) => Date.parse(g.start);
+  const list = (await gamesFor(q)).filter((g) => g.league === "football/nfl" && g.state !== "post" && (g.state === "in" || (starts(g) >= when.from && starts(g) <= when.to)));
+  return list.sort((a, b) => starts(b) - starts(a))[0] ?? null;
+}
+
+/**
+ * "Does Sinner beat Alcaraz?" matched to Alcaraz against someone else. For sports known only by
+ * people's names there is no list of every player, so this reads the sentence: one side of the game
+ * was named, and it was set against a name that is not the other side.
+ */
+function namesAnother(question: string, m: GameMatch): boolean {
+  if (m.home && m.away) return false;
+  const t = question.toLowerCase().replace(/[^a-z0-9 ]+/g, " ");
+  const sides = `${m.game.home.name} ${m.game.away.name}`.toLowerCase();
+  const filler = /^(the|him|her|them|his|their|this|that|tonight|today|tomorrow|anyone|anybody|everyone|sets?|straight|win|wins|does|will|can|should|would|could|going|gonna|game|match|fight|bet|money|take|pick|favou?red|favou?rite|rounds?|decision|and)$/;
+  for (const x of t.matchAll(/\b([a-z]{3,})\s+(?:beats?|defeats?|vs|versus|against|over)\s+(?:the\s+)?([a-z]{3,})\b/g)) {
+    const [a, b] = [x[1], x[2]];
+    const inGame = (w: string) => sides.includes(w);
+    if ((inGame(a) && !inGame(b) && !filler.test(b)) || (inGame(b) && !inGame(a) && !filler.test(a))) return true;
+  }
+  return false;
+}
+
+/** "Wednesday, November 18" on the US east coast, which is how games are dated. */
+const dayOf = (start: string) => new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "long", month: "long", day: "numeric" }).format(new Date(start));
+
+/** A team's next game in the coming week, whatever day the words named. */
+async function nextGame(question: string): Promise<Found | null> {
+  const m = await nextGameFor(question);
+  const d = m ? await fetchGameDetail(m.game.league, m.game.id) : null;
+  if (!d || d.game.state === "post") return null;
+  const when = whenSaid(question);
+  const note = when && !when.past ? `Note: they do not play when the question says. Their next game is this one, on ${dayOf(d.game.start)}: say that first, plainly` : undefined;
+  return { game: d.game, json: d.json, event: await bookEventFor(d.game), note };
+}
+
+/** A game already played that the words name, most recent first. */
+async function playedGame(question: string): Promise<Game | null> {
+  const games = await gamesFor(question).catch(() => [] as Game[]);
+  const hits = games.filter((g) => g.state === "post" && matchGame(question, [{ ...g, state: "pre" }], Date.now(), { anyDay: true }));
+  return hits.sort((a, b) => Date.parse(b.start) - Date.parse(a.start))[0] ?? null;
+}
+
+/** The game a question is about: the one a bet follows when given, else found from the words. */
+async function resolve(i: AskInput): Promise<Found | null> {
+  const ref = decodeRef(i.gameRef);
+  const fromKalshi = async (league: string, id: string) => {
+    const now = await kalshiNow(league, id);
+    return now && "game" in now ? { game: now.game, json: null, event: kalshiBookEvent(now.game, now.event) } : null;
+  };
+  if (ref && kalshiKeyOf(ref.league)) return fromKalshi(ref.league, ref.id);
+  if (ref && bookKeyOf(ref.league)) {
+    const hit = await bookGame(ref.league, ref.id);
+    return hit ? { game: hit.game, json: null, event: hit.event } : null;
+  }
+  let league = ref?.league;
+  let id = ref?.id;
+  if (!ref) {
+    const m = matchGame(i.question, await gamesFor(i.question))?.game ?? (await nightFootball(i.question));
+    if (!m) {
+      const b = matchGame(i.question, await bookGamesFor(i.question));
+      const hit = b && !namesAnother(i.question, b) ? await bookGame(b.game.league, b.game.id) : null;
+      if (hit) return { game: hit.game, json: null, event: hit.event };
+      const k = matchGame(i.question, await kalshiGamesFor(i.question));
+      return k && !namesAnother(i.question, k) ? fromKalshi(k.game.league, k.game.id) : null;
+    }
+    league = m.league;
+    id = m.id;
+  }
+  const d = league && id ? await fetchGameDetail(league, id) : null;
+  if (!d) return null;
+  return { game: d.game, json: d.json, event: d.game.state === "post" ? null : await bookEventFor(d.game) };
+}
+
+/**
+ * Records ("12-10", "7-14-1") quoted in a piece of the model's writing that appear nowhere in the
+ * facts it was given. A small model will invent a plausible-looking record; one of these means that
+ * piece cannot be trusted.
+ */
+export function inventedRecords(text: string, facts: string[]): string[] {
+  const known = facts.join(" | ");
+  const quoted = text.match(/(?<![\d.])\d{1,3}-\d{1,3}(?:-\d{1,2})?(?!\d|\.\d|-\d)/g) ?? [];
+  return [...new Set(quoted)].filter((r) => !new RegExp(`(?<![\\d.-])${r}(?![\\d-])`).test(known));
+}
+
+/** A posted line as a leg that can be settled later: what has to happen, and the price it was offered at. */
+function legOf(game: Game, event: BookEvent, pick: BoardPick): SlipLeg | null {
+  const sport = sportKeyOf(game.league);
+  const m = /^[^:]+:(h2h|spreads|totals):(home|away|draw|over|under)$/.exec(pick.id);
+  if (!sport || !m || !pick.prices.length) return null;
+  return { sport, eventId: event.id, pickId: pick.id, market: m[1] as SlipLeg["market"], side: m[2] as SlipLeg["side"], point: pick.point, label: pick.group === "Winner" && pick.label !== "Draw" ? `${pick.label} to win` : pick.label, home: event.home, away: event.away, start: event.start, price: pick.prices[0].price };
+}
+
+/**
+ * "Build me a three-leg parlay": put together from every sport whose prices are current, with the
+ * true chance it hits and the book that pays most. Worked out by the app; no model involved.
+ */
+const SPORT_WORDS: [RegExp, string][] = [
+  [/\b(college football|cfb|ncaaf)\b/, "football/college-football"],
+  [/\b(college basketball|college hoops|cbb|ncaab)\b/, "basketball/mens-college-basketball"],
+  [/\bnfl\b|(?<!college )\bfootball\b/, "football/nfl"],
+  [/\bnba\b|(?<!college )\bbasketball\b/, "basketball/nba"],
+  [/\b(nhl|hockey)\b/, "hockey/nhl"],
+  [/\b(mlb|baseball)\b/, "baseball/mlb"],
+];
+/**
+ * The board a parlay or a "what is worth a bet" answer is built from: the sport the words name, or
+ * everything in hand. With nothing current in hand it reads one or two sports first (the same read
+ * opening that sport's Lines board makes, kept for ten minutes), so the question works asked cold.
+ */
+async function boardFor(question: string): Promise<{ board: BoardEvent[]; /** A day was named and nothing priced is played then, so this is the rest of the board. */ otherDays: boolean }> {
+  const t = question.toLowerCase();
+  const leagues = SPORT_WORDS.filter(([re]) => re.test(t)).map(([, l]) => l);
+  const keys = leagues.map((l) => sportKeyOf(l)).filter(Boolean);
+  const inHand = async () => {
+    const events = await currentEvents();
+    if (!keys.length) return events;
+    const sportOf = new Map((await currentSports()).map((x) => [x.id, x.sport] as const));
+    return events.filter((e) => keys.includes(sportOf.get(e.id) ?? ""));
+  };
+  let events = await inHand();
+  if (!events.length) {
+    for (const l of (leagues.length ? leagues : ["football/nfl", "basketball/nba"]).slice(0, 2)) await bookEvents(l).catch(() => []);
+    events = await inHand();
+  }
+  const board = boardOf(events);
+  // "For tonight", "for Sunday": only games played then, when there are any.
+  const when = whenSaid(question);
+  if (!when || when.past) return { board, otherDays: false };
+  const then = board.filter((e) => e.live ? when.days.includes(0) : Date.parse(e.start) >= when.from && Date.parse(e.start) <= when.to);
+  return then.length ? { board: then, otherDays: false } : { board, otherDays: board.length > 0 };
+}
+const OTHER_DAYS = "I have no prices in hand for games then, so this is from the games coming up. ";
+
+const BEST_BETS = /\b(best bets?|good bets?|what (?:should|do|can) i (?:bet|take|play)|who (?:should|do) i (?:bet|take)|what(?:s| is|'s) the (?:move|play)|any (?:good )?(?:value|bets|plays)|plays? (?:for|of the) (?:tonight|today|day)|worth (?:a bet|betting))\b/i;
+/** "What should I bet tonight?" with no game named: where a book is paying more than the fair chance. */
+async function valueAdvice(question: string): Promise<Advice | null> {
+  if (!BEST_BETS.test(question)) return null;
+  const { board, otherDays } = await boardFor(question);
+  const picks = valuePicks(board, { take: 3 });
+  const base = { game: "Best prices", live: false, chance: null, read: null, source: "facts" as const };
+  if (!board.length) return { ...base, answer: "I do not have current prices in hand to pick from. Name a game and I can work through it, or open a sport on the Lines page.", facts: [] };
+  if (!picks.length) return { ...base, answer: "Nothing on the board is paying meaningfully more than its fair chance right now. That is the normal state of things: most prices are about fair, and passing is a fine play. Name a game and I will work through it with you.", facts: [] };
+  const facts = picks.map((v) => `${legName(v.pick)} (${v.event.away} at ${v.event.home}): ${v.pick.prices[0].title} pays ${american(v.pick.prices[0].price)}, about ${Math.round(v.edge * 100)}% more than the books' own fair chance of ${pct(v.pick.fair as number)} is worth`);
+  return { ...base, answer: `${otherDays ? OTHER_DAYS : ""}Here is where one book is paying more than the rest think it should. ${facts.map((f) => `${f}.`).join(" ")} These are price gaps, not predictions: each one still loses as often as its chance says.`, facts };
+}
+
+const CHASING = /\b(?:win|get|make|earn)\s+(?:it|that|this|everything|my money|the money)\s+(?:all\s+)?back\b|\bchas(?:e|ing) (?:my |the )?loss|\bdown bad\b|\b(?:need|have) to (?:win|hit)\b.*\b(?:rent|bills|loan|debt)\b|\b(?:rent|loan|tuition) money\b/i;
+const CHASING_ANSWER = "I am not going to point you at a bet to win it back. Chasing a loss is how a bad day turns into a worse one, and no price gets better because you are down. The best play tonight is to stop. If it has stopped being fun or it is hard to stop, call or text 1-800-GAMBLER, any time, free and private.";
+const PROP = /\b\d+(?:\.\d+)?\+?\s*(?:passing |rushing |receiving |total )?(?:yards|yds|rebounds|boards|assists|threes|three pointers|strikeouts|touchdowns|tds|receptions|catches|saves|hits|home runs|homers|sacks|interceptions)\b|\banytime (?:td|touchdown|scorer|goal ?scorer)\b|\b(?:triple|double) double\b/i;
+const PROP_ANSWER = "I do not have prices for player lines yet (passing yards, points, rebounds, anytime scorers and the like), so I would only be guessing, and I will not do that. I can work through the game itself: the winner, the spread and the total.";
+const LOCK = /\b(locks?|guaranteed?|sure thing|can'?t (?:lose|miss)|free money|100 ?(?:%|percent))\b/i;
+const LOCK_ANSWER = "There is no such thing as a lock. The heaviest favourite on the board still loses some of the time, and its price already charges you for how likely it is. Name a game and I will tell you what the books think, what the angles say and whether the price is fair.";
+
+async function parlayAdvice(question: string): Promise<Advice | null> {
+  const want = parlayAsk(question);
+  if (!want) return null;
+  const { board, otherDays } = await boardFor(question);
+  const [best, ...others] = buildParlays(board, { ...want, take: 3 });
+  if (!best) {
+    return { game: "Parlay", live: false, answer: board.length ? `I could not find ${want.legs} legs right now where one book is paying a fair price or better on each. Try fewer legs, another style, or open another sport on the Lines page.` : "I do not have current prices in hand to build one. Open a sport on the Lines page, then ask again.", chance: null, read: null, facts: [], source: "facts" };
+  }
+  // Its own suggestions are scored too.
+  const sportOf = new Map((await currentSports()).map((x) => [x.id, x.sport] as const));
+  const legs = best.legs.flatMap((l): SlipLeg[] => {
+    const sport = sportOf.get(l.event.id);
+    const m = /^[^:]+:(h2h|spreads|totals):(home|away|draw|over|under)$/.exec(l.pick.id);
+    return sport && m ? [{ sport, eventId: l.event.id, pickId: l.pick.id, market: m[1] as SlipLeg["market"], side: m[2] as SlipLeg["side"], point: l.pick.point, label: legName(l.pick), home: l.event.home, away: l.event.away, start: l.event.start, price: l.price }] : [];
+  });
+  if (legs.length === best.legs.length) void logPrediction(prisma, { kind: "parlay", legs, label: best.legs.map((l) => legName(l.pick)).join(" + "), market: best.chance, read: best.edge >= 0.03 ? "good price" : best.edge <= -0.03 ? "poor price" : "about fair" });
+  const over = Math.round(best.edge * 100);
+  const facts = [
+    ...best.legs.map((l) => `${legName(l.pick)} (${l.event.away} at ${l.event.home}): ${best.title} pays ${american(l.price)}, true chance about ${pct(l.pick.fair as number)}`),
+    ...others.map((o) => `Next best: ${o.legs.map((l) => legName(l.pick)).join(" + ")} at ${o.title}, ${american(o.price)}, hits about ${pct(o.chance)}`),
+  ];
+  const answer = `${otherDays ? OTHER_DAYS : ""}${best.legs.map((l) => legName(l.pick)).join(" + ")} at ${best.title} pays ${american(best.price)} and hits about ${pct(best.chance)} of the time. That is ${over > 0 ? `about ${over}% more than its true chance is worth` : over < 0 ? `about ${-over}% less than its true chance is worth` : "about what its true chance is worth"}. Each leg is from a different game, at a price within a couple of percent of what the books' own numbers say is fair. Most parlays lose: this one misses about ${pct(1 - best.chance)} of the time.`;
+  return { game: `${best.legs.length}-leg parlay`, live: false, answer, chance: best.chance, read: best.edge >= 0.03 ? "good price" : best.edge <= -0.03 ? "poor price" : "about fair", facts, source: "facts" };
+}
+
+export async function ask(i: AskInput): Promise<Advice> {
+  const question = i.question.replace(/\s+/g, " ").trim().slice(0, 400);
+  const plainly = (answer: string): Advice => ({ game: null, live: false, answer, chance: null, read: null, facts: [], source: "facts" });
+  // Someone trying to win back what they lost gets told to stop, not a pick.
+  if (CHASING.test(question)) return plainly(CHASING_ANSWER);
+  const parlay = await parlayAdvice(question).catch(() => null);
+  if (parlay) return parlay;
+  if (!i.gameRef && PROP.test(question)) return plainly(PROP_ANSWER);
+  let found = await resolve({ ...i, question }).catch((e) => {
+    console.warn("[advisor] could not read the game:", e instanceof Error ? e.message : e);
+    return null;
+  });
+  if (!found && !i.gameRef) {
+    const when = whenSaid(question);
+    const wasOver = (g: Game): Advice => ({ game: matchup(g), live: false, answer: `That game is over. ${scoreLine(g)}.`, chance: null, read: null, facts: [], source: "facts" });
+    // Asked about today or the past, and the game has been played: say so, with the score.
+    const played = await playedGame(question).catch(() => null);
+    if (played && when && (when.past || when.days.includes(0))) return wasOver(played);
+    // Otherwise the team's next game, even when it is not on the day they said.
+    if (!when?.past) found = await nextGame(question).catch(() => null);
+    if (!found && played) return { ...wasOver(played), answer: `I do not see a game for them in the coming week. Their last one is over. ${scoreLine(played)}.` };
+  }
+  if (!found) {
+    const value = i.gameRef ? null : await valueAdvice(question).catch(() => null);
+    if (value) return value;
+    if (LOCK.test(question)) return plainly(LOCK_ANSWER);
+    return { game: null, live: false, answer: "I could not find a game still to be played that the question is about. Name the teams or players, or ask from a bet that follows a game.", chance: null, read: null, facts: [], source: "facts" };
+  }
+  const { game, json, event } = found;
+  // The numbers come from the app, not the model: the model explains them.
+  const done = game.state === "post" ? null : (driveAnswer(question, game, json ? situationOf(json) : null) ?? compute(question, game, (event ? boardOf([event])[0]?.picks : null) ?? []));
+  const known = factsFor(game, json, event);
+  // The day of the week is given, so the model never has to work one out from a date.
+  const day = game.state === "pre" && Number.isFinite(Date.parse(game.start)) ? [`Game day: ${dayOf(game.start)}`] : [];
+  const facts = [...known.slice(0, 1), ...day, ...(found.note ? [found.note] : []), ...known.slice(1), ...(done ? [done.line] : [])];
+  const base = { game: matchup(game), live: game.state === "in", facts };
+  if (game.state === "post") return { ...base, answer: `That game is over. ${facts[0]}.`, chance: null, read: null, source: "facts" };
+  const r = await aiJsonOutcome({
+    kind: "advisor",
+    instructions: INSTRUCTIONS,
+    input: `FACTS:\n${facts.map((f) => `- ${f}`).join("\n")}\n\nQUESTION: ${question}`,
+    schemaName: "advice",
+    schema: SCHEMA,
+    parse: (raw) => {
+      const p = zOut.safeParse(raw);
+      return p.success ? p.data : null;
+    },
+    webSearch: false,
+    noCache: true,
+    model: advisorModel(),
+    onUsage: (u) => console.info(`[advisor] ${advisorModel() ?? "default model"}: ${u.inputTokens} tokens in, ${u.outputTokens} out`),
+    deadline: Date.now() + 20_000,
+    maxOutputTokens: 4000,
+    userId: i.userId,
+  });
+  // Write the call down so it can be scored, whether or not the model answered.
+  const leg = done?.pick && event ? legOf(game, event, done.pick) : null;
+  // A lean argued from a record that is not in the facts is dropped; so is an answer that quotes one.
+  const madeUp = r.ok ? inventedRecords(r.value.answer, facts) : [];
+  const leanMadeUp = r.ok && r.value.leanWhy ? inventedRecords(r.value.leanWhy, facts) : [];
+  if (madeUp.length || leanMadeUp.length) console.warn(`[advisor] dropped writing that quoted records not in the facts: ${[...madeUp, ...leanMadeUp].join(", ")}`);
+  const leanChance = r.ok && done?.pick && !leanMadeUp.length ? clampLean(r.value.lean, done.chance) : null;
+  // The lean decides the verdict only once its record says it beats the market's number.
+  const trusted = leanChance != null ? trustLean(await recordSummary(prisma).catch(() => ({ leanCalls: 0 }) as never)) : false;
+  const lean = leanChance != null && r.ok && Math.abs(leanChance - (done as Computed).chance) >= 0.01 ? { chance: leanChance, why: (r.value.leanWhy ?? "").replace(DASH, ", ").trim().slice(0, 240), trusted } : null;
+  if (leg && done) void logPrediction(prisma, { kind: "advice", legs: [leg], label: `${leg.label} (${leg.away} at ${leg.home})`, market: done.chance, lean: lean?.chance ?? null, read: done.read });
+  if (r.ok && madeUp.length) {
+    // Fall back to the numbers and the angles themselves, which are all real.
+    // Records first (they are what the question is usually about), then who is hurt.
+    const angles = [...facts.filter((f) => /against the spread|straight up/.test(f)), ...facts.filter((f) => /injuries:/.test(f))].slice(0, 4);
+    const lead = done ? `${done.line.replace(/^For the thing asked \(([^)]*)\): /, (_m, what: string) => `${what}: `)}.` : "Here is what is known.";
+    return { ...base, answer: [lead, ...angles.map((a) => `${a}.`)].join(" "), chance: done?.chance ?? null, read: done?.read ?? null, lean, source: "facts" };
+  }
+  // With no line worked out by the app, the answer is an opinion: it is shown without a chance or a verdict of its own.
+  if (r.ok) return { ...base, answer: r.value.answer.replace(DASH, ", ").trim(), chance: done ? done.chance : null, read: done ? (lean?.trusted && done.pick ? readOf(lean.chance, done.pick.prices[0].price) : done.read) : r.value.read === "no price" ? "no price" : null, lean, source: "ai" };
+  if (done) return { ...base, answer: `${done.line.replace(/^For the thing asked \(([^)]*)\): /, (_m, what: string) => `${what}: `)}.`, chance: done.chance, read: done.read, source: "facts" };
+  // No model (no key, the daily cap, a timeout): the facts still answer most of it.
+  const why = r.reason === "rate_limited" ? "You have used today's questions, so here is what is known without the write-up." : "Here is what is known right now.";
+  return { ...base, answer: why, chance: null, read: null, source: "facts" };
+}

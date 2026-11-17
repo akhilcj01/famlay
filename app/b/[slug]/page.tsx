@@ -9,6 +9,10 @@ import { InviteLanding, type InviteHold } from "@/components/invite/InviteLandin
 import { InviteClosed, InviteLocked } from "@/components/invite/InviteStates";
 import type { PendingLine } from "@/components/LinePanel";
 import { Live } from "@/components/Live";
+import { AskBox } from "@/components/advisor/AskBox";
+import { BookPrices, type BookPriceRow } from "@/components/market/BookPrices";
+import { GameSync } from "@/components/market/GameSync";
+import { LiveUpdates } from "@/components/market/LiveUpdates";
 import { LeadMomentGate } from "@/components/lead/LeadMoment";
 import { Monogram } from "@/components/market/Monogram";
 import { SlipIdle } from "@/components/market/SlipIdle";
@@ -16,21 +20,24 @@ import { SourceTag } from "@/components/market/SourceTag";
 import type { MarketView } from "@/components/market/types";
 import { SettlePanel, type ProposalView } from "@/components/SettlePanel";
 import { ShareButton } from "@/components/ShareBar";
-import { getCurrentUser } from "@/lib/auth";
+import { booksAccessOf, getCurrentUser, regionOf } from "@/lib/auth";
 import { APP } from "@/lib/config";
 import { betAmounts, loadBetPage } from "@/lib/bet-share-data";
 import { canSwitchStakeToPoints, canUnmarkPaid, participantsOf } from "@/lib/bets";
 import { templateHref } from "@/lib/catalog-bet";
 import { coldStartIdeas } from "@/lib/cold-start";
+import { bookPriceRows } from "@/lib/books/rows";
 import { prisma } from "@/lib/db";
 import { readHoldNonceHash } from "@/lib/hold-cookie";
 import { lineHistory, stamp } from "@/lib/line-history";
 import { ensureShareToken, holdStateFor, resolveInviter, tokenMatches } from "@/lib/invite";
 import { betSideNames, canSeeAmounts, categoryText, fmtOdds, fmtSideLabel, minus, settleRuleText, shortDate, sourceTagLabel, stakeSummary, streakText, whySourceLabel } from "@/lib/market-view";
+import { MAX_LINE_UPDATES } from "@/lib/live-math";
 import { sparkPoints } from "@/lib/odds/live";
 import { storedOddsSource } from "@/lib/odds/source";
 import type { Research } from "@/lib/odds/types";
 import { betCardPath, shareMetadata, SHARE_ROBOTS } from "@/lib/og";
+import { legSetKey, parseLegs } from "@/lib/parlay";
 import { IOU_DISCLAIMER, STAKES, formatStake, isIouStake, isStakeType } from "@/lib/stakes";
 import { leadMomentsFor } from "@/lib/rivalry-load";
 import { myBetResult } from "@/lib/result-view";
@@ -73,6 +80,21 @@ function names(xs: string[]): string {
 function inviteStake(stakeType: string): { chip: string; iou: string | null } {
   if (!isStakeType(stakeType) || stakeType === "POINTS") return { chip: "For bragging rights", iou: null };
   return { chip: STAKES[stakeType].label, iou: isIouStake(stakeType) ? IOU_DISCLAIMER : null };
+}
+
+/** The Live section is an extra on the page: if its read fails, the bet still renders (with no updates). */
+async function lineUpdatesFor(betId: string) {
+  try {
+    return await prisma.lineUpdate.findMany({
+      where: { betId },
+      orderBy: { createdAt: "asc" },
+      take: MAX_LINE_UPDATES,
+      select: { id: true, text: true, summary: true, source: true, createdAt: true, user: { select: { id: true, username: true } } },
+    });
+  } catch (e) {
+    console.warn("[bet] live updates unavailable:", e instanceof Error ? e.message : e);
+    return [];
+  }
 }
 
 export default async function BetPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<SP> }) {
@@ -122,15 +144,29 @@ export default async function BetPage({ params, searchParams }: { params: Promis
     const offered = m.proposerId && m.proposerId !== bet.creatorId ? (m.proposer?.username ?? null) : null;
     if (offered && m.proposerId) offeredById[m.id] = m.proposerId;
     const mine = m.picks.find((p) => p.userId === me?.id);
+    // A parlay rides on other lines of this bet: it names them, and it settles from them, not by hand.
+    const legs = parseLegs(m.legs);
+    const parlay = legs
+      ? {
+          legKey: legSetKey(legs),
+          legs: legs.flatMap((l) => {
+            const leg = active.find((x) => x.key === l.key);
+            const side = leg?.outcomes.find((o) => o.key === l.outcome);
+            return leg && side ? [{ marketLabel: leg.label, outcomeLabel: side.label, kind: leg.kind }] : [];
+          }),
+        }
+      : null;
     return {
       id: m.id,
+      key: m.key,
       label: m.label,
       kind: m.kind,
       line: m.line,
       result: m.result,
-      sourceTag: sourceTagLabel(source, setBy),
+      sourceTag: parlay ? (m.setBy?.username ? `Parlay by ${m.setBy.username}` : "Parlay") : sourceTagLabel(source, setBy),
       offeredBy: offered,
-      rule: settleRuleText({ kind: m.kind, line: m.line, outcomes: m.outcomes }, bet.settleMode, creatorName),
+      parlay,
+      rule: parlay ? "Settles on its legs: every leg has to hit. A voided leg makes it a push." : settleRuleText({ kind: m.kind, line: m.line, outcomes: m.outcomes }, bet.settleMode, creatorName),
       myOutcomeId: mine?.outcomeId ?? null,
       myOdds: mine?.odds ?? null,
       picks: m.picks.map((p) => ({ outcomeId: p.outcomeId, odds: p.odds, user: p.user })),
@@ -285,7 +321,8 @@ export default async function BetPage({ params, searchParams }: { params: Promis
       ? `Can't reopen: ${paidByName} already marked ${minus(formatStake(amounts.transferAmount.get(paidBy.id) ?? 0, paidBy.stakeType))} paid. They'd need to undo it first (within 24h).`
       : null;
 
-  const stakeLabel = stakeSummary(bet.stakeType, amounts?.stakeAmount ?? 0, !!amounts);
+  // A custom stake's text rides with the amounts: insiders only (amounts is null for everyone else).
+  const stakeLabel = stakeSummary(bet.stakeType, amounts?.stakeAmount ?? 0, !!amounts, undefined, amounts?.stakeLabel);
 
   // Desktop slip, idle (§4.7, §4.14): who's on each side of the lead market and its line history.
   const lead = active[0];
@@ -403,15 +440,49 @@ export default async function BetPage({ params, searchParams }: { params: Promis
     id: t.id,
     amount: amounts?.transferAmount.get(t.id) ?? 0,
     stakeType: t.stakeType,
+    label: amounts?.stakeLabel ?? null,
     paidAt: t.paidAt?.toISOString() ?? null,
     canUnmark: canUnmarkPaid(t, me?.id),
     from: t.from,
     to: t.to,
   }));
 
+  // Live updates: shown to anyone who can see the lines; posted by the creator, anyone with a pick, or the bet's group.
+  const updates = await lineUpdatesFor(bet.id);
+  const canPostUpdate = open && !!me && (isCreator || isParticipant || !!groupMember);
+
+  // What the sportsbooks pay on the real game this bet follows (signed-in viewers, open bets, key set).
+  // Sportsbook prices and the advisor are for 21 and over; the bet itself is open to everyone on it.
+  const books21 = open && !!me && !!bet.gameRef && (await booksAccessOf(me.id)) === "yes";
+  const bookRows: { rows: BookPriceRow[]; asOf: string } | null = books21 ? await bookPriceRows(bet.gameRef as string, await regionOf(me?.id)) : null;
+
   const sectionLabel = "text-[13px] leading-5 text-ink-3";
   const after = (
     <>
+      {open && !!me && !!bet.gameRef && <GameSync betId={bet.id} />}
+      {bookRows && <BookPrices rows={bookRows.rows} asOf={bookRows.asOf} />}
+      {books21 && (
+        <section className="mt-6 border-t border-line pt-5" aria-label="Ask about this game">
+          <h2 className={`${sectionLabel} mb-2`}>Ask about this game</h2>
+          <AskBox gameRef={bet.gameRef} examples={["Ask anything about this game", "Who is more likely to win from here?", "Is the over a good price right now?", "What has happened lately?"]} />
+        </section>
+      )}
+      {((open && (canPostUpdate || updates.length > 0)) || (!open && updates.length > 0)) && (
+        <section className="mt-6 border-t border-line pt-5" aria-label="Live updates">
+          <h2 className={sectionLabel}>
+            Live <span className="num">{updates.length || ""}</span>
+          </h2>
+          <LiveUpdates
+            betId={bet.id}
+            updates={updates.map((u) => ({ id: u.id, text: u.text, summary: u.summary, feed: u.source === "feed", createdAt: u.createdAt.toISOString(), user: u.user }))}
+            canPost={canPostUpdate}
+            open={open}
+            left={MAX_LINE_UPDATES - updates.filter((u) => u.source !== "feed").length}
+            meId={me?.id ?? null}
+          />
+        </section>
+      )}
+
       {why.length > 0 && (
         <section className="mt-6 border-t border-line pt-5">
           <h2 className={sectionLabel}>Why this line</h2>
@@ -503,7 +574,7 @@ export default async function BetPage({ params, searchParams }: { params: Promis
             disputed={bet.disputed}
             canReopen={!paidBy}
             reopenBlockedReason={insider ? reopenBlockedReason : null}
-            markets={active.map((m) => ({ id: m.id, label: m.label, outcomes: m.outcomes.map((o) => ({ key: o.key, label: o.label })) }))}
+            markets={active.map((m) => ({ id: m.id, key: m.key, label: m.label, legs: parseLegs(m.legs), outcomes: m.outcomes.map((o) => ({ key: o.key, label: o.label })) }))}
             proposal={proposal}
           />
         </section>
@@ -532,7 +603,9 @@ export default async function BetPage({ params, searchParams }: { params: Promis
         stakeType={bet.stakeType}
         // Amounts reach the client only for viewers who may see them (§4.6); the slip shows "Stakes private" otherwise.
         stakeAmount={amounts?.stakeAmount ?? null}
-        stakeLabel={stakeLabel}
+        vig={bet.vig}
+        stakeSummaryLine={stakeLabel}
+        stakeText={amounts?.stakeLabel ?? null}
         shareUrl={shareUrl}
         title={bet.title}
         imageUrl={imageUrl}

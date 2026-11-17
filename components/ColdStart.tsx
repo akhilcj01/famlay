@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRightIcon, CaretRightIcon } from "@phosphor-icons/react";
+import { ArrowRightIcon, CaretRightIcon, QrCodeIcon } from "@phosphor-icons/react";
 import { motion, useReducedMotion } from "framer-motion";
 import Form from "next/form";
 import Link from "next/link";
@@ -16,7 +16,8 @@ import { Sheet } from "./market/Sheet";
 
 /**
  * Cold start (DIRECTION §4.12 B): a signed-in user with no group and no bets. The prompt as the hero,
- * the line capsule, then two plain next steps: 3-5 time-of-day catalog ideas as chips, and a group.
+ * the line capsule, then plain next steps: get a friend in first (a bet needs someone on the other
+ * side; /invite makes the link and QR, no group naming), 3-5 time-of-day catalog ideas as chips, and a group.
  * Tap budget: idea (1) -> "Send to group"/"Post the line" (2) -> "Create group and send" or Copy link (3).
  * An idea opens /new?t={template id}&go=1: the composer parses it in template mode, so it lands on the
  * Send-ready tile with no question ("Other side" is a chip: one group mate, else "A friend").
@@ -81,6 +82,19 @@ export function ColdStart({ username, ideas }: { username: string; ideas: ColdSt
               1
             </span>
             <div className="min-w-0 flex-1">
+              <h2 className="text-[17px] leading-[1.3] tracking-[-0.01em] text-ink">Get a friend on it</h2>
+              <p className="mt-1 max-w-[40ch] text-[13px] leading-[1.5] text-ink-3">A bet needs someone on the other side. They scan your code or tap your link, pick a username, and they&apos;re in.</p>
+              <Link href="/invite" className="chip mt-4 text-ink" data-invite-entry>
+                <QrCodeIcon size={16} aria-hidden />
+                Invite a friend
+              </Link>
+            </div>
+          </li>
+          <li className="flex gap-4 border-t border-line py-5">
+            <span className="num w-3 shrink-0 pt-0.5 text-[13px] text-ink-3" aria-hidden>
+              2
+            </span>
+            <div className="min-w-0 flex-1">
               <h2 className="text-[17px] leading-[1.3] tracking-[-0.01em] text-ink">Call a first bet</h2>
               <p className="mt-1 text-[13px] leading-[1.5] text-ink-3">Pick one, or send a link to a friend</p>
               {ideas.length ? (
@@ -113,7 +127,7 @@ export function ColdStart({ username, ideas }: { username: string; ideas: ColdSt
           </li>
           <li className="flex gap-4 border-t border-line py-5">
             <span className="num w-3 shrink-0 pt-0.5 text-[13px] text-ink-3" aria-hidden>
-              2
+              3
             </span>
             <div className="min-w-0 flex-1">
               <h2 className="text-[17px] leading-[1.3] tracking-[-0.01em] text-ink">Start a group</h2>

@@ -54,6 +54,13 @@ export type PriceHints = {
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
+/** A suggested line whose prices are usable as they stand (two or more sides that sum to one). */
+function keepsOwnPrice(line: VoiceLine): boolean {
+  if (!line.suggested || line.sides.length < 2) return false;
+  const sum = line.sides.reduce((a, s) => a + (Number.isFinite(s.chance) ? s.chance : NaN), 0);
+  return Math.abs(sum - 1) < 0.01 && line.sides.every((s) => s.chance > 0 && s.chance < 1);
+}
+
 /** Does a line-side label stand for this person: the label itself, "Name (Club)", or a team they are on. */
 export function labelIsPerson(label: string, person: string, sides: VoiceSide[]): boolean {
   if (same(label, person)) return true;
@@ -66,7 +73,7 @@ export function labelIsPerson(label: string, person: string, sides: VoiceSide[])
 export function sidesEnough(s: Pick<VoiceBetParse, "sides" | "lines" | "game">): boolean {
   if (s.sides.length >= 2) return true;
   const yesNoOnly = s.lines.length > 0 && s.lines.every((l) => l.market_type === "yes_no");
-  return yesNoOnly && s.sides.length >= 1 && s.game !== "2v2";
+  return yesNoOnly && s.sides.length >= 1 && !(s.game && /^\d+v\d+$/.test(s.game) && s.game !== "1v1");
 }
 
 export const isParlay = (s: Pick<VoiceBetParse, "game" | "lines">) => s.game === "parlay" && s.lines.filter((l) => l.sides.length >= 2).length >= 2;
@@ -167,6 +174,8 @@ export function priceParse(slots: VoiceSlots, hints: PriceHints = {}): VoiceBetP
   const lines: VoiceLine[] = slots.lines.map((line) => {
     const n = line.sides.length;
     if (n === 0) return { ...line, sides: [] };
+    // A suggested line (lib/voice/suggest.ts or the model) was priced when it was made: keep its numbers.
+    if (keepsOwnPrice(line)) return { ...line, sides: line.sides.map((s) => ({ label: s.label, chance: round6(s.chance) })) };
     const labels = line.sides.map((s) => s.label);
     if (n === 2) {
       const ui = up && !userPriced ? labels.findIndex((l) => same(l, up.on)) : -1;
@@ -193,7 +202,7 @@ export function priceParse(slots: VoiceSlots, hints: PriceHints = {}): VoiceBetP
   const c = calc as ChanceCalc | null;
   if (c) {
     for (const line of lines) {
-      if (!isSideMarket(line) || line.sides.length !== 2) continue;
+      if (!isSideMarket(line) || line.sides.length !== 2 || keepsOwnPrice(line)) continue;
       if (up && line.sides.some((s) => same(s.label, up.on))) continue;
       const hi = line.sides.findIndex((s) => labelIsPerson(s.label, c.holder, sides));
       if (hi < 0) continue;
@@ -220,7 +229,7 @@ export function priceParse(slots: VoiceSlots, hints: PriceHints = {}): VoiceBetP
     followUp,
   };
 
-  const first = lines.find((l) => l.sides.length >= 2);
+  const first = lines.find((l) => l.sides.length >= 2 && !l.suggested) ?? lines.find((l) => l.sides.length >= 2);
   if (isParlay(out)) {
     out.chance = round6(parlayChance(lines.filter((l) => l.sides.length >= 2).map((l) => l.sides[0].chance)));
     out.chanceOn = "parlay";
@@ -254,7 +263,7 @@ export function priceParse(slots: VoiceSlots, hints: PriceHints = {}): VoiceBetP
 export function repriceParse(parse: VoiceBetParse, opts: { keepUserSet?: boolean } = {}): VoiceBetParse {
   if (parse.behavior === "refuse") return parse;
   const parlay = parse.game === "parlay";
-  const lines = parse.lines.map((l) => (!parlay && isSideMarket(l) && parse.sides.length >= 2 ? { ...l, sides: parse.sides.map((s) => ({ label: s.label, chance: 0 })) } : l));
+  const lines = parse.lines.map((l) => (!parlay && !l.suggested && isSideMarket(l) && parse.sides.length >= 2 ? { ...l, sides: parse.sides.map((s) => ({ label: s.label, chance: 0 })) } : l));
   const wasUser = parse.chanceSource === "user_set" && opts.keepUserSet !== false;
   const onLine = parse.chanceOn != null && lines.some((l) => l.sides.length === 2 && l.sides.some((s) => same(s.label, parse.chanceOn!)));
   const userPrice = wasUser && onLine && parse.chance != null ? { on: parse.chanceOn!, chance: parse.chance } : null;

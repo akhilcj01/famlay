@@ -14,6 +14,8 @@ export type OutcomeView = {
 
 export type MarketView = {
   id: string;
+  /** Market.key: what a parlay's legs point at (the bet page sends it; composer previews have none) */
+  key?: string;
   label: string;
   kind: string;
   line: number | null;
@@ -31,4 +33,6 @@ export type MarketView = {
   myOdds: number | null;
   /** every pick on this market with the price it locked at (for the friends ladder) */
   picks: { outcomeId: string; odds: number; user: Person }[];
+  /** set when this market is a parlay: the lines it rides on, and its leg set as one comparable key (lib/parlay.ts legSetKey) */
+  parlay?: { legs: { marketLabel: string; outcomeLabel: string; kind: string }[]; legKey: string } | null;
 };

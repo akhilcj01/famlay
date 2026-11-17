@@ -13,7 +13,7 @@
  *   an amount. Other members' picks feed records and places, never numbers with units.
  */
 import type { PrismaClient } from "@prisma/client";
-import { formatStake, isIouStake, STAKE_TYPES } from "./stakes";
+import { formatStake, isCountStake, isIouStake, STAKE_TYPES } from "./stakes";
 import { compareStandings, headToHeadGames, headToHeadStreak, pointsOf, summarizePicks, type H2HStreak } from "./stats";
 
 // ---------- Input ----------
@@ -38,7 +38,7 @@ export type HomeLedgerInput = { viewerId: string; users: HLUser[]; picks: HLPick
 // ---------- Output ----------
 
 export type Tone = "up" | "down" | "even";
-/** One stake type's net: "+40 pts", "+$19.36", "−1 meal", "+41¢" (U+2212 minus). */
+/** One stake type's net: "+40 pts", "+$19.36", "−1 meal", "+41¢", "+2 favors" (U+2212 minus). Custom stakes are counted, never named. */
 export type NetLine = { stakeType: string; amount: number; text: string; tone: Tone };
 export type Record3 = { wins: number; losses: number; pushes: number };
 
@@ -78,7 +78,7 @@ const EPS = 0.005;
 
 /** Signed net in its unit. Meals are whole units; a meal net that rounds to 0 is no net at all. */
 export function netLine(stakeType: string, amount: number): NetLine | null {
-  const v = stakeType === "MEALS" ? Math.round(amount) : stakeType === "POINTS" || stakeType === "CENTS" ? Math.round(amount) : amount;
+  const v = isCountStake(stakeType) ? Math.round(amount) : stakeType === "POINTS" || stakeType === "CENTS" ? Math.round(amount) : amount;
   if (Math.abs(v) < EPS) return null;
   return { stakeType, amount: v, text: formatStake(v, stakeType, true), tone: v > 0 ? "up" : "down" };
 }

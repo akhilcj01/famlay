@@ -23,6 +23,9 @@ export async function generateMetadata({ params }: { params: Promise<{ code: str
     path: `/join/${encodeURIComponent(code)}`,
     title: `Join ${group.name} on ${APP.name}`,
     description: n > 1 ? `${n} friends already in. You're invited.` : "You're invited.",
+    // Setting openGraph here drops the inherited root card, and a preview with no image is a bare
+    // link in Messages: name the static site card (no group data on it) explicitly.
+    image: { path: "/opengraph-image", alt: `Join ${group.name} on ${APP.name}` },
   });
 }
 

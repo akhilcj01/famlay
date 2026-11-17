@@ -16,6 +16,8 @@ vi.mock("@/lib/voice/ai", () => ({
     refine.calls++;
     return refine.fn(...a);
   },
+  // The narrow second ask (lib/voice/ai.ts estimateOnly) has nothing to say in these tests.
+  estimateOnly: async () => null,
 }));
 
 const stt = vi.hoisted(() => ({ fn: (async () => ({ ok: true, text: "Me vs TJ, game to 11" })) as () => Promise<{ ok: true; text: string } | { ok: false; reason: "disabled" | "rate_limited" | "error" }>, calls: 0 }));
@@ -81,6 +83,49 @@ describe("POST /api/voice-bet", () => {
     expect(p.lines[0].sides).toEqual([{ label: "AJ", chance: 0.65 }, { label: "TJ", chance: 0.35 }]);
     expect(p.chanceSource).toBe("laplace+modifier");
     expect(refine.calls).toBe(0);
+  });
+
+  it("no length limit that a person hits: 6000 characters parse, with teams and suggested lines", async () => {
+    signIn("Rohan");
+    const said = "2v2 FIFA, Rohan and Nihal versus Roshan and Hitesh. Team RN is Rohan and Nihal, team RH is Roshan and Hitesh. Rohan has played about 200 games and won 120. Nihal has played 50 and won 15. Roshan has played 300 and won 200, Hitesh has played 20 and won 5. Roshan and Hitesh are Colombia, Rohan and Nihal are Argentina. ";
+    const text = (said + "We always play six minute halves on the couch and the loser hands over the controller. ".repeat(70)).trim();
+    expect(text.length).toBeGreaterThan(6000);
+    const res = await post({ text });
+    expect(res.status).toBe(200);
+    const p = (await res.json()) as VoiceBetParse;
+    expect(p.behavior).toBe("create");
+    expect(p.sides).toEqual([{ label: "Team RN", members: ["Rohan", "Nihal"] }, { label: "Team RH", members: ["Roshan", "Hitesh"] }]);
+    expect(p.teams).toHaveLength(2);
+    expect(p.chanceSource).toBe("ai");
+    expect(p.chance).not.toBe(0.5);
+    // Four suggested lines at most on a ticket.
+    expect(p.lines.map((l) => l.label)).toEqual(["Winner", "Total goals", "Goal handicap", "Both teams to score", "Team RN goals"]);
+    expect(p.lines.slice(1).every((l) => l.suggested === true)).toBe(true);
+    // A long reply to the follow-up is fine too; only the 20000-character safety bound says no.
+    expect((await post({ text: "First to 11 tonight", answer: `me and TJ ${"and that is the whole story ".repeat(20)}`, prior: (await (await post({ text: "First to 11 tonight" })).json()) as VoiceBetParse })).status).toBe(200);
+    expect((await post({ text: "x".repeat(20001) })).status).toBe(400);
+  });
+
+  it("with a key, the model's read is used and the generated lines are added around it", async () => {
+    vi.stubEnv("OPENAI_API_KEY", FAKE_KEY);
+    signIn("Rohan");
+    const text = "me and nihal are playing roshan and hitesh at fifa tonight and roshan basically never loses";
+    refine.fn = async (_t, rules) => {
+      const r = rules as VoiceBetParse;
+      return { ...r, behavior: "create", followUp: null, chance: 0.4, chanceOn: r.sides[0].label, chanceSource: "ai", reasoning: "Roshan basically never loses.", lines: [{ ...r.lines[0], sides: [{ label: r.sides[0].label, chance: 0.4 }, { label: r.sides[1].label, chance: 0.6 }] }, { market_type: "yes_no", label: "Roshan scores 2+ goals", line: null, sides: [{ label: "Yes", chance: 0.45 }, { label: "No", chance: 0.55 }], suggested: true }] };
+    };
+    const p = (await (await post({ text })).json()) as VoiceBetParse;
+    expect(refine.calls).toBe(1);
+    expect([p.chanceSource, p.chance]).toEqual(["ai", 0.4]);
+    expect(p.lines.map((l) => l.label)).toEqual(["Winner", "Total goals", "Goal handicap", "Roshan scores 2+ goals", "Both teams to score"]);
+    expect(p.lines.find((l) => l.label === "Roshan scores 2+ goals")!.sides[0].chance).toBe(0.45);
+    // The model failing is never an error: the rules read and its lines come back.
+    refine.fn = async () => {
+      throw new Error("boom");
+    };
+    const q = await post({ text: `${text} really` });
+    expect(q.status).toBe(200);
+    expect(((await q.json()) as VoiceBetParse).lines[0].label).toBe("Winner");
   });
 
   it("'me' is the signed-in user", async () => {

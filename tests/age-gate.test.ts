@@ -246,3 +246,29 @@ describe("signUpAction", () => {
     expect(Object.keys(publicUserSelect)).not.toContain("ageConfirmedAt");
   });
 });
+
+import { BOOKS_MIN_AGE, booksAccess } from "@/lib/age";
+
+describe("sportsbook content is for 21 and over", () => {
+  const now = new Date("2026-11-16T12:00:00Z");
+  const born = (iso: string) => ({ dateOfBirth: new Date(iso), booksAgeAt: null });
+
+  it("goes by the date of birth when there is one", () => {
+    expect(BOOKS_MIN_AGE).toBe(21);
+    expect(booksAccess(born("2005-11-16T00:00:00Z"), now)).toBe("yes");
+    expect(booksAccess(born("2005-11-17T00:00:00Z"), now)).toBe("no");
+    expect(booksAccess(born("2007-01-01T00:00:00Z"), now)).toBe("no");
+    expect(booksAccess(born("1990-06-01T00:00:00Z"), now)).toBe("yes");
+    expect(booksAccess(born("2030-01-01T00:00:00Z"), now)).toBe("no");
+  });
+
+  it("cannot be overridden by a confirmation when the date of birth says under 21", () => {
+    expect(booksAccess({ dateOfBirth: new Date("2007-01-01T00:00:00Z"), booksAgeAt: new Date() }, now)).toBe("no");
+  });
+
+  it("asks an account with no date of birth to confirm once", () => {
+    expect(booksAccess({ dateOfBirth: null, booksAgeAt: null }, now)).toBe("confirm");
+    expect(booksAccess({ dateOfBirth: null, booksAgeAt: new Date("2026-11-01T00:00:00Z") }, now)).toBe("yes");
+    expect(booksAccess({ dateOfBirth: new Date("not a date"), booksAgeAt: null }, now)).toBe("confirm");
+  });
+});

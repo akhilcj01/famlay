@@ -346,7 +346,9 @@ export async function rivalry(db: PrismaClient, meId: string, themId: string) {
       include: {
         from: { select: { id: true, username: true } },
         to: { select: { id: true, username: true } },
-        bet: { select: { title: true, slug: true } },
+        // stakeLabel: a custom stake's text. Every row here is an IOU between these two people, so both
+        // are on the bet (canSeeAmounts); nobody else's rivalry query can match it.
+        bet: { select: { title: true, slug: true, stakeLabel: true } },
       },
       orderBy: { createdAt: "desc" },
     }),

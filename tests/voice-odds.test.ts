@@ -322,10 +322,11 @@ describe("mergeAiSlots: the model fills slots, the math sets the numbers", () =>
     const rules = parseVoiceBet("Me vs TJ, game to 11", CTX);
     const out = mergeAiSlots(rules, { ...EMPTY, residual: { on: "TJ", chance: 0.995, why: "TJ shoots 60 percent from three and Akhil shoots 30 percent." } });
     expect(out.chanceSource).toBe("ai");
-    expect(out.lines[0].sides).toEqual([{ label: "Akhil", chance: 0.02 }, { label: "TJ", chance: 0.98 }]);
-    expect([out.chance, out.chanceOn]).toEqual([0.98, "TJ"]);
+    // The estimate's band is 5 to 95 percent, and the reason is the model's own words plus the split.
+    expect(out.lines[0].sides).toEqual([{ label: "Akhil", chance: 0.05 }, { label: "TJ", chance: 0.95 }]);
+    expect([out.chance, out.chanceOn]).toEqual([0.95, "TJ"]);
     expect(out.reasoning).toContain("TJ shoots 60 percent");
-    expect(out.reasoning).toContain("0.980000");
+    expect(out.reasoning).toContain("TJ at 95% and Akhil at 5%");
   });
   it("a model estimate without a reason is ignored", () => {
     const rules = parseVoiceBet("Me vs TJ, game to 11", CTX);

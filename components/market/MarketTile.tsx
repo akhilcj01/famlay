@@ -1,5 +1,6 @@
 "use client";
 
+import { pctOf } from "@/lib/odds/american";
 import { CheckIcon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { fmtImplied, fmtOdds, fmtSideLabel, hasMovement, moveFromHistory, outcomeTone } from "@/lib/market-view";
@@ -207,7 +208,7 @@ function DuelSide({
   onPick?: () => void;
 }) {
   const label = fmtSideLabel(outcome.label);
-  const pct = Math.min(99, Math.max(1, Math.round(outcome.prob * 100)));
+  const pct = pctOf(outcome.prob);
   const move = moveFromHistory(outcome.history, outcome.prob);
   const idle = !canPick && !selected && !locked;
   const body = (

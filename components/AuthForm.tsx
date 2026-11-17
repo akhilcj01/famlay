@@ -69,7 +69,7 @@ export function AuthForm({ mode, next }: { mode: "signin" | "signup"; next: stri
             minLength={2}
             maxLength={20}
             autoComplete="username"
-            placeholder="e.g. Rishi"
+            placeholder="Username"
             className={field}
           />
         </label>

@@ -1,3 +1,5 @@
+import { QrCodeIcon } from "@phosphor-icons/react/ssr";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { homeRows } from "@/components/home/data";
@@ -15,6 +17,10 @@ async function RivalRows({ userId }: { userId: string }) {
       <div className="border-y border-line py-5">
         <p className="text-[15px] font-medium">No rivalries yet</p>
         <p className="mt-1 text-[13px] text-ink-2">Take the other side of a friend&apos;s line and your head-to-head starts here.</p>
+        <Link href="/invite" className="chip mt-4 text-ink">
+          <QrCodeIcon size={16} aria-hidden />
+          Invite a friend
+        </Link>
       </div>
     );
   return (

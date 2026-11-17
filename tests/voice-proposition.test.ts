@@ -26,3 +26,40 @@ describe("single-subject claims become yes/no bets", () => {
     expect(p.followUp?.slot).toBe("sides");
   });
 });
+
+describe("props and stated rates", () => {
+  it("a counted over/under with a number needs no sides", () => {
+    const p = parseVoiceBet("how many times does rohan say bro during the movie, over under 12.5", ctx);
+    expect(p.behavior).toBe("create");
+    expect(p.followUp).toBeNull();
+    expect(p.lines[0].line).toBe(12.5);
+    expect(p.lines[0].sides.map((s) => s.chance)).toEqual([0.5, 0.5]);
+  });
+
+  it("a team game with a counted prop still asks for the other side", () => {
+    const p = parseVoiceBet("2v2 FIFA, Rohan and I are a team, count of times Rohan says you have to score that", ctx);
+    expect(p.behavior).toBe("clarify");
+  });
+
+  it("prices a stated make rate with the binomial tail", () => {
+    const p = parseVoiceBet("Rishi shoots 40 percent from three, will he hit at least 4 of 10 tonight", ctx);
+    expect(p.behavior).toBe("create");
+    expect(p.lines[0].sides[0].chance).toBeCloseTo(0.617719, 6);
+    expect(p.lines[0].sides[1].chance).toBeCloseTo(0.382281, 6);
+    expect(p.reasoning).toContain("binomial");
+  });
+});
+
+describe("naming yourself in the third person", () => {
+  it.each(["she's", "he's", "they're"])("own record, then now %s on one foot: the handicap is the creator's", (pro) => {
+    const p = parseVoiceBet(`maya versus jordan one on one basketball maya beat jordan eight of ten now ${pro} playing on one foot`, { me: "Maya", friends: ["Maya", "Jordan"] });
+    expect(p.modifiers.map((m) => [m.kind, m.appliesTo])).toEqual([["disadvantage", "Maya"]]);
+    expect(p.chance).toBe(0.65);
+    expect(p.chanceOn).toBe("Maya");
+  });
+
+  it("first person still points the pronoun at the opponent", () => {
+    const p = parseVoiceBet("i beat jordan 8 of 10 now he's playing on one foot", { me: "Maya", friends: ["Maya", "Jordan"] });
+    expect(p.modifiers.map((m) => [m.kind, m.appliesTo])).toEqual([["disadvantage", "Jordan"]]);
+  });
+});

@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { burnPasswordCheck, createSession, destroySession, getCurrentUser, hashPassword, verifyPassword } from "@/lib/auth";
+import { booksAccessOf, burnPasswordCheck, createSession, destroySession, getCurrentUser, hashPassword, verifyPassword } from "@/lib/auth";
+import { track } from "@/lib/analytics";
 import { safeActionError } from "@/lib/api";
 import { awardBadges } from "@/lib/badges";
 import {
@@ -12,9 +13,11 @@ import {
   clearDispute,
   counterLine,
   createBet,
+  createParlay,
   flagDispute,
   markPaid,
   placePick,
+  postLineUpdate,
   proposeLine,
   proposeSettlement,
   reopenBet,
@@ -25,7 +28,12 @@ import {
   voidBet,
   withdrawLine,
 } from "@/lib/bets";
+import { ask, type Advice } from "@/lib/advisor/ask";
+import { createAlert } from "@/lib/books/alerts";
+import { createSlip } from "@/lib/books/slips";
+import { isState } from "@/lib/books/odds";
 import { prisma } from "@/lib/db";
+import { repriceForUpdate } from "@/lib/live-update";
 import { demoLoginEnabled } from "@/lib/env";
 import { ensureHoldNonceHash, readHoldNonceHash } from "@/lib/hold-cookie";
 import { commitHold, createHold, invitePick, recordInviteSignup, resolveInviter, rotateShareToken } from "@/lib/invite";
@@ -35,7 +43,9 @@ import { markLeadSeen } from "@/lib/lead-seen";
 import { ensureRivalryLink, revokeRivalryLinks, rivalryCardPath, rivalryLinkPath } from "@/lib/rivalry-link";
 import { rivalryGames } from "@/lib/stats";
 import { absoluteUrl } from "@/lib/url";
-import { RateLimitError, clientIp, enforce } from "@/lib/ratelimit";
+import { RateLimitError, clientIp, enforce, rateLimit } from "@/lib/ratelimit";
+import { sweepGames, syncAndNotify } from "@/lib/sports/sweep";
+import type { GameSync } from "@/lib/sports/sync";
 import { CsrfError, assertSameOrigin } from "@/lib/security";
 import { randomCode } from "@/lib/util";
 import {
@@ -47,7 +57,9 @@ import {
   groupUpdateSchema,
   holdSchema,
   inviteCodeSchema,
+  lineUpdateSchema,
   paidSchema,
+  parlaySchema,
   pickSchema,
   proposeLineSchema,
   settleSchema,
@@ -108,6 +120,7 @@ export async function signUpAction(_prev: ActionResult, fd: FormData): Promise<A
     });
     await prisma.activity.create({ data: { type: "JOINED", text: "joined", userId: user.id } });
     await createSession(user.id);
+    await track("signed_up", user.id, { via: /^\/join\//.test(d.next) ? "group_invite" : d.inviteSlug ? "bet_invite" : "direct" });
     next = await joinFromNext(user.id, await afterInviteAuth(user.id, d, true, next));
   } catch (e) {
     return fail(e, "signUpAction");
@@ -126,6 +139,7 @@ async function joinFromNext(userId: string, next: string): Promise<string> {
     const g = await prisma.group.findUnique({ where: { inviteCode: m[1] } });
     if (!g) return next;
     await addGroupMember(userId, g);
+    await track("group_joined", userId, { via: "signup" });
     return `/groups/${g.id}`;
   } catch (e) {
     safeActionError(e, "joinFromNext");
@@ -176,6 +190,7 @@ export async function signInAction(_prev: ActionResult, fd: FormData): Promise<A
     const ok = user?.passwordHash ? await verifyPassword(d.password, user.passwordHash) : await burnPasswordCheck(d.password);
     if (!user || !ok) return { error: "Wrong email or password." };
     await createSession(user.id);
+    await track("signed_in", user.id);
     next = await joinFromNext(user.id, await afterInviteAuth(user.id, d, false, next));
   } catch (e) {
     return fail(e, "signInAction");
@@ -227,6 +242,7 @@ export async function createBetAction(payload: CreateBetPayload): Promise<{ erro
       ).catch(() => 0);
     }
     revalidatePath("/");
+    await track("bet_created", user.id, { source: "form", stake_type: bet.stakeType, markets: d.markets.length, has_group: Boolean(bet.groupId), settle_mode: bet.settleMode });
     return { slug: bet.slug };
   } catch (e) {
     return fail(e, "createBetAction");
@@ -335,12 +351,13 @@ export async function switchStakeToPointsAction(betId: string): Promise<ActionRe
   }
 }
 
-export async function pickAction(payload: { outcomeId: string; localHour?: number }): Promise<ActionResult> {
+export async function pickAction(payload: { outcomeId: string; localHour?: number; odds?: number }): Promise<ActionResult> {
   try {
     const user = await requireUser();
     await enforce("pick", user.id);
     const d = pickSchema.parse(payload);
-    await placePick(prisma, { userId: user.id, outcomeId: d.outcomeId, localHour: d.localHour });
+    await placePick(prisma, { userId: user.id, outcomeId: d.outcomeId, localHour: d.localHour, seenOdds: d.odds });
+    await track("pick_locked", user.id);
     revalidatePath("/", "layout");
   } catch (e) {
     return fail(e, "pickAction");
@@ -396,12 +413,73 @@ export async function counterLineAction(payload: z.input<typeof counterLineSchem
   }
 }
 
+/**
+ * Build a parlay on a posted bet: one side on each of 2 to 8 of its lines. Makes the parlay line
+ * (or reuses the one with the same legs) and locks the builder's pick on it in one transaction.
+ */
+export async function parlayAction(payload: z.input<typeof parlaySchema>): Promise<ActionResult & { odds?: number; reused?: boolean }> {
+  try {
+    const user = await requireUser();
+    await enforce("write", user.id);
+    const d = parlaySchema.parse(payload);
+    const r = await createParlay(prisma, { userId: user.id, betId: d.betId, legs: d.legs, localHour: d.localHour });
+    const bet = await prisma.bet.findUnique({ where: { id: d.betId }, select: { stakeType: true } });
+    // Counts and enums only: never a leg's text.
+    await track("parlay_built", user.id, { legs: r.legs, stake_type: bet?.stakeType, reused: r.reused });
+    revalidatePath("/", "layout");
+    return { ok: true, odds: r.pick.odds, reused: r.reused };
+  } catch (e) {
+    return fail(e, "parlayAction");
+  }
+}
+
+/**
+ * Post a mid-game update ("halftime, 3-2 Colombia") that re-prices the bet's open lines. The model
+ * call happens inside postLineUpdate before its transaction; with no key, a cap hit or a timeout the
+ * math fallback prices it. Picks already locked keep their odds.
+ */
+export async function lineUpdateAction(payload: z.input<typeof lineUpdateSchema>): Promise<ActionResult & { moved?: number; summary?: string | null }> {
+  try {
+    const user = await requireUser();
+    await enforce("write", user.id);
+    const d = lineUpdateSchema.parse(payload);
+    const r = await postLineUpdate(prisma, { userId: user.id, betId: d.betId, text: d.text, reprice: (input, o) => repriceForUpdate(input, { userId: o.userId }) });
+    // The source and a count: never the update's text.
+    await track("line_update_posted", user.id, { source: r.source, markets_moved: r.moved });
+    revalidatePath("/", "layout");
+    return { ok: true, moved: r.moved, summary: r.update.summary };
+  } catch (e) {
+    return fail(e, "lineUpdateAction");
+  }
+}
+
+/**
+ * Bring a bet that follows a real game up to date with the score. Any signed-in viewer's open page
+ * calls this on a timer; one look per bet every 12 seconds is enough for everyone watching it.
+ */
+export async function syncGameAction(betId: string): Promise<GameSync> {
+  try {
+    const user = await getCurrentUser();
+    const id = z.string().min(1).max(64).parse(betId);
+    if (!user) return { changed: false, state: "none" };
+    const gate = await rateLimit(`game-sync:${id}`, 1, 8_000);
+    // Someone else just looked: report "in" so this page keeps its timer and picks the change up on refresh.
+    if (!gate.ok) return { changed: false, state: "in" };
+    const r = await syncAndNotify(prisma, id);
+    if (r.changed) revalidatePath("/", "layout");
+    return r;
+  } catch {
+    return { changed: false, state: "none" };
+  }
+}
+
 export async function settleAction(betId: string, results: Record<string, string>): Promise<ActionResult> {
   try {
     const user = await requireUser();
     await enforce("write", user.id);
     const d = settleSchema.parse({ betId, results });
     await settleBet(prisma, { userId: user.id, ...d });
+    await track("bet_settled", user.id, { mode: "creator" });
     revalidatePath("/", "layout");
   } catch (e) {
     return fail(e, "settleAction");
@@ -427,6 +505,7 @@ export async function voteAction(payload: z.input<typeof voteSchema>): Promise<A
     await enforce("write", user.id);
     const d = voteSchema.parse(payload);
     const status = await castVote(prisma, { userId: user.id, ...d });
+    if (status === "ACCEPTED") await track("bet_settled", user.id, { mode: "vote" });
     revalidatePath("/", "layout");
     return { ok: true, status };
   } catch (e) {
@@ -440,6 +519,7 @@ export async function disputeAction(payload: z.input<typeof disputeSchema>): Pro
     await enforce("write", user.id);
     const d = disputeSchema.parse(payload);
     await flagDispute(prisma, { userId: user.id, ...d });
+    await track("settle_disputed", user.id);
     revalidatePath("/", "layout");
   } catch (e) {
     return fail(e, "disputeAction");
@@ -483,6 +563,7 @@ export async function markPaidAction(transferIds: string[]): Promise<ActionResul
     await enforce("write", user.id);
     const d = paidSchema.parse({ transferIds });
     const count = await markPaid(prisma, { userId: user.id, transferIds: d.transferIds });
+    await track("iou_marked_paid", user.id);
     revalidatePath("/", "layout");
     return { ok: true, count };
   } catch (e) {
@@ -577,24 +658,33 @@ export async function setPushPrefAction(payload: z.input<typeof pushPrefSchema>)
 
 // ---------------- Groups ----------------
 
+/**
+ * Create a group. From /groups it lands on the new group. From /invite ("Get my invite link", hidden
+ * `next=/invite`) it lands back on /invite with the QR up, and a user who already has a group just
+ * goes there: a double tap never makes a second group.
+ */
 export async function createGroupAction(fd: FormData) {
+  const fromInvite = fd.get("next") === "/invite";
+  const back = fromInvite ? "/invite" : "/groups";
   const user = await getCurrentUser();
-  if (!user) redirect("/welcome?next=/groups");
+  if (!user) redirect(`/welcome?next=${back}`);
   await assertSameOrigin();
   const parsed = groupSchema.safeParse(form(fd));
-  if (!parsed.success) redirect("/groups?error=name");
+  if (!parsed.success) redirect(`${back}?error=name`);
   try {
     await enforce("write", user.id);
   } catch {
-    redirect("/groups?error=rate");
+    redirect(`${back}?error=rate`);
   }
+  if (fromInvite && (await prisma.groupMember.count({ where: { userId: user.id } })) > 0) redirect("/invite");
   let code = randomCode(8);
   while (await prisma.group.findUnique({ where: { inviteCode: code } })) code = randomCode(8);
   const { name, iconKey } = parsed.data;
   const g = await prisma.group.create({ data: { name, iconKey, inviteCode: code, members: { create: { userId: user.id } } } });
   await prisma.activity.create({ data: { type: "GROUP_CREATED", text: `started ${name}`, userId: user.id, groupId: g.id } });
   await awardBadges(prisma, user.id);
-  redirect(`/groups/${g.id}?new=1`);
+  await track("group_created", user.id, { via: fromInvite ? "invite_page" : "groups_page" });
+  redirect(fromInvite ? `/invite?g=${g.id}` : `/groups/${g.id}?new=1`);
 }
 
 /** Change a group's mark (D8). Any member can; the key is checked against the curated set. */
@@ -626,5 +716,120 @@ export async function joinGroupAction(fd: FormData) {
   const g = await prisma.group.findUnique({ where: { inviteCode: code.data } });
   if (!g) redirect("/groups?error=invite");
   await addGroupMember(user.id, g);
+  await track("group_joined", user.id, { via: "button" });
   redirect(`/groups/${g.id}`);
+}
+
+/**
+ * Ask the advisor about a real game (lib/advisor/ask.ts). Signed-in only, a few questions a minute
+ * per person, and the per-user daily AI cap applies on top. Never throws: a failure is an answer.
+ */
+export async function askAdvisorAction(input: { question: string; gameRef?: string | null }): Promise<Advice> {
+  const none = (answer: string): Advice => ({ game: null, live: false, answer, chance: null, read: null, facts: [], source: "facts" });
+  try {
+    const user = await getCurrentUser();
+    if (!user) return none("Sign in to ask.");
+    await assertSameOrigin();
+    const p = z.object({ question: z.string().trim().min(3).max(400), gameRef: z.string().max(120).nullish() }).safeParse(input);
+    if (!p.success) return none("Ask a question about a game, like: will the Chiefs score on this drive?");
+    if ((await booksAccessOf(user.id)) !== "yes") return none("Sportsbook prices and advice are for people 21 and over.");
+    const gate = await rateLimit(`advisor:${user.id}`, 6, 60_000);
+    if (!gate.ok) return none("That is a lot of questions. Give it a minute.");
+    return await ask({ question: p.data.question, gameRef: p.data.gameRef ?? null, userId: user.id });
+  } catch {
+    return none("Something went wrong answering that. Try again.");
+  }
+}
+
+/** Save (or clear) the signed-in user's state, used only to open the right sportsbook site. */
+export async function setRegionAction(fd: FormData) {
+  const user = await getCurrentUser();
+  if (!user) redirect("/welcome?next=/settings");
+  await assertSameOrigin();
+  const raw = String(fd.get("region") ?? "");
+  await prisma.user.update({ where: { id: user.id }, data: { region: isState(raw) ? raw : null } });
+  revalidatePath("/", "layout");
+}
+
+/**
+ * Bring every open bet on a real game up to date (lib/sports/sweep.ts). Any signed-in page calls
+ * this now and then; one sweep runs at a time across the whole app, so it costs the same whether
+ * one person is on or fifty. Returns how many bets changed, so the page can refresh.
+ */
+export async function sweepGamesAction(): Promise<number> {
+  try {
+    const user = await getCurrentUser();
+    if (!user) return 0;
+    const gate = await rateLimit("game-sweep", 1, 45_000);
+    if (!gate.ok) return 0;
+    const r = await sweepGames(prisma, { limit: 30, budgetMs: 6_000 });
+    if (r.changed || r.alerts) revalidatePath("/", "layout");
+    return r.changed + r.alerts;
+  } catch {
+    return 0;
+  }
+}
+
+/** Ask to be told when a line on the board reaches a price (lib/books/alerts.ts). */
+export async function createPriceAlertAction(input: { sport: string; pickId: string; point: number | null; label: string; target: number }): Promise<ActionResult> {
+  try {
+    const user = await getCurrentUser();
+    if (!user) return { ok: false, error: "Sign in first." };
+    await assertSameOrigin();
+    const p = z.object({ sport: z.string().max(60), pickId: z.string().max(80), point: z.number().finite().nullable(), label: z.string().max(200), target: z.number().int() }).safeParse(input);
+    if (!p.success) return { ok: false, error: "Pick a price like +150 or -110." };
+    if ((await booksAccessOf(user.id)) !== "yes") return { ok: false, error: "Sportsbook prices are for people 21 and over." };
+    const r = await createAlert(prisma, user.id, p.data);
+    if (r.ok) revalidatePath("/lines");
+    return r;
+  } catch {
+    return { ok: false, error: "Could not save that alert. Try again." };
+  }
+}
+
+/** Remove one of the signed-in user's alerts. */
+export async function removePriceAlertAction(fd: FormData) {
+  const user = await getCurrentUser();
+  if (!user) redirect("/welcome?next=/lines");
+  await assertSameOrigin();
+  const id = z.string().min(1).max(64).safeParse(fd.get("id"));
+  if (id.success) await prisma.priceAlert.deleteMany({ where: { id: id.data, userId: user.id } });
+  revalidatePath("/lines");
+}
+
+/** Log a bet placed at a sportsbook so the app can track what it is worth (lib/books/slips.ts). */
+export async function createSlipAction(input: { sport: string; pickIds: string[]; book: string; stake: number }): Promise<ActionResult> {
+  try {
+    const user = await getCurrentUser();
+    if (!user) return { ok: false, error: "Sign in first." };
+    await assertSameOrigin();
+    const p = z.object({ sport: z.string().max(60), pickIds: z.array(z.string().max(80)).min(1).max(8), book: z.string().min(1).max(40), stake: z.number().finite() }).safeParse(input);
+    if (!p.success) return { ok: false, error: "Enter what you staked, in dollars." };
+    if ((await booksAccessOf(user.id)) !== "yes") return { ok: false, error: "Sportsbook prices are for people 21 and over." };
+    const r = await createSlip(prisma, user.id, p.data);
+    if (r.ok) revalidatePath("/lines");
+    return r;
+  } catch {
+    return { ok: false, error: "Could not save that slip. Try again." };
+  }
+}
+
+/** Stop tracking one of the signed-in user's slips. */
+export async function removeSlipAction(fd: FormData) {
+  const user = await getCurrentUser();
+  if (!user) redirect("/welcome?next=/lines");
+  await assertSameOrigin();
+  const id = z.string().min(1).max(64).safeParse(fd.get("id"));
+  if (id.success) await prisma.slip.deleteMany({ where: { id: id.data, userId: user.id } });
+  revalidatePath("/lines");
+}
+
+/** An account with no date of birth on file confirms it belongs to someone 21 or older, once. */
+export async function confirmBooksAgeAction() {
+  const user = await getCurrentUser();
+  if (!user) redirect("/welcome?next=/lines");
+  await assertSameOrigin();
+  // Only fills the gap for accounts with no date of birth; it can never override one that says under 21.
+  await prisma.user.updateMany({ where: { id: user.id, dateOfBirth: null, booksAgeAt: null }, data: { booksAgeAt: new Date() } });
+  revalidatePath("/", "layout");
 }
