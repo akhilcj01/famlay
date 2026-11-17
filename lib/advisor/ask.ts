@@ -9,14 +9,14 @@ import { buildParlays, legName, parlayAsk } from "../books/parlay-builder";
 import { SPORT_KEYS, american, boardOf, onlyBooks, valuePicks, type BoardEvent, type BoardPick, type BookEvent } from "../books/odds";
 import { TODAY_LEAGUES, currentSports, freeEvents } from "../books/feed";
 import { booksOf } from "../auth";
-import { liveLine, playerExtras, propParlay, tonightBoard } from "./prop-page";
+import { liveLine, matchupFacts, playerExtras, propParlay, tonightBoard, type ParlayLeg } from "./prop-page";
 import { restFrom, valueOf } from "../sports/box-read";
 import { fetchGameDetail, gamesFor, nextGameFor } from "../sports/feed";
 import { bookKeyOf, decodeRef, kalshiKeyOf, leagueOf, matchGame, matchup, scoreLine, whenSaid, type Game, type GameMatch } from "../sports/game";
 import { compute, readOf, type Computed } from "./compute";
 import { angleLines } from "./nfl-angles";
 import { driveChance, tendencyLines } from "./nfl-tendencies";
-import { fullName, parseLog, propAsk, propLabel, propLegs, readProp, statLabel, type PropAsk } from "./props";
+import { fullName, parseLog, propAsk, propLabel, propLegs, readProp, statLabel, type PropAsk, type StatKey } from "./props";
 import { findPlayer, playerLog } from "../sports/players";
 import { backgroundLines, situationLines, situationOf, type Situation } from "./situation";
 
@@ -415,6 +415,23 @@ async function propAdvice(question: string, userId?: string | null): Promise<Adv
   return { ...base, answer: plainAnswer, source: "facts" };
 }
 
+/**
+ * The same players at lines the market makes more likely than not: for each leg, the highest posted
+ * line the market has at 55% or better. Worked out here so the numbers in a suggestion are exact.
+ */
+function saferVersion(legs: ParlayLeg[]): string[] {
+  const picks = legs.map((l) => {
+    const ok = l.ladder.filter((r) => r.chance >= 0.55);
+    return ok.length ? { l, r: ok[ok.length - 1] } : null;
+  });
+  if (legs.length < 2 || picks.some((p) => !p)) return [];
+  const all = picks as { l: ParlayLeg; r: ParlayLeg["ladder"][number] }[];
+  // Nothing to suggest when every leg is already at that line.
+  if (all.every(({ l, r }) => l.chance != null && Math.abs(l.chance - r.chance) < 0.005)) return [];
+  const chance = all.reduce((p, { r }) => p * r.chance, 1);
+  return [`A safer version with the same players, each at the highest line the market has at 55% or better: ${all.map(({ l, r }) => `${l.name} ${r.line}+ ${statLabel(l.stat as StatKey)} (${Math.round(r.chance * 100)}%)`).join(", ")}. Together about ${(chance * 100).toFixed(0)}%, a fair price of ${oddsOf(chance)}`];
+}
+
 /** A chance as American odds, with a real minus. */
 const oddsOf = (p: number) => (p >= 0.5 ? `\u2212${Math.round((p / (1 - p)) * 100)}` : `+${Math.round(((1 - p) / p) * 100)}`);
 
@@ -440,6 +457,8 @@ async function propParlayAdvice(question: string, userId?: string | null, given?
         ? `${l.name} (${l.team}) ${l.label}: he got there in ${l.hit} of his last ${l.of} games (${l.recent.join(", ")}, newest first) and ${l.seasonHit} of ${l.seasonOf} this season, averaging ${l.average}.${l.chance != null ? ` Market chance ${l.between ? "about " : ""}${Math.round(l.chance * 100)}%` : " No market price for this line"}`
         : `${l.said} ${l.label}: not found in the stored games, so it is not counted`,
     ),
+    ...known.filter((l) => l.ladder.length > 1).map((l) => `Other lines for ${l.name} ${statLabel(l.stat as StatKey)}: ${l.ladder.map((r) => `${r.line}+ is ${Math.round(r.chance * 100)}% at the market and he got there in ${r.hit} of his last ${r.of}`).join("; ")}`),
+    ...saferVersion(known),
     ...(market != null ? [`All ${legs.length} legs together, from the market's prices: about ${(market * 100).toFixed(market < 0.1 ? 1 : 0)}%, which is a fair price of ${oddsOf(market)}`] : []),
     ...(form != null ? [`All ${legs.length} legs together, going by the last ten games alone: about ${(form * 100).toFixed(form > 0 && form < 0.1 ? 1 : 0)}%`] : []),
     ...(new Set(known.map((l) => l.team)).size < known.length ? ["Two legs are on the same team: they are not independent, and a book prices that in"] : []),
@@ -450,7 +469,7 @@ async function propParlayAdvice(question: string, userId?: string | null, given?
   const base = { game: title, live: false, chance: market, read: market == null ? ("no price" as const) : null, facts };
   const r = await aiJsonOutcome({
     kind: "advisor",
-    instructions: `${INSTRUCTIONS}\n- This QUESTION is a parlay of player lines the asker already picked. The FACTS give each leg's hit rate and the market's chance, and all legs together. Go through it like a friend who knows ball: which legs are solid, which one is the weak link and why (use the numbers), and what all of them together comes to. If one leg is dragging it down, say which one you would drop or lower. Say hit rates in full the first time ("got 14 or more rebounds in 3 of his last 10 games"), never a bare "3 of 10". Never swap in different bets. Set "chance", "lean" and "read" to null.`,
+    instructions: `${INSTRUCTIONS}\n- This QUESTION is a parlay of player lines the asker already picked. The FACTS give each leg's hit rate and the market's chance, and all legs together. Go through it like a friend who knows ball: which legs are solid, which one is the weak link and why (use the numbers), and what all of them together comes to. If one leg is dragging it down, say which one you would drop or lower, and when the FACTS list other lines or a safer version, name the exact line and its market chance. Say hit rates in full the first time ("got 14 or more rebounds in 3 of his last 10 games"), never a bare "3 of 10". Never swap in different bets. Set "chance", "lean" and "read" to null.`,
     input: `FACTS:\n${facts.map((f) => `- ${f}`).join("\n")}\n\nQUESTION: ${question}`,
     schemaName: "advice",
     schema: SCHEMA,
@@ -473,12 +492,17 @@ async function propParlayAdvice(question: string, userId?: string | null, given?
 const FOLLOW_UP = /\b(you said|you say|u said|you mean|wdym|what do you mean|what does (?:that|this|it) mean|whats that mean|meaning|explain|elaborate|break (?:it|that|this) down|tell me more|more (?:info|detail|details)|go deeper|how come|why(?: is| do| did| would| not|s)?\b|so should i|should i (?:still|drop|swap|keep|take it|bet it)|which (?:one|leg)|that leg|weak link|what if i|instead|then what|and (?:what|how) about|is that (?:good|bad)|how did you get|where (?:did|does) that come from)\b/i;
 const DROP = /\b(drop|remove|without|take out|take off|lose|cut|ditch|get rid of|minus)\b/i;
 
+/** Whether a message names this leg's player, by any word of the name or a nickname for it. */
+function mentions(question: string, leg: PropAsk): boolean {
+  const words = question.toLowerCase().replace(/[^a-z ]/g, " ").split(/\s+/).filter((w) => w.length >= 3);
+  const named = [...new Set(words.flatMap((w) => [w, ...(fullName(w) !== w ? fullName(w).toLowerCase().split(" ") : [])]))];
+  return fullName(leg.name).toLowerCase().replace(/[^a-z ]/g, "").split(" ").some((n) => n.length >= 3 && named.some((w) => w === n || (n.length >= 5 && w.length >= 5 && (n.startsWith(w.slice(0, 4)) || w.startsWith(n.slice(0, 4))))));
+}
+
 /** The prior legs with one taken out, when the follow-up asks for that ("what if I drop Wemby"). */
 function withoutLeg(question: string, legs: PropAsk[]): PropAsk[] | null {
   if (!DROP.test(question) || legs.length < 2) return null;
-  const words = question.toLowerCase().replace(/[^a-z ]/g, " ").split(/\s+/).filter((w) => w.length >= 3);
-  const named = new Set(words.flatMap((w) => [w, ...(fullName(w) !== w ? fullName(w).toLowerCase().split(" ") : [])]));
-  const out = legs.filter((l) => !fullName(l.name).toLowerCase().replace(/[^a-z ]/g, "").split(" ").some((n) => n.length >= 3 && [...named].some((w) => w === n || (n.length >= 5 && w.length >= 5 && (n.startsWith(w.slice(0, 4)) || w.startsWith(n.slice(0, 4)))))));
+  const out = legs.filter((l) => !mentions(question, l));
   return out.length && out.length < legs.length ? out : null;
 }
 
@@ -502,14 +526,31 @@ async function followUp(question: string, history: Turn[], userId?: string | nul
       if (again) return again;
     }
   }
-  const facts = prior.facts.slice(0, 30);
+  // What the follow-up needs beyond the earlier answer: the parlay as it now stands with its other
+  // lines, and the matchup for any player it names (or, asked about a matchup in general, the weakest leg).
+  const legsNow = from >= 0 ? history.slice(from + 1).reduce((legs, t) => withoutLeg(t.q, legs) ?? legs, propLegs(history[from].q)) : [];
+  const more: string[] = [];
+  if (legsNow.length) {
+    const named = legsNow.filter((l) => mentions(question, l));
+    const wantsMatchup = /\b(against|versus|vs|matchup|defen[cs]e|other (?:centers?|guards?|forwards?|players?|bigs?|wings?)|similar|comparable|playing the|plays? the)\b/i.test(question);
+    const wantsParlay = /\b(what should|should (?:the|my) parlay|better|fix|improve|safer|suggest|rebuild|change|swap|lower|what would you)\b/i.test(question);
+    const looked = await propParlay(legsNow).catch(() => []);
+    if (wantsParlay || !named.length) {
+      more.push(...looked.filter((l) => l.of).map((l) => `${l.name} ${l.label}: got there in ${l.hit} of his last ${l.of}${l.chance != null ? `, market ${Math.round(l.chance * 100)}%` : ""}`));
+      more.push(...looked.filter((l) => l.ladder.length > 1).map((l) => `Other lines for ${l.name} ${statLabel(l.stat as StatKey)}: ${l.ladder.map((r) => `${r.line}+ is ${Math.round(r.chance * 100)}% at the market and he got there in ${r.hit} of his last ${r.of}`).join("; ")}`));
+      more.push(...saferVersion(looked.filter((l) => l.of)));
+    }
+    const about = named.length ? named : wantsMatchup ? legsNow.filter((l) => looked.find((x) => x.said === l.name)?.of).sort((a, b) => (looked.find((x) => x.said === a.name)?.chance ?? 1) - (looked.find((x) => x.said === b.name)?.chance ?? 1)).slice(0, 1) : [];
+    for (const l of about.slice(0, 2)) more.push(...(await matchupFacts(fullName(l.name), l.stat, statLabel(l.stat)).catch(() => [])));
+  }
+  const facts = [...new Set([...more, ...prior.facts])].slice(0, 30);
   const base = { game: prior.game, live: false, chance: null, read: null, facts };
   const plainAnswer = facts.length
     ? `A count like "3 of 10" means that in his last 10 games he reached that number in 3 of them. Here is what my last answer was built from: ${facts.slice(0, 4).join(". ")}.`
     : "I do not have more behind that answer than what I said. Ask me about one player or one game and I will pull the numbers.";
   const r = await aiJsonOutcome({
     kind: "advisor",
-    instructions: `${INSTRUCTIONS}\n- This QUESTION is a follow-up in a conversation. You are given your EARLIER ANSWER and the FACTS it was built from. Answer what they are asking about that answer, plainly, as if explaining to a friend who is new to betting. If they ask what a number means, spell it out with the actual games from the FACTS: "0 of 5" means that in his last 5 games he got to that number zero times, and name the numbers he did get when the FACTS list them. If the sample is small, say that is why it looks extreme. If the FACTS do not hold what they ask, say what you do not have rather than guessing. Do not repeat the whole earlier answer. Set "chance", "lean" and "read" to null.`,
+    instructions: `${INSTRUCTIONS}\n- This QUESTION is a follow-up in a conversation. You are given your EARLIER ANSWER and the FACTS it was built from. Answer what they are asking about that answer, plainly, as if explaining to a friend who is new to betting. If they ask what a number means, spell it out with the actual games from the FACTS: "0 of 5" means that in his last 5 games he got to that number zero times, and name the numbers he did get when the FACTS list them. If the sample is small, say that is why it looks extreme. If they ask how others have done against a team, use the similar-players and defence FACTS with the actual names and numbers. If they ask what the parlay should be, propose one concrete version from the other lines or the safer version in the FACTS, naming each line, its market chance and what they come to together; never invent a line or a price that is not there. If the FACTS do not hold what they ask, say what you do not have rather than guessing. Do not repeat the whole earlier answer. Set "chance", "lean" and "read" to null.`,
     input: `EARLIER QUESTION: ${prior.q}\n\nEARLIER ANSWER: ${prior.answer}\n\nFACTS:\n${facts.map((f) => `- ${f}`).join("\n")}\n\nQUESTION: ${question}`,
     schemaName: "advice",
     schema: SCHEMA,
@@ -560,7 +601,11 @@ export async function ask(i: AskInput): Promise<Advice> {
   if (CHASING.test(question)) return plainly(CHASING_ANSWER);
   // A question about the last answer is answered from that answer, unless it names a new line of its own.
   const prior = i.history?.length ? i.history[i.history.length - 1] : null;
-  if (prior && !i.gameRef && FOLLOW_UP.test(question) && !propLegs(question).length) return followUp(question, i.history!, i.userId);
+  // And a conversation about player lines stays about them: "what should the parlay be" there means
+  // that parlay, not a new one built from game lines.
+  const onPlayers = (i.history ?? []).some((t) => propLegs(t.q).length >= 1 || /player parlay/.test(t.game ?? ""));
+  const gameLines = /\b(spread|moneyline|game parlay|team parlay|wins?|beats?|loses?|cover|game lines?)\b/i.test(question);
+  if (prior && !i.gameRef && !propLegs(question).length && !propAsk(question) && (FOLLOW_UP.test(question) || (onPlayers && !gameLines))) return followUp(question, i.history!, i.userId);
   // Players named with their lines is a parlay already chosen: it is judged, not replaced.
   const picked = i.gameRef ? null : await propParlayAdvice(question, i.userId).catch(() => null);
   if (picked) return picked;

@@ -382,3 +382,18 @@ describe("a follow-up in a conversation", () => {
     expect(a.answer).toMatch(/could not find a game/);
   });
 });
+
+describe("a conversation about player lines stays about them", () => {
+  const first = { q: "parlay dame 20 plus points and wemby 14 plus rebounds", answer: "Wemby is the weak link.", facts: ["Victor Wembanyama (SA) 14+ rebounds: he got there in 3 of his last 10 games"], game: "2-leg player parlay" };
+  it("'what should the parlay be' is that parlay, not a new one from game lines", async () => {
+    for (const q of ["what should the parlay be? how have other centers done against the pistons, wemby is playing the pistons", "give me a safer parlay then", "hows the matchup for dame"]) {
+      const a = await ask({ question: q, gameRef: null, userId: null, history: [first] });
+      expect(a.game).toBe("2-leg player parlay");
+      expect(a.answer).not.toMatch(/could not find a game|pays \+|different game/);
+    }
+  });
+  it("without that history, a parlay request is still the game-line builder's", async () => {
+    const a = await ask({ question: "give me a safer parlay then", gameRef: null, userId: null });
+    expect(a.game).not.toBe("2-leg player parlay");
+  });
+});

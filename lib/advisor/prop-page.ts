@@ -2,7 +2,7 @@ import "server-only";
 import { PROP_SERIES, pricesFor, propPrices } from "@/lib/books/player-props";
 import { prisma } from "@/lib/db";
 import { BOX_LEAGUES, parseBox } from "@/lib/sports/box";
-import { fetchGameDetail } from "@/lib/sports/feed";
+import { fetchGameDetail, nextGameFor } from "@/lib/sports/feed";
 import { SPANS, closestName, comparables, defenceTable, nameKey, periodLeft, quartersOf, resembles, spanValue, valueOf, type Comps, type Row } from "@/lib/sports/box-read";
 import { seasonRows, storeCoverage } from "@/lib/sports/box-store";
 import { findPlayer, findPlayerLoose, playerLog, type Player } from "@/lib/sports/players";
@@ -228,6 +228,9 @@ export type ParlayLeg = {
   average: number;
   /** The stat in each of those last games, newest first. */
   recent: number[];
+  /** Every line the exchange posts for this player and stat ("10 or more"), with its chance and how often he got there lately. */
+  ladder: { line: number; chance: number; hit: number; of: number }[];
+  stat: string;
   /** The exchange's chance of this leg, when it has a price at or around this line. */
   chance: number | null;
   /** The price was read between two posted lines rather than at this exact one. */
@@ -267,7 +270,7 @@ export async function propParlay(legs: PropAsk[], now = Date.now()): Promise<Par
       }
     }
     if (!who || !values.length) {
-      out.push({ said: leg.name, name: who?.name ?? null, team: who?.team ?? "", label, hit: 0, of: 0, seasonHit: 0, seasonOf: 0, average: 0, recent: [], chance: null, between: false });
+      out.push({ said: leg.name, name: who?.name ?? null, team: who?.team ?? "", label, hit: 0, of: 0, seasonHit: 0, seasonOf: 0, average: 0, recent: [], ladder: [], stat: leg.stat, chance: null, between: false });
       continue;
     }
     const did = (v: number) => (leg.under ? v < leg.line : leg.inclusive ? v >= leg.line : v > leg.line);
@@ -279,7 +282,31 @@ export async function propParlay(legs: PropAsk[], now = Date.now()): Promise<Par
     const below = [...rungs].reverse().find((r: { line: number }) => r.line < strike);
     const above = rungs.find((r: { line: number }) => r.line > strike);
     const over = exact ? exact.chance : below && above ? below.chance + ((above.chance - below.chance) * (strike - below.line)) / (above.line - below.line) : null;
-    out.push({ said: leg.name, name: who.name, team: who.team, label, recent: last, hit: last.filter(did).length, of: last.length, seasonHit: values.filter(did).length, seasonOf: values.length, average: Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 10) / 10, chance: over == null ? null : Math.round((leg.under ? 1 - over : over) * 1000) / 1000, between: !exact && over != null });
+    out.push({ said: leg.name, name: who.name, team: who.team, label, recent: last, stat: leg.stat, ladder: rungs.map((r: { line: number; chance: number }) => ({ line: Math.ceil(r.line), chance: r.chance, hit: last.filter((v) => v > r.line).length, of: last.length })), hit: last.filter(did).length, of: last.length, seasonHit: values.filter(did).length, seasonOf: values.length, average: Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 10) / 10, chance: over == null ? null : Math.round((leg.under ? 1 - over : over) * 1000) / 1000, between: !exact && over != null });
   }
   return out;
+}
+
+/**
+ * What the matchup says about one player's stat in his next game, as plain facts: what the
+ * opponent gives up to his position, how similar players did against them, and who is out.
+ */
+export async function matchupFacts(name: string, stat: string, label: string): Promise<string[]> {
+  const player = await resolvePlayer(name).catch(() => null);
+  if (!player || !BOX_LEAGUES[player.league]) return [];
+  const match = player.team ? await nextGameFor(player.team).catch(() => null) : null;
+  const g = match?.game ?? null;
+  if (!g) return [`${player.name}: no game found in the coming days`];
+  const atHome = g.home.name === player.team;
+  const other = atHome ? g.away : g.home;
+  const next: NextGame = { opponent: other.name, opponentAbbr: other.abbr, home: atHome, day: "" };
+  const extra = await playerExtras(player, [{ key: stat as StatLog["key"], label, games: [] }], next, { path: g.league, id: g.id });
+  const facts = [`${player.name} (${player.position || "position unknown"}) plays ${atHome ? "at home against" : "at"} ${other.name} next`];
+  const allowed = extra.defence[stat];
+  if (allowed && extra.defenceOf) facts.push(`${other.name} against ${extra.defenceOf.to}: opposing ${extra.defenceOf.to} combine for ${allowed.perGame} ${label} a game. ${allowed.rank - 1} of the other ${allowed.of - 1} teams allow fewer and ${allowed.of - allowed.rank} allow more`);
+  const like = extra.comps[stat];
+  if (like && extra.defenceOf) facts.push(`Similar players against ${other.name} (${extra.defenceOf.to} averaging ${like.from} to ${like.to} ${label}): they averaged ${like.got} in ${like.of} games against ${like.usual} usually; ${like.beat} of ${like.of} beat their own average. Game by game: ${like.games.slice(0, 8).map((c) => `${c.name} ${c.value} (usually ${c.usual})`).join(", ")}`);
+  else facts.push(`No similar players have a stored game against ${other.name} yet for ${label}`);
+  for (const w of extra.without) if (w.avg[stat]) facts.push(`${w.name} is ${w.status} for ${player.team}: without him ${player.name} averages ${w.avg[stat]!.without} ${label} over ${w.games} games, ${w.avg[stat]!.with} with him`);
+  return facts;
 }
