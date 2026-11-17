@@ -173,16 +173,29 @@ export default async function Lines({ searchParams }: { searchParams: Promise<{ 
               </ul>
             </section>
           )}
-          <nav aria-label="Sports" className="-mx-4 mt-5 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
+          {/* The main leagues in a row; the other sixty-odd sports behind one button, so the row is never a mile long. */}
+          <nav aria-label="Sports" className="scroll-row -mx-4 mt-5 flex gap-2 px-4 pb-1 lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0">
             <Link href="/lines" aria-current={!chosen ? "page" : undefined} className={cn("chip shrink-0 whitespace-nowrap", !chosen ? "bg-ink text-bg" : "text-ink-2")}>
               Today
             </Link>
-            {sports.map((x) => (
+            {[...main, ...(chosen && !main.some((m) => m.key === chosen.key) ? [chosen] : [])].map((x) => (
               <Link key={x.key} href={`/lines?s=${x.key}`} aria-current={chosen?.key === x.key ? "page" : undefined} className={cn("chip shrink-0 whitespace-nowrap", chosen?.key === x.key ? "bg-ink text-bg" : "text-ink-2")}>
                 {x.title}
               </Link>
             ))}
           </nav>
+          {more.length > 0 && (
+            <details className="mt-1">
+              <summary className="flex h-11 w-fit cursor-pointer list-none items-center text-[13px] text-ink-3 [&::-webkit-details-marker]:hidden">More sports ({more.length})</summary>
+              <nav aria-label="More sports" className="flex flex-wrap gap-2 pb-2">
+                {more.map((x) => (
+                  <Link key={x.key} href={`/lines?s=${x.key}`} aria-current={chosen?.key === x.key ? "page" : undefined} className={cn("chip whitespace-nowrap", chosen?.key === x.key ? "bg-ink text-bg" : "text-ink-2")}>
+                    {x.title}
+                  </Link>
+                ))}
+              </nav>
+            </details>
+          )}
           {!chosen ? (
             today.length === 0 ? (
               <p className="mt-6 border-y border-line py-5 text-[15px] text-ink-2">No priced games in the main sports right now. Pick a sport above for its full board.</p>

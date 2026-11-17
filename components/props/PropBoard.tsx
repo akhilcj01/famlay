@@ -112,7 +112,7 @@ export function PropBoard({ stats, first, line: firstLine, before, next, parts, 
 
   return (
     <div>
-      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]" role="tablist" aria-label="Stat">
+      <div className="scroll-row -mx-4 flex gap-2 px-4 pb-1 lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0" role="tablist" aria-label="Stat">
         {stats.map((s) => (
           <button key={s.key} type="button" role="tab" aria-selected={s.key === stat.key} onClick={() => setKey(s.key)} className={cn("press h-11 shrink-0 rounded-full border px-4 text-[15px]", s.key === stat.key ? "border-ink bg-ink font-medium text-bg" : "border-line text-ink-2")}>
             {s.label}
@@ -120,7 +120,7 @@ export function PropBoard({ stats, first, line: firstLine, before, next, parts, 
         ))}
       </div>
       {offered.length > 1 && (
-        <div className="-mx-4 mt-2 flex gap-1 overflow-x-auto px-4 [scrollbar-width:none]" role="group" aria-label="Part of the game">
+        <div className="scroll-row -mx-4 mt-2 flex gap-1 px-4 lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0" role="group" aria-label="Part of the game">
           {offered.map((p) => (
             <button key={p.key} type="button" aria-pressed={p.key === at.key} onClick={() => setPart(p.key)} className={cn("press h-11 shrink-0 rounded-full px-3 text-[13px]", p.key === at.key ? "bg-surface-3 font-medium text-ink" : "text-ink-3")}>
               {p.label}
@@ -157,7 +157,7 @@ export function PropBoard({ stats, first, line: firstLine, before, next, parts, 
           {ladder.length > 0 && (
             <div className="mt-3">
               <p className="text-[13px] text-ink-3">Prices for the next game, from Kalshi. Tap one to set the line.</p>
-              <div className="-mx-4 mt-1 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none]">
+              <div className="scroll-row -mx-4 mt-1 flex gap-2 px-4 lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0">
                 {ladder.map((r) => (
                   <button key={r.line} type="button" aria-pressed={r.line === line} onClick={() => (setLine(r.line), setUnder(false))} className={cn("press flex h-11 shrink-0 items-center gap-2 rounded-[10px] border px-3 text-[13px] tabular-nums", r.line === line ? "border-ink text-ink" : "border-line text-ink-2")}>
                     <span>{Math.ceil(r.line)}+</span>

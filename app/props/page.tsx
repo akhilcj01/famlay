@@ -101,7 +101,7 @@ export default async function Props({ searchParams }: { searchParams: Promise<{ 
             </Link>
           ))}
         </div>
-        <div className="-mx-4 mt-2 flex gap-1 overflow-x-auto px-4 [scrollbar-width:none]">
+        <div className="scroll-row -mx-4 mt-2 flex gap-1 px-4 lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0">
           {offered.map((s) => (
             <Link key={s} href={`/props?lg=${league}&t=${s}`} aria-current={s === stat ? "true" : undefined} className={cn("flex h-11 shrink-0 items-center rounded-full px-3 text-[13px]", s === stat ? "bg-surface-3 font-medium text-ink" : "text-ink-3")}>
               {CHIP.get(s) ?? s}

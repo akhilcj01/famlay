@@ -10,7 +10,7 @@ import { NAV_ITEMS as items, isNavActive } from "./SideRail";
 export function BottomNav() {
   const path = usePathname();
   return (
-    <nav data-bottom-nav className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3 pb-[calc(10px+env(safe-area-inset-bottom))] lg:hidden">
+    <nav data-bottom-nav className="pointer-events-none fixed inset-x-0 bottom-0 z-40 bg-gradient-to-t from-bg from-40% to-transparent px-3 pb-[calc(10px+env(safe-area-inset-bottom))] pt-6 lg:hidden">
       <div className="glass-bar pointer-events-auto mx-auto grid h-16 max-w-md grid-cols-5 items-center rounded-full px-1">
         {items.map((it) => {
           const active = isNavActive(it.href, path);

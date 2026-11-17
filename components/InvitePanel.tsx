@@ -32,7 +32,7 @@ export function InvitePanel({ groups, initialId }: { groups: InviteGroup[]; init
       <p className="mt-1 text-[15px] leading-[1.45] text-ink-2">Show the code, or send the link.</p>
 
       {groups.length > 1 && (
-        <div role="radiogroup" aria-label="Group" className="-mx-4 mt-4 flex gap-2 overflow-x-auto px-4 py-1 [scrollbar-width:none] lg:mx-0 lg:flex-wrap lg:px-0">
+        <div role="radiogroup" aria-label="Group" className="-mx-4 mt-4 flex gap-2 overflow-x-auto px-4 py-1 [scrollbar-width:none] lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0">
           {groups.map((g) => (
             <button key={g.id} type="button" role="radio" aria-checked={g.id === group.id} onClick={() => setId(g.id)} className="chip shrink-0">
               <span className="max-w-[180px] truncate">{g.name}</span>

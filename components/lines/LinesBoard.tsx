@@ -234,7 +234,7 @@ export function LinesBoard({ sections, single = false }: { sections: BoardSectio
       <p className="mt-3 max-w-[60ch] text-[13px] leading-[1.45] text-ink-3">The percent is the chance the posted prices imply, margin taken out. Under it is the best price and who is posting it. Tap to add to a slip. Bets are placed by you, with the sportsbook.</p>
 
       {legs.length > 0 && (
-        <section aria-label="Slip" className="fixed inset-x-0 bottom-[calc(80px+env(safe-area-inset-bottom))] z-30 max-h-[70dvh] overflow-y-auto border-t border-line-strong bg-surface-1 px-4 py-2 lg:static lg:mt-6 lg:max-h-none lg:rounded-[14px] lg:border lg:border-line lg:py-4">
+        <section aria-label="Slip" data-slip className="fixed inset-x-0 bottom-[calc(80px+env(safe-area-inset-bottom))] z-30 max-h-[70dvh] overflow-y-auto border-t border-line-strong bg-surface-1 px-4 py-2 lg:static lg:mt-6 lg:max-h-none lg:rounded-[14px] lg:border lg:border-line lg:py-4">
           <div className="flex items-center justify-between gap-3">
             <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex min-h-11 min-w-0 flex-1 items-center justify-between gap-3 text-left lg:pointer-events-none">
               <h2 className="shrink-0 text-[15px] font-medium">{legs.length === 1 ? "1 pick" : `${legs.length}-leg parlay`}</h2>

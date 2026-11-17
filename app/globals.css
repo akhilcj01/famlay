@@ -77,6 +77,13 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Jumping to something (a focused field, a link within the page) lands it clear of the sticky
+   header and, on phones, the floating bottom bar, instead of underneath them. */
+html {
+  scroll-padding-top: 64px;
+  scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom));
+}
+
 body {
   min-height: 100dvh;
   font-variant-numeric: tabular-nums;
@@ -380,4 +387,26 @@ input[type="range"] {
 body:has([data-invite-landing]) [data-bottom-nav],
 body:has([data-invite-landing]) [data-header-join] {
   display: none;
+}
+
+/* A row that scrolls sideways (chips, price ladders). On a phone it is swiped, so the bar is hidden.
+   With a mouse there is nothing to swipe with, so a thin bar is shown to drag, and the row keeps a
+   sideways swipe from turning into "back". */
+@utility scroll-row {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  @media (hover: hover) and (pointer: fine) {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-strong) transparent;
+    padding-bottom: 8px;
+  }
+}
+
+/* Phones: with a slip pinned above the bottom bar, the page gets that much more room at the end,
+   so the last lines of the page can still be scrolled into view. */
+@media (width < 64rem) {
+  body:has([data-slip]) footer {
+    padding-bottom: calc(200px + env(safe-area-inset-bottom));
+  }
 }
