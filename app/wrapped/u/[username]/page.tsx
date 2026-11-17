@@ -17,13 +17,13 @@ export async function generateMetadata({ params, searchParams }: P): Promise<Met
   const sp = await searchParams;
   const period = parsePeriod(sp.period);
   const slide = parseSlide(sp.slide);
-  const title = `${name}'s Callit Wrapped · ${PERIODS[period].label}`;
+  const title = `${name}'s Famlay Wrapped · ${PERIODS[period].label}`;
   const image = `/api/og/wrapped?u=${encodeURIComponent(name)}&period=${period}&slide=${slide}`;
   return shareMetadata({
     base: await appUrl(),
     path: `/wrapped/u/${encodeURIComponent(name)}`,
     title,
-    description: "Win rate, biggest hit, nemesis and more. Make your own on Callit.",
+    description: "Win rate, biggest hit, nemesis and more. Make your own on Famlay.",
     image: { path: image, alt: title },
   });
 }

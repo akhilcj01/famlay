@@ -120,8 +120,8 @@ export default async function Rivalry({ params }: { params: Promise<{ id: string
           <ShareRivalryButton
             friendId={them.id}
             link={link}
-            title={`${me.username} vs ${them.username} on Callit`}
-            text={`${me.username} ${r.wins}–${r.losses} ${them.username}. Run it back on Callit.`}
+            title={`${me.username} vs ${them.username} on Famlay`}
+            text={`${me.username} ${r.wins}–${r.losses} ${them.username}. Run it back on Famlay.`}
           />
         )}
       </div>
@@ -256,7 +256,7 @@ export default async function Rivalry({ params }: { params: Promise<{ id: string
               <div className="mt-3">
                 <SettleUpAll ids={unpaid.map((t) => t.id)} label={`Settle up with ${them.username}`} />
               </div>
-              <p className="mt-2 text-[13px] text-ink-3">Callit never moves money. Square up however you like, then mark it paid.</p>
+              <p className="mt-2 text-[13px] text-ink-3">Famlay never moves money. Square up however you like, then mark it paid.</p>
             </section>
           )}
         </div>

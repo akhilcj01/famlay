@@ -61,7 +61,7 @@ export function useRecorder({ onText, onError }: { onText: (text: string) => voi
       setRecording(true);
       timer.current = setTimeout(stop, 600_000);
     } catch {
-      cb.current.onError("Mic is off for Callit. Type it instead.", "denied");
+      cb.current.onError("Mic is off for Famlay. Type it instead.", "denied");
     }
   }, [stop]);
 

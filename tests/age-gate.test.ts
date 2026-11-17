@@ -90,10 +90,10 @@ describe("parseDateOfBirth / checkDateOfBirth", () => {
   });
 
   it("uses the exact legal copy", () => {
-    expect(AGE_GATE_BLOCKED).toBe("You must be 18 or older to use Callit.");
+    expect(AGE_GATE_BLOCKED).toBe("You must be 18 or older to use Famlay.");
     expect(AGE_GATE_LABEL).toBe("Enter your date of birth. You must be 18 or older.");
     expect(AGE_ACK_TEXT).toBe(
-      "I confirm that I am 18 or older. I understand that Callit is for entertainment among friends, is not real-money gambling, and does not pay out winnings or process payments. If I choose to track money or meal stakes, those are IOUs I settle outside the app, and I am responsible for following the laws where I live.",
+      "I confirm that I am 18 or older. I understand that Famlay is for entertainment among friends, is not real-money gambling, and does not pay out winnings or process payments. If I choose to track money or meal stakes, those are IOUs I settle outside the app, and I am responsible for following the laws where I live.",
     );
   });
 });

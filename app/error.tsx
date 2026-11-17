@@ -13,7 +13,7 @@ export default function ErrorPage({ error, retry }: { error: unknown; retry: () 
   useEffect(() => {
     // Dev: the full error for debugging. Production: the ref only.
     if (process.env.NODE_ENV !== "production") console.error(error);
-    else console.error(`Callit error${ref ? ` ref ${ref}` : ""}`);
+    else console.error(`Famlay error${ref ? ` ref ${ref}` : ""}`);
   }, [error, ref]);
   return (
     <div className="mx-auto max-w-[420px] px-4 pt-16 text-center" role="alert">

@@ -12,7 +12,7 @@ export type ToggleType = (typeof TOGGLE_TYPES)[number];
 
 export const TOGGLE_COPY: Record<ToggleType, { label: string; description: string }> = {
   invited_to_bet: { label: "Invited to a bet", description: "A friend opens a bet and wants you on a side." },
-  friend_joined: { label: "Friend joined", description: "Someone you invited joins Callit." },
+  friend_joined: { label: "Friend joined", description: "Someone you invited joins Famlay." },
   other_side_taken: { label: "Other side taken", description: "A friend locks the opposite side of your bet." },
 };
 

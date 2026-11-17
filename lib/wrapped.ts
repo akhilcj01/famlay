@@ -1,5 +1,5 @@
 /**
- * "Callit Wrapped": story-style recap stats for a user or a group over a period.
+ * "Famlay Wrapped": story-style recap stats for a user or a group over a period.
  * computeWrapped / computeGroupWrapped are pure; loadUserWrapped / loadGroupWrapped do the DB reads.
  */
 import type { PrismaClient } from "@prisma/client";

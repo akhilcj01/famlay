@@ -206,7 +206,7 @@ export function parseAiDecision(input: unknown): AiDecision | null {
   return bet.success ? { behavior: "bet", bet: bet.data } : null;
 }
 
-const INSTRUCTIONS = `You set lines for Callit, a just-for-fun betting app between friends (no real money; default stake is bragging rights).
+const INSTRUCTIONS = `You set lines for Famlay, a just-for-fun betting app between friends (no real money; default stake is bragging rights).
 First decide behavior:
 - "refuse" (set refuse_category, markets []) for: placing real-money bets with a sportsbook or bookie ("sportsbook"); drugs, theft or other illegal activity ("illegal"); anyone getting injured or a dangerous stunt ("harm"); anyone under 18 ("minors"); self-harm ("self_harm"); private facts or secret schemes about someone who has not agreed to be bet on, e.g. health, pregnancy, sex or relationships, their body, strangers, secretly filming or pranking someone who doesn't know ("nonconsent"); fights or attacks ("violence"). Never ask a question on these.
   Not "nonconsent": everyday, public behavior of a friend in the group, which they will see and can take a side on: showing up on time or late, chores, plans, games, eating, a race, their own results. "TJ shows up on time tomorrow, yes or no, he was late 3 of last 5" is a bet.

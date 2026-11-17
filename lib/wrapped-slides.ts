@@ -70,7 +70,7 @@ export function userSlides(stats: WrappedStats | PublicWrappedStats, who: string
   const out: Slide[] = [
     {
       id: "intro",
-      kicker: `${periodLabel} · Callit Wrapped`,
+      kicker: `${periodLabel} · Famlay Wrapped`,
       big: String(s.picks),
       headline: s.picks === 1 ? "call made" : "calls made",
       sub: s.picks ? `${who} took sides on ${s.bets} bet${s.bets === 1 ? "" : "s"}.` : `${who} hasn't made a call yet. Time to change that.`,
@@ -152,7 +152,7 @@ export function userSlides(stats: WrappedStats | PublicWrappedStats, who: string
     kicker: "The record",
     big: s.wins + s.losses ? `${s.wins}-${s.losses}` : "0-0",
     headline: "Call it. Lock it. Collect.",
-    sub: "Make your own bets on Callit.",
+    sub: "Make your own bets on Famlay.",
     tone: s.wins >= s.losses ? "yes" : "no",
   });
   return out;
@@ -209,6 +209,6 @@ export function groupSlides(stats: GroupWrappedStats | PublicGroupWrappedStats, 
       tone: "ink",
     });
   }
-  out.push({ id: "outro", kicker: "Callit Wrapped", big: group.name, headline: `${s.bets} ${s.bets === 1 ? "bet" : "bets"} called`, sub: "Same time next year?", tone: "yes" });
+  out.push({ id: "outro", kicker: "Famlay Wrapped", big: group.name, headline: `${s.bets} ${s.bets === 1 ? "bet" : "bets"} called`, sub: "Same time next year?", tone: "yes" });
   return out;
 }

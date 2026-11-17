@@ -170,7 +170,7 @@ export const PUBLIC_SURFACES: PublicSurface[] = [
     urls: () => ["/wrapped?period=all"],
     viewers: ["anon", "member", "owner"],
     data: async (f, v) => userStory((v === "member" ? f.member : f.owner).username, "all"),
-    marker: (_f, v) => (v === "anon" ? null : "Callit Wrapped"),
+    marker: (_f, v) => (v === "anon" ? null : "Famlay Wrapped"),
   },
   {
     id: "group-wrapped-in-app",

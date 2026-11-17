@@ -18,7 +18,7 @@ describe("activation notifications (R13 §4)", () => {
   it("friend_joined: to the inviter only, never self or demo", () => {
     const n = selectFriendJoined({ newUser: { id: "new", username: "Maya" }, inviterId: "tj" });
     expect(n).toHaveLength(1);
-    expect(n[0]).toMatchObject({ userId: "tj", dedupeKey: "friend_joined:tj:new", title: "Maya joined Callit", link: "/rivals/new" });
+    expect(n[0]).toMatchObject({ userId: "tj", dedupeKey: "friend_joined:tj:new", title: "Maya joined Famlay", link: "/rivals/new" });
     expect(selectFriendJoined({ newUser: { id: "new", username: "Maya" }, inviterId: null })).toEqual([]);
     expect(selectFriendJoined({ newUser: { id: "tj", username: "TJ" }, inviterId: "tj" })).toEqual([]);
     expect(selectFriendJoined({ newUser: { id: "d", username: "Demo", isDemo: true }, inviterId: "tj" })).toEqual([]);

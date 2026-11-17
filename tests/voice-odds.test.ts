@@ -347,7 +347,7 @@ describe("mergeAiSlots: the model fills slots, the math sets the numbers", () =>
   });
   it("a model refusal is a flat refuse; a rules refusal is never overturned", () => {
     const rules = parseVoiceBet("Me vs TJ, game to 11", CTX);
-    const refused = mergeAiSlots(rules, { ...EMPTY, behavior: "refuse", refuse_reason: "Callit doesn't move real money." });
+    const refused = mergeAiSlots(rules, { ...EMPTY, behavior: "refuse", refuse_reason: "Famlay doesn't move real money." });
     expect([refused.behavior, refused.followUp, refused.lines, refused.chance]).toEqual(["refuse", null, [], null]);
     const hard = parseVoiceBet("Place $200 on the Chiefs at DraftKings for me", CTX);
     expect(mergeAiSlots(hard, { ...EMPTY, sides: [{ label: "Akhil", members: [] }] })).toBe(hard);

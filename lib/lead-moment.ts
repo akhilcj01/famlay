@@ -36,7 +36,7 @@ export function leadMomentData(e: LeadChangeEvent, viewer: { id: string; usernam
   const kind = e.kind as LeadMomentData["kind"];
   const copy = leadMomentCopy(e);
   const s = e.streak && e.streak.kind === "W" && e.streak.count >= 2 ? { text: `W-${e.streak.count}`, label: streakLabel(e.streak) } : null;
-  const shareTitle = `${viewer.username} vs ${e.friendName} on Callit`;
+  const shareTitle = `${viewer.username} vs ${e.friendName} on Famlay`;
   return {
     id: e.id,
     kind,
@@ -53,7 +53,7 @@ export function leadMomentData(e: LeadChangeEvent, viewer: { id: string; usernam
     share: {
       friendId: e.friendId,
       title: shareTitle,
-      text: `${viewer.username} ${e.recordAfter.w}–${e.recordAfter.l} ${e.friendName}. Run it back on Callit.`,
+      text: `${viewer.username} ${e.recordAfter.w}–${e.recordAfter.l} ${e.friendName}. Run it back on Famlay.`,
       url: link?.url ?? null,
       imageUrl: link?.imageUrl ?? null,
     },

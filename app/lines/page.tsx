@@ -58,7 +58,7 @@ export default async function Lines({ searchParams }: { searchParams: Promise<{ 
       <p className="mt-1 max-w-[60ch] text-[13px] leading-[1.45] text-ink-2">
         Today's games with the chance and the best price on each side. Tap any to build a parlay and see what it pays.{" "}
         <Link href="/advisor" className="text-ink underline underline-offset-2">
-          Ask the advisor
+          Ask Fam
         </Link>
       </p>
       {!on ? (

@@ -29,7 +29,7 @@ describe("ledger rows (§4.13)", () => {
     expect(ledgerText("proposed a line: Over 3.5 on “FC 26”", { betTitle: "FC 26", amounts: true })).toBe("proposed a line: Over 3.5");
     expect(ledgerText("opened “Old” · 1 meal a pick", { betTitle: "Old", amounts: true })).toBe("opened a bet · meals, whole units");
     expect(ledgerText("joined \u{1F3C6} QA Crew", { amounts: false })).toBe("joined QA Crew");
-    expect(ledgerText("joined", { amounts: false, type: "JOINED" })).toBe("joined Callit");
+    expect(ledgerText("joined", { amounts: false, type: "JOINED" })).toBe("joined Famlay");
   });
 
   it("collapses runs of consecutive joins, and only those", () => {
@@ -49,7 +49,7 @@ describe("ledger rows (§4.13)", () => {
     if (first.kind !== "joined") throw new Error("expected a run");
     expect(first.items.map((i) => i.id)).toEqual(["1", "2", "3"]);
     expect(first.createdAt).toEqual(at(9));
-    expect(first.verb).toBe("joined Callit");
+    expect(first.verb).toBe("joined Famlay");
     const grp = rows[3];
     if (grp.kind !== "joined") throw new Error("expected a run");
     expect(grp.verb).toBe("joined Crew");
@@ -72,7 +72,7 @@ describe("inbox rows (§4.13)", () => {
       secondary: "AJ vs Rishi threes",
     });
     expect(inboxLines({ type: "invited_to_bet", title: "TJ invited you", body: "x", actor: "TJ", question: "FC 26" }).primary).toBe("TJ invited you to a bet");
-    expect(inboxLines({ type: "friend_joined", title: "Rishi joined Callit", body: "…", actor: "Rishi" })).toMatchObject({ primary: "Rishi joined Callit" });
+    expect(inboxLines({ type: "friend_joined", title: "Rishi joined Famlay", body: "…", actor: "Rishi" })).toMatchObject({ primary: "Rishi joined Famlay" });
     expect(inboxLines({ type: "other_side_taken", title: "Someone took it", body: "Body" })).toEqual({ who: null, primary: "Someone took it", secondary: "Body" });
   });
 

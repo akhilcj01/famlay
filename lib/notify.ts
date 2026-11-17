@@ -69,7 +69,7 @@ export function selectFriendJoined(a: { newUser: { id: string; username: string;
       userId: a.inviterId,
       type: "friend_joined",
       dedupeKey: `friend_joined:${a.inviterId}:${a.newUser.id}`,
-      title: clip(`${name(a.newUser.username)} joined Callit`, 30),
+      title: clip(`${name(a.newUser.username)} joined Famlay`, 30),
       body: "You're already on the same ledger. Open a line when you want.",
       link: `/rivals/${a.newUser.id}`,
       actor: a.newUser.username,

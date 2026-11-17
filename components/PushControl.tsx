@@ -97,7 +97,7 @@ export function PushControl({ publicKey }: { publicKey: string | null }) {
     return (
       <div data-push-hint className={card}>
         <ExportIcon size={20} className="mt-px shrink-0 text-ink-2" aria-hidden />
-        <p className="min-w-0 text-ink-2">Add Callit to your Home Screen to get notifications: tap Share, then Add to Home Screen.</p>
+        <p className="min-w-0 text-ink-2">Add Famlay to your Home Screen to get notifications: tap Share, then Add to Home Screen.</p>
       </div>
     );
 

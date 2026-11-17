@@ -9,7 +9,7 @@ export const CHANCE_SOURCE_LABEL: Record<ChanceSource, string> = {
   "laplace+modifier": "Record, adjusted",
   user_set: "You set this",
   even: "Even",
-  ai: "Callit AI",
+  ai: "Famlay AI",
   live: "Real game",
 };
 

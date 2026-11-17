@@ -1,5 +1,6 @@
 import { GameSweep } from "@/components/GameSweep";
 import { MedalIcon, ReceiptIcon } from "@phosphor-icons/react/ssr";
+import { LogoMark } from "@/components/Logo";
 import { GeistMono } from "geist/font/mono";
 import { GeistSans } from "geist/font/sans";
 import type { Metadata, Viewport } from "next";
@@ -69,7 +70,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <div className="pl-[var(--rail-w)]">
         <header className="sticky top-0 z-30 bg-bg/85 backdrop-blur-md">
           <div className="mx-auto flex h-[52px] max-w-md items-center justify-between px-4 lg:max-w-[1040px] lg:px-6">
-            <Link href="/" data-header-wordmark className="flex h-11 items-center text-[17px] font-medium tracking-[-0.02em]" aria-label={`${APP.name} home`}>
+            <Link href="/" data-header-wordmark className="flex h-11 items-center gap-2 text-[17px] font-medium tracking-[-0.02em]" aria-label={`${APP.name} home`}>
+              <LogoMark size={28} />
               {APP.name}
             </Link>
             {user ? (

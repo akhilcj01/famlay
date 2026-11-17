@@ -38,7 +38,7 @@ export function hideAmounts(s: string): string {
  */
 export function ledgerText(text: string, opts: { betTitle?: string | null; amounts: boolean; type?: string }): string {
   let s = stripEmoji(activityText(text));
-  if (opts.type === "JOINED" && s === "joined") return "joined Callit";
+  if (opts.type === "JOINED" && s === "joined") return "joined Famlay";
   const t = opts.betTitle?.trim();
   if (t) {
     const q = `“${t}”`;
@@ -108,7 +108,7 @@ export function inboxLines(n: InboxNotice): { who: string | null; primary: strin
     case "invited_to_bet":
       return { who, primary: who ? `${who} invited you to a bet` : stripEmoji(n.title), secondary: question ?? stripEmoji(n.body) };
     case "friend_joined":
-      return { who, primary: who ? `${who} joined Callit` : stripEmoji(n.title), secondary: "You're on the same ledger now." };
+      return { who, primary: who ? `${who} joined Famlay` : stripEmoji(n.title), secondary: "You're on the same ledger now." };
     default:
       return { who, primary: stripEmoji(n.title), secondary: stripEmoji(n.body) };
   }

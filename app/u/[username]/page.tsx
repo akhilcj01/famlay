@@ -115,7 +115,7 @@ export default async function Profile({ params }: { params: Promise<{ username: 
           {isMe && (
             <Link href="/wrapped" className={pill}>
               <ChartBarIcon size={16} aria-hidden />
-              My Callit Wrapped
+              My Famlay Wrapped
             </Link>
           )}
         </div>

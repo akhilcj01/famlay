@@ -6,7 +6,7 @@ export async function AdvisorRecord() {
   const record = await recordSummary(prisma);
   return (
       <section className="mt-10 border-t border-line pt-5" aria-label="The advisor's record">
-        <h2 className="text-[13px] text-ink-3">How the advisor has done</h2>
+        <h2 className="text-[13px] text-ink-3">How Fam has done</h2>
         {record.settled < 20 ? (
           <p className="mt-1 max-w-[60ch] text-[15px] leading-[1.5] text-ink-2">
             {record.settled === 0 ? "No calls have been settled yet." : `${record.settled} calls settled so far.`} Every call it makes is written down and marked right or wrong once the game is played. It takes a few dozen before the numbers mean anything.
@@ -43,7 +43,7 @@ export async function AdvisorRecord() {
           </ul>
         )}
         <p className="mt-2 max-w-[60ch] text-[13px] leading-[1.45] text-ink-3">
-          {trustLean(record) ? "The advisor's own lean has beaten the market's number over enough calls, so it now decides the verdict." : `The advisor's own lean is shown as an opinion only. It starts deciding the verdict once it has beaten the market's number over ${LEAN_MIN_CALLS} settled calls.`} Past results do not promise future ones.
+          {trustLean(record) ? "Fam's own lean has beaten the market's number over enough calls, so it now decides the verdict." : `Fam's own lean is shown as an opinion only. It starts deciding the verdict once it has beaten the market's number over ${LEAN_MIN_CALLS} settled calls.`} Past results do not promise future ones.
         </p>
       </section>
   );

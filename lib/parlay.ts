@@ -1,7 +1,7 @@
 /**
  * Parlays. Pure: no DB, no React, safe on the client and the server.
  *
- * Callit is zero-sum between friends, so a parlay needs someone on the other side. A parlay is
+ * Famlay is zero-sum between friends, so a parlay needs someone on the other side. A parlay is
  * therefore its own Yes / No market on the bet ("All legs hit" / "Any leg misses"), priced at the
  * product of its legs, that friends can fade. Market.legs holds what it rides on:
  *

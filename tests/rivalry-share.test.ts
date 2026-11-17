@@ -123,7 +123,7 @@ describe("rivalry share surfaces carry no amounts", () => {
       expectNoAmounts(html);
       expect(html).toContain(`${A} leads ${B} 4–1`);
       expect(html).toContain(`callit.app/r/${token}`);
-      expect(html).toContain("Run it back on Callit");
+      expect(html).toContain("Run it back on Famlay");
     }
   });
 

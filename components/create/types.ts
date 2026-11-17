@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 /**
- * Callit create-card contracts (DIRECTION §D9).
+ * Famlay create-card contracts (DIRECTION §D9).
  *
  * Section 1 is copied field-for-field from Growth's contract, team/research/voice-to-bet-spec.md
  * (main d0c221e), which matches cbet's parser in lib/nl/parse.ts. Same names, no aliasing: the

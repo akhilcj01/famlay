@@ -83,7 +83,7 @@ export type Known = { groupIds: string[]; userIds: string[] };
 /**
  * The viewer's activity feed, the ONE scoping path (the /feed page, home's live activity and the
  * /api/live `feed` topic all call this): everything in the viewer's groups, plus non-group events by
- * the viewer or people they know (knownPeople). Strangers' events, including their "joined Callit"
+ * the viewer or people they know (knownPeople). Strangers' events, including their "joined Famlay"
  * rows, never match; group-scoped events from groups the viewer isn't in never match either, even
  * when a friend made them. Newest first, activityInclude shape, amounts redacted on bets the viewer
  * isn't in. `cursor` is the id of the last row already shown (keyset-style "load more"). `scope`

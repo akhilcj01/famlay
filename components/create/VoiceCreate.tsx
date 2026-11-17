@@ -473,8 +473,8 @@ export function VoiceCreate({ me, friends, groups, initialText, autoParse, trans
 
       {parse?.behavior === "refuse" && (
         <motion.div {...rise} className="mt-6 border-t border-line pt-5">
-          <p className="text-[15px] leading-[1.5] text-ink">{parse.reasoning || "Callit can't take that one."}</p>
-          <p className="mt-2 text-[13px] leading-[1.5] text-ink-3">Callit is for bets between friends. No sportsbook lines, nothing that could hurt someone.</p>
+          <p className="text-[15px] leading-[1.5] text-ink">{parse.reasoning || "Famlay can't take that one."}</p>
+          <p className="mt-2 text-[13px] leading-[1.5] text-ink-3">Famlay is for bets between friends. No sportsbook lines, nothing that could hurt someone.</p>
         </motion.div>
       )}
 
@@ -749,7 +749,7 @@ export function VoiceCreate({ me, friends, groups, initialText, autoParse, trans
                 </div>
                 )}
                 <p className="mt-3 max-w-[60ch] text-[12px] leading-[1.5] text-ink-3">
-                  This only tracks an IOU. It is not real-money gambling. Callit does not collect, hold, send, or guarantee payment. You and your friends settle up outside the app. Bragging rights is the default. Unlicensed real-money wagering may be illegal where you live.
+                  This only tracks an IOU. It is not real-money gambling. Famlay does not collect, hold, send, or guarantee payment. You and your friends settle up outside the app. Bragging rights is the default. Unlicensed real-money wagering may be illegal where you live.
                 </p>
               </motion.div>
             )}

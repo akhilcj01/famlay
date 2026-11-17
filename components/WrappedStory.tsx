@@ -102,7 +102,7 @@ export function WrappedStory({
     const text = `${s.kicker}: ${s.big} ${s.headline}`;
     if (navigator.share) {
       try {
-        await navigator.share({ title: "Callit Wrapped", text, url });
+        await navigator.share({ title: "Famlay Wrapped", text, url });
         return;
       } catch {
         /* cancelled */
@@ -203,7 +203,7 @@ export function WrappedStory({
         </AnimatePresence>
 
         <div className="flex shrink-0 items-center justify-between pb-3 text-[13px] text-ink-3">
-          <span className="text-ink-2">Callit</span>
+          <span className="text-ink-2">Famlay</span>
           <span className="num">
             {i + 1}/{slides.length}
           </span>

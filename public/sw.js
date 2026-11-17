@@ -1,6 +1,6 @@
-// Callit service worker: network-first, with an offline page for navigations.
+// Famlay service worker: network-first, with an offline page for navigations.
 // Deliberately caches nothing else, so odds and ledgers are never stale.
-const CACHE = "callit-offline-v1";
+const CACHE = "famlay-offline-v2";
 const OFFLINE = "/offline.html";
 
 self.addEventListener("install", (e) => {
@@ -32,7 +32,7 @@ self.addEventListener("push", (e) => {
   }
   const link = typeof d.link === "string" && d.link.startsWith("/") && !d.link.startsWith("//") ? d.link : "/inbox";
   e.waitUntil(
-    self.registration.showNotification(d.title || "Callit", {
+    self.registration.showNotification(d.title || "Famlay", {
       body: d.body || "",
       tag: d.tag || undefined,
       icon: "/icons/icon-192.png",

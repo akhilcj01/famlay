@@ -133,9 +133,9 @@ export type NoticeData = { title: string; body: string; link: string; actor?: st
 export function parseData(raw: string): NoticeData {
   try {
     const d = JSON.parse(raw) as Partial<NoticeData>;
-    return { title: String(d.title ?? "Callit"), body: String(d.body ?? ""), link: safeLink(d.link), actor: d.actor ? String(d.actor) : undefined, question: d.question ? String(d.question) : undefined };
+    return { title: String(d.title ?? "Famlay"), body: String(d.body ?? ""), link: safeLink(d.link), actor: d.actor ? String(d.actor) : undefined, question: d.question ? String(d.question) : undefined };
   } catch {
-    return { title: "Callit", body: "", link: "/inbox" };
+    return { title: "Famlay", body: "", link: "/inbox" };
   }
 }
 
@@ -194,7 +194,7 @@ export function composeBatch(batch: Pick<OutboxRow, "type" | "data">[]): { title
   const names = items.map((i) => i.actor ?? "");
   const type = batch[0].type;
   if (type === "friend_joined")
-    return { title: clip(`${who(names, n)} joined`, 30), body: "They're on Callit now. You're already on the same ledger.", link: "/rivals" };
+    return { title: clip(`${who(names, n)} joined`, 30), body: "They're on Famlay now. You're already on the same ledger.", link: "/rivals" };
   if (type === "other_side_taken") {
     const q = items.find((i) => i.question)?.question;
     return {
@@ -207,7 +207,7 @@ export function composeBatch(batch: Pick<OutboxRow, "type" | "data">[]): { title
     const links = new Set(items.map((i) => i.link));
     return { title: clip(`${n} bets are waiting`, 30), body: clip(`${who(names, n)} invited you. Pick a side in two taps.`, 90), link: links.size === 1 ? items[0].link : "/inbox" };
   }
-  return { title: clip(`${n} updates on Callit`, 30), body: clip(items[0].body, 90), link: "/inbox" };
+  return { title: clip(`${n} updates on Famlay`, 30), body: clip(items[0].body, 90), link: "/inbox" };
 }
 
 // ---------------- The sender ----------------

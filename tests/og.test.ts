@@ -23,7 +23,7 @@ describe("shareMetadata", () => {
     const m = shareMetadata({ base: "https://callit.app", path: "/b/x", title: "T", description: "D", image: { path: "/b/x/og?v=open-1", alt: "Bet card" } });
     const og = m.openGraph as { url: string; siteName: string; images: { url: string; secureUrl: string; width: number; height: number; type: string; alt: string }[] };
     expect(og.url).toBe("https://callit.app/b/x");
-    expect(og.siteName).toBe("Callit");
+    expect(og.siteName).toBe("Famlay");
     expect(og.images[0]).toMatchObject({ url: "https://callit.app/b/x/og?v=open-1", secureUrl: "https://callit.app/b/x/og?v=open-1", width: 1200, height: 630, type: "image/png", alt: "Bet card" });
     expect((m.twitter as { images: { url: string }[] }).images[0].url).toBe("https://callit.app/b/x/og?v=open-1");
     expect(m.robots).toEqual({ index: false, follow: false });

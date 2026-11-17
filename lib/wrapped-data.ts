@@ -36,7 +36,7 @@ export async function groupStory(id: string, period: Period, db: PrismaClient = 
   return { group, slides: groupSlides(stats, group, PERIODS[period].label) };
 }
 
-const NOT_FOUND_SLIDE: Slide = { id: "x", kicker: "Callit Wrapped", big: "?", headline: "Not found", sub: "", tone: "ink" };
+const NOT_FOUND_SLIDE: Slide = { id: "x", kicker: "Famlay Wrapped", big: "?", headline: "Not found", sub: "", tone: "ink" };
 
 /**
  * Everything the /api/og/wrapped card draws, from its query (`u` or `g`, `period`, `slide`): the one

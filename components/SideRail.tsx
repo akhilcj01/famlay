@@ -10,7 +10,7 @@ export const NAV_ITEMS: { href: string; label: string; icon: Icon; /** Other pat
   { href: "/", label: "Home", icon: HouseIcon },
   { href: "/lines", label: "Lines", icon: ChartLineUpIcon },
   { href: "/new", label: "Call it", icon: PlusIcon },
-  { href: "/advisor", label: "Advisor", icon: ChatCircleDotsIcon },
+  { href: "/advisor", label: "Fam", icon: ChatCircleDotsIcon },
   { href: "/friends", label: "Friends", icon: UsersThreeIcon, also: ["/rivals", "/groups"] },
 ];
 

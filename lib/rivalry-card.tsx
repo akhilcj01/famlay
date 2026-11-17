@@ -6,7 +6,7 @@
  *
  * Anatomy (DIRECTION §3.10, §4.15): scoreboard first. Two identity-color monograms, the record
  * in Archivo wdth 75 (leader --ink, trailer --ink-3), the one-line headline in Geist 700, the
- * streak in Geist Mono --gold, then a hairline footer with "Run it back on Callit" and the short
+ * streak in Geist Mono --gold, then a hairline footer with "Run it back on Famlay" and the short
  * link (omitted on localhost). Flat --bg, no gradients, no glow, no amounts.
  */
 import { APP } from "./config";

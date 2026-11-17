@@ -10,10 +10,10 @@ export const MIN_AGE = 18;
 /** D.4 input label for the date-of-birth field. */
 export const AGE_GATE_LABEL = "Enter your date of birth. You must be 18 or older.";
 /** D.4 blocked line, shown when the date of birth fails the 18+ check. */
-export const AGE_GATE_BLOCKED = "You must be 18 or older to use Callit.";
+export const AGE_GATE_BLOCKED = "You must be 18 or older to use Famlay.";
 /** D.2 onboarding acknowledgement: a required checkbox that is never pre-checked. */
 export const AGE_ACK_TEXT =
-  "I confirm that I am 18 or older. I understand that Callit is for entertainment among friends, is not real-money gambling, and does not pay out winnings or process payments. If I choose to track money or meal stakes, those are IOUs I settle outside the app, and I am responsible for following the laws where I live.";
+  "I confirm that I am 18 or older. I understand that Famlay is for entertainment among friends, is not real-money gambling, and does not pay out winnings or process payments. If I choose to track money or meal stakes, those are IOUs I settle outside the app, and I am responsible for following the laws where I live.";
 export const AGE_ACK_REQUIRED = "Tick the box to confirm you are 18 or older.";
 export const DOB_INVALID = "Enter a real date of birth.";
 export const DOB_FUTURE = "Date of birth can't be in the future.";

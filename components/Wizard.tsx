@@ -664,7 +664,7 @@ export function Wizard({
                 ))}
               </div>
               <p className="mt-2.5 text-[13px] leading-[1.45] text-ink-3">
-                {STAKES[stakeType].hint}.{STAKES[stakeType].iou && " Callit never holds or moves money."}
+                {STAKES[stakeType].hint}.{STAKES[stakeType].iou && " Famlay never holds or moves money."}
               </p>
 
               {isCustomStake(stakeType) ? (
@@ -1397,7 +1397,7 @@ function BetPreview({
                   </button>
                 ))}
               </div>
-              <p className="mt-2 max-w-[60ch] pb-1 text-[12px] leading-[1.5] text-ink-3">Money, meals, cents and anything else are tracked as an {IOU_DISCLAIMER}. Callit never holds or moves money.</p>
+              <p className="mt-2 max-w-[60ch] pb-1 text-[12px] leading-[1.5] text-ink-3">Money, meals, cents and anything else are tracked as an {IOU_DISCLAIMER}. Famlay never holds or moves money.</p>
             </motion.div>
           )}
         </AnimatePresence>

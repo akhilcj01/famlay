@@ -39,7 +39,7 @@ function useNow(ms = 30_000) {
 /**
  * "Who owes who" with Settle up (DIRECTION.md §3.4). Either side can mark an IOU paid, with an
  * explicit second tap. Only the person who marked it sees "Undo · 23h left" for 24 hours; after
- * that it reads "Paid Nov 13 · final". Callit never moves money; this only records it.
+ * that it reads "Paid Nov 13 · final". Famlay never moves money; this only records it.
  */
 export function DebtList({ debts, meId }: { debts: Debt[]; meId: string | null }) {
   return (
@@ -166,7 +166,7 @@ function DebtRow({ t, meId }: { t: Debt; meId: string | null }) {
       </div>
       )}
       {arm === "unpay" && <p className="mt-1 text-right text-[13px] text-ink-3">Mark this unpaid? {other} will see the IOU come back.</p>}
-      {arm === "pay" && !busy && <p className="mt-1 text-right text-[13px] text-ink-3">Callit doesn&apos;t move money. This records that you two squared up. {other} will see it.</p>}
+      {arm === "pay" && !busy && <p className="mt-1 text-right text-[13px] text-ink-3">Famlay doesn&apos;t move money. This records that you two squared up. {other} will see it.</p>}
       {msg && (
         <p className={cn("mt-1 text-right text-[13px]", msg.error ? "text-no" : "text-ink-2")} role={msg.error ? "alert" : "status"}>
           {msg.error ?? msg.info}
@@ -212,7 +212,7 @@ export function SettleUpAll({ ids, label }: { ids: string[]; label: string }) {
         {!busy && !arm && <CheckCircleIcon size={20} aria-hidden />}
         {busy ? "Saving…" : arm ? `Confirm: clear ${ids.length} IOU${ids.length === 1 ? "" : "s"}` : label}
       </button>
-      {arm && !busy && <p className="mt-2 text-[13px] text-ink-3">Callit doesn&apos;t move money. This records that you two squared up off the app.</p>}
+      {arm && !busy && <p className="mt-2 text-[13px] text-ink-3">Famlay doesn&apos;t move money. This records that you two squared up off the app.</p>}
       {error && <p className="mt-2 text-[13px] text-no">{error}</p>}
     </div>
   );

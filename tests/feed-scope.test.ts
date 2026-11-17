@@ -70,7 +70,7 @@ describe("feed scope", () => {
     expect(f.some((a) => a.userId === me && a.type === "BET_CREATED")).toBe(true);
   });
 
-  it("a stranger's events are hidden, including their 'joined Callit'", async () => {
+  it("a stranger's events are hidden, including their 'joined Famlay'", async () => {
     const f = await feed(me);
     expect(f.filter((a) => a.userId === stranger || a.userId === outsiderFriend)).toEqual([]);
   });

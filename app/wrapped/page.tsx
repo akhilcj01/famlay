@@ -23,7 +23,7 @@ export default async function MyWrapped({ searchParams }: { searchParams: Promis
   if (!story) redirect("/");
   return (
     <div>
-      <h1 className="mb-2 flex min-h-11 items-center text-[13px] text-ink-3">Callit Wrapped</h1>
+      <h1 className="mb-2 flex min-h-11 items-center text-[13px] text-ink-3">Famlay Wrapped</h1>
       <WrappedStory slides={story.slides} shareUrl={await absoluteUrl(`/wrapped/u/${encodeURIComponent(user.username)}`)} periods={PERIOD_OPTIONS} period={period} basePath="/wrapped" />
       {groups.length > 0 && (
         <>

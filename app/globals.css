@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /*
- * Callit design tokens (team/design/DIRECTION.md §2.1-2.5).
+ * Famlay design tokens (team/design/DIRECTION.md §2.1-2.5).
  * Every color has one job. Green/red only mean yes/no, up/down, win/loss; gold only means
  * streaks and badges; the brand and primary CTA are ink.
  * Legacy names (panel, panel-2, mute, draw, yes-dim, no-dim) alias the new tokens so screens

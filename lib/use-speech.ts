@@ -5,7 +5,7 @@ import { VOICE_TEXT_MAX } from "./voice/types";
 
 /**
  * Browser speech-to-text for the line composer (DIRECTION §3.3), via the Web Speech API
- * (window.SpeechRecognition or the webkit-prefixed one). No audio leaves through Callit; the
+ * (window.SpeechRecognition or the webkit-prefixed one). No audio leaves through Famlay; the
  * browser does the recognition.
  *
  * `supported` starts false (server render and first client render match) and flips after mount
@@ -51,7 +51,7 @@ export type SpeechError = "denied" | "no-speech" | "failed";
 
 /** Copy for each capture error (§3.3 Listening / Errors). */
 export const SPEECH_ERROR_COPY: Record<SpeechError, string> = {
-  denied: "Mic is off for Callit. Type it instead.",
+  denied: "Mic is off for Famlay. Type it instead.",
   "no-speech": "Didn't catch that. Tap the mic and try again.",
   failed: "Couldn't hear that. Type it instead.",
 };

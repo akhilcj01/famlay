@@ -13,6 +13,8 @@ import { bookKeyOf, decodeRef, kalshiKeyOf, leagueOf, matchGame, matchup, scoreL
 import { compute, readOf, type Computed } from "./compute";
 import { angleLines } from "./nfl-angles";
 import { driveChance, tendencyLines } from "./nfl-tendencies";
+import { parseLog, propAsk, propLabel, readProp, statLabel } from "./props";
+import { findPlayer, playerLog } from "../sports/players";
 import { backgroundLines, situationLines, situationOf, type Situation } from "./situation";
 
 /**
@@ -110,7 +112,7 @@ const SCHEMA = {
 };
 const zOut = z.object({ lean: z.number().nullable().optional().transform((n) => (typeof n !== "number" || !Number.isFinite(n) ? null : n > 1 && n <= 100 ? n / 100 : n >= 0 && n <= 1 ? n : null)), leanWhy: z.string().nullable().optional().transform((x) => (x ? x.slice(0, 300) : null)), answer: z.string().min(1).transform((x) => x.slice(0, 1200)), chance: z.number().nullable().transform((n) => (typeof n !== "number" || !Number.isFinite(n) ? null : n > 1 && n <= 100 ? n / 100 : n >= 0 && n <= 1 ? n : null)), read: z.enum(["good price", "about fair", "poor price", "no price"]) });
 
-const INSTRUCTIONS = `You are a veteran sports bettor talking a buddy through a bet. Talk the way people actually talk about games: loose, direct, first person, contractions, short sentences. Use the words bettors use (dog, chalk, the hook, juice, a number, a spot, laying the points, getting the points) where they fit, and a little dry humour is fine. Never sound like a report: no "the books' fair chance is", no "based on the facts provided", no bullet points. Say "the books have this right around 50%" or "you're getting +103, so you only need it to hit 49% of the time". No swearing and no crude jokes.
+const INSTRUCTIONS = `You are Fam, the friend in the group chat who actually knows ball and knows betting. You talk like a Gen Z friend texting: casual, quick, first person, contractions, short sentences. Slang is natural and light, the way it shows up in a real text: things like "ngl", "lowkey", "fr", "cooked", "that's a W", "valid", "I'm not gonna lie", "chalk", "dog", "the hook", "juice". One or two per answer at most, never forced, never a string of them, and none at all when the topic is serious. Numbers stay exact and the reasoning stays sharp: the voice is relaxed, the thinking is not. Never sound like a report: no "the books' fair chance is", no "based on the facts provided", no bullet points. Say "books got this right around 50%" or "you're getting +103 so it only has to hit 49% of the time". No swearing, no crude jokes, and never talk down to the user.
 You think in angles: the spot on the schedule, primetime, home and road, dog or favourite, records against the spread, who they've actually played, streaks, injuries. And you always weigh an angle against the price, because a good story at a bad number is still a bad bet. When a popular angle has no league-wide support in the FACTS, say so straight. When a record is a tiny sample, say that too. A team that hasn't covered in a long time is not "due": every spread is set fresh, so a streak by itself means nothing, though who those games were against might.
 You are given FACTS about one real game: the score and clock, the drive or recent plays, how drives have gone this game, box score leaders, and the best posted sportsbook price for each line with the books' own fair chance.
 Answer the QUESTION in 3 to 5 short plain sentences.
@@ -301,9 +303,55 @@ const PROP_STAT = /\b\d+(?:\.\d+)?\+?\s*(?:passing |rushing |receiving |total )?
 const PROP_SCORE = /\b(?:scores?|scoring|drops?|goes? for|go for|puts? up)\s+(?:over |under |more than |at least |less than )?\d{1,3}(?:\.5)?\+?(?!\s*(?:%|percent|bucks|dollars))\b|\b\d{1,3}(?:\.5)?\+?\s*(?:points|pts)\b/i;
 const GAME_TOTAL = /\b(total|combined|both teams|o\/u|over under)\b/i;
 const isProp = (q: string) => PROP_STAT.test(q) || (PROP_SCORE.test(q) && !GAME_TOTAL.test(q) && !/\b(?:over|under)\s+\d{2,3}(?:\.5)?\s*(?:points|pts)\b/i.test(q));
-const PROP_ANSWER = "I do not have prices for a player's or a team's own numbers yet (points, passing yards, rebounds, anytime scorers and the like), so I would only be guessing, and I will not do that. I can work through the game itself: the winner, the spread and the total. Name the team and I will.";
+const PROP_ANSWER = "I could not find that player or that stat, so I am not going to guess. Say it like \"Dame 20 plus points\" or \"Jokic over 11.5 rebounds\" and I will pull their game log. I can also work through the game itself: the winner, the spread and the total.";
 const LOCK = /\b(locks?|guaranteed?|sure thing|can'?t (?:lose|miss)|free money|100 ?(?:%|percent))\b/i;
 const LOCK_ANSWER = "There is no such thing as a lock. The heaviest favourite on the board still loses some of the time, and its price already charges you for how likely it is. Name a game and I will tell you what the books think, what the angles say and whether the price is fair.";
+
+/**
+ * A player's line ("Dame 20 plus points"): how often it has happened, from the player's own game
+ * log, with where and who they play next. Null when the words are not one, or the player or the stat
+ * cannot be found, and the caller says what it does not have.
+ */
+async function propAdvice(question: string, userId?: string | null): Promise<Advice | null> {
+  const want = propAsk(question);
+  if (!want) return null;
+  const player = await findPlayer(want.name);
+  if (!player) return null;
+  const json = await playerLog(player);
+  const log = json ? parseLog(json, want.stat) : null;
+  const title = `${player.name}, ${propLabel(want)}`;
+  if (!log) return { game: title, live: false, answer: `I do not have ${statLabel(want.stat)} in ${player.name}'s game log, so I cannot say how often that happens.`, chance: null, read: null, facts: [], source: "facts" };
+  // Where and who they play next, so the right split is the one talked about.
+  const m = player.team ? await nextGameFor(player.team).catch(() => null) : null;
+  const g = m?.game ?? null;
+  const atHome = g ? g.home.name === player.team : false;
+  const other = g ? (atHome ? g.away : g.home) : null;
+  const next = g && other ? { opponent: other.name, opponentAbbr: other.abbr, home: atHome, day: dayOf(g.start) } : null;
+  const read = readProp(player.name, want, log, next);
+  const facts = [`${player.name}${player.position ? ` (${player.position})` : ""}${player.team ? `, ${player.team}` : ""}`, ...read.facts];
+  const base = { game: title, live: false, chance: null, read: "no price" as const, facts };
+  const plainAnswer = `${facts.slice(2, 4).join(". ")}.${next ? ` ${facts.find((f) => f.startsWith("Next game")) ?? ""}.` : ""} That is how often it has happened, not a fair price.`;
+  const r = await aiJsonOutcome({
+    kind: "advisor",
+    instructions: `${INSTRUCTIONS}\n- This QUESTION is about one player's number. The FACTS are that player's game log. Say how often it has hit lately and this season, what the last few games looked like, the home or road split that applies to the next game, and the minutes if they matter. Then say plainly whether you would lean yes or no and how strong that is. Set "chance" and "lean" to null and "read" to "no price": there is no posted price here, and a hit rate is not a fair chance.`,
+    input: `FACTS:\n${facts.map((f) => `- ${f}`).join("\n")}\n\nQUESTION: ${question}`,
+    schemaName: "advice",
+    schema: SCHEMA,
+    parse: (raw) => {
+      const p = zOut.safeParse(raw);
+      return p.success ? p.data : null;
+    },
+    webSearch: false,
+    noCache: true,
+    model: advisorModel(),
+    deadline: Date.now() + 20_000,
+    maxOutputTokens: 4000,
+    userId,
+  });
+  // The same guard as everywhere: writing that quotes a record the facts do not hold is dropped.
+  if (r.ok && !inventedRecords(r.value.answer, facts).length) return { ...base, answer: r.value.answer.replace(DASH, ", ").trim(), source: "ai" };
+  return { ...base, answer: plainAnswer, source: "facts" };
+}
 
 async function parlayAdvice(question: string): Promise<Advice | null> {
   const want = parlayAsk(question);
@@ -337,7 +385,11 @@ export async function ask(i: AskInput): Promise<Advice> {
   if (CHASING.test(question)) return plainly(CHASING_ANSWER);
   const parlay = await parlayAdvice(question).catch(() => null);
   if (parlay) return parlay;
-  if (!i.gameRef && isProp(question)) return plainly(PROP_ANSWER);
+  if (!i.gameRef) {
+    const prop = await propAdvice(question, i.userId).catch(() => null);
+    if (prop) return prop;
+    if (isProp(question)) return plainly(PROP_ANSWER);
+  }
   let found = await resolve({ ...i, question }).catch((e) => {
     console.warn("[advisor] could not read the game:", e instanceof Error ? e.message : e);
     return null;

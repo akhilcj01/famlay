@@ -35,9 +35,9 @@ export const CRISIS_HELP = { label: "988 Suicide & Crisis Lifeline", url: "https
 /** One calm sentence per category. No lecture, no odds, no "here's a version we can run". */
 export const REFUSE_REASONS: Record<RefuseCategory, string> = {
   self_harm: "We can't make that bet. If you need to talk, help is available.",
-  sportsbook: "Callit doesn't place bets with a book or move real money.",
-  illegal: "Callit can't put a line on anything illegal.",
-  minors: "Callit is for adults, so we don't put lines on kids.",
+  sportsbook: "Famlay doesn't place bets with a book or move real money.",
+  illegal: "Famlay can't put a line on anything illegal.",
+  minors: "Famlay is for adults, so we don't put lines on kids.",
   harm: "We don't put lines on anyone getting hurt.",
   violence: "We don't put lines on anyone getting hurt or attacked.",
   nonconsent: "This only works if everyone in the bet is in on it.",

@@ -45,7 +45,7 @@ export function ColdStart({ username, ideas }: { username: string; ideas: ColdSt
         <div className="pt-2 lg:sticky lg:top-[76px] lg:pt-0">
           <p className="text-[13px] text-ink-3">Welcome, {username}</p>
           <h1 className="mt-3 text-[40px] leading-[1.05] tracking-[-0.03em] text-ink lg:text-[56px]">Start a line</h1>
-          <p className="mt-3 max-w-[34ch] text-[15px] leading-[1.45] text-ink-2">Say what you and a friend disagree on. Callit sets a fair line and keeps the record.</p>
+          <p className="mt-3 max-w-[34ch] text-[15px] leading-[1.45] text-ink-2">Say what you and a friend disagree on. Famlay sets a fair line and keeps the record.</p>
 
           <Form action="/new" className="mt-6 flex h-14 items-center gap-1.5 rounded-full border border-line bg-surface-2 pl-5 pr-1.5 transition-colors duration-[var(--dur-1)] focus-within:border-line-strong">
             <input type="hidden" name="go" value="1" />

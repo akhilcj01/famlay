@@ -19,13 +19,13 @@ export async function generateMetadata({ params, searchParams }: P): Promise<Met
   const period = parsePeriod(sp.period);
   const story = await groupStory(id, period);
   if (!story) return { title: "Wrapped", robots: SHARE_ROBOTS };
-  const title = `${story.group.name} · Callit Wrapped · ${PERIODS[period].label}`;
+  const title = `${story.group.name} · Famlay Wrapped · ${PERIODS[period].label}`;
   const image = `/api/og/wrapped?g=${id}&period=${period}&slide=${parseSlide(sp.slide)}`;
   return shareMetadata({
     base: await appUrl(),
     path: `/wrapped/g/${encodeURIComponent(id)}`,
     title,
-    description: "The group's season on Callit. Make your own.",
+    description: "The group's season on Famlay. Make your own.",
     image: { path: image, alt: title },
   });
 }
@@ -44,7 +44,7 @@ export default async function SharedGroupWrapped({ params, searchParams }: P) {
       </h1>
       <WrappedStory slides={story.slides} shareUrl={await absoluteUrl(`/wrapped/g/${id}`)} periods={PERIOD_OPTIONS} period={period} basePath={`/wrapped/g/${id}`} startAt={parseSlide(sp.slide)} />
       <ButtonLink href="/welcome" variant="ghost" className="mt-3 h-12 w-full rounded-full text-[15px] text-ink-2">
-        Start your own group on Callit
+        Start your own group on Famlay
       </ButtonLink>
     </div>
   );
