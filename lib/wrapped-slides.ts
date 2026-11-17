@@ -151,7 +151,7 @@ export function userSlides(stats: WrappedStats | PublicWrappedStats, who: string
     id: "outro",
     kicker: "The record",
     big: s.wins + s.losses ? `${s.wins}-${s.losses}` : "0-0",
-    headline: "Call it. Lock it. Collect.",
+    headline: "Know the line. Run it with the fam.",
     sub: "Make your own bets on Famlay.",
     tone: s.wins >= s.losses ? "yes" : "no",
   });

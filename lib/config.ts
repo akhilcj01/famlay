@@ -5,7 +5,7 @@ export const APP_NAME = "Famlay";
 
 export const APP = {
   name: APP_NAME,
-  tagline: "Call it. Lock it. Collect.",
+  tagline: "Know the line. Run it with the fam.",
   description: "Bets with your friends, every line in one place, and Fam to talk it through.",
   // The cookie keeps its first name so renaming the app never signs anyone out.
   sessionCookie: "callit_session",
