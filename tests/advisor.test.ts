@@ -337,11 +337,14 @@ describe("questions that are not about one game", () => {
     }
   });
   it("a player line gets a straight no, not a guess", async () => {
-    for (const q of ["will Mahomes throw for 300 yards on Sunday", "Jokic over 11.5 rebounds tonight", "anytime touchdown scorer for the Bills"]) {
+    for (const q of ["will Mahomes throw for 300 yards on Sunday", "Jokic over 11.5 rebounds tonight", "anytime touchdown scorer for the Bills", "will luka score 40 tonight", "Curry drops 30 tonight", "Tatum 28 points tonight"]) {
       const a = await ask({ question: q });
-      expect(a.answer).toMatch(/player lines/);
+      expect(a.answer).toMatch(/own numbers yet/);
       expect(a.chance).toBeNull();
     }
+  });
+  it("a game total or a stake is not a player line", async () => {
+    for (const q of ["Lakers Celtics over 220.5 points", "who has 20 bucks on the Lakers", "combined they score 50 points"]) expect((await ask({ question: q })).answer).not.toMatch(/own numbers yet/);
   });
   it("there are no locks", async () => {
     const a = await ask({ question: "give me a guaranteed lock for tonight" });

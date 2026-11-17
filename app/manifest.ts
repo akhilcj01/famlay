@@ -20,7 +20,7 @@ export default function manifest(): MetadataRoute.Manifest {
     ],
     shortcuts: [
       { name: "Call a bet", url: "/new" },
-      { name: "Rivals", url: "/rivals" },
+      { name: "Lines", url: "/lines" },
       { name: "Wrapped", url: "/wrapped" },
     ],
   };

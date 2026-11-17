@@ -383,3 +383,11 @@ describe("building a parlay", () => {
     expect(parlayAsk("do the Celtics win tonight?")).toBeNull();
   });
 });
+
+describe("parlay legs from exchange-only games", () => {
+  it("two different games are not called the same game because their ids share a prefix", () => {
+    const leg = (id: string) => ({ id, group: "Winner" as const, label: "A", point: null, fair: 0.6, prices: [{ book: "kalshi", title: "Kalshi", price: -150, point: null, link: null }] });
+    expect(parlayOf([leg("kalshi:KXNBAGAME-1:h2h:home"), leg("kalshi:KXNFLGAME-2:h2h:home")] as never).sameGame).toBe(false);
+    expect(parlayOf([leg("kalshi:KXNBAGAME-1:h2h:home"), leg("kalshi:KXNBAGAME-1:totals:over")] as never).sameGame).toBe(true);
+  });
+});

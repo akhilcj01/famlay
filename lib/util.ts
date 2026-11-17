@@ -1,7 +1,9 @@
 export function randomCode(len = 6): string {
   const chars = "abcdefghjkmnpqrstuvwxyz23456789";
   let s = "";
-  for (let i = 0; i < len; i++) s += chars[Math.floor(Math.random() * chars.length)];
+  // Invite codes are guessed against, so they come from the secure generator.
+  const bytes = crypto.getRandomValues(new Uint8Array(len * 2));
+  for (let i = 0; i < len; i++) s += chars[((bytes[i * 2] << 8) | bytes[i * 2 + 1]) % chars.length];
   return s;
 }
 

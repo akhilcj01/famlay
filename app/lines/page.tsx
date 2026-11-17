@@ -1,12 +1,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { AskBox } from "@/components/advisor/AskBox";
-import { LinesBoard } from "@/components/lines/LinesBoard";
+import { BooksGate } from "@/components/lines/BooksGate";
+import { LinesBoard, type BoardSection } from "@/components/lines/LinesBoard";
 import { booksAccessOf, getCurrentUser, regionOf } from "@/lib/auth";
 import { GAMBLING_HELP } from "@/lib/age";
-import { bookEvents, bookOddsAt, bookSports, booksOn } from "@/lib/books/feed";
-import { confirmBooksAgeAction, removePriceAlertAction, removeSlipAction } from "@/app/actions";
-import { LEAN_MIN_CALLS, recordSummary, trustLean } from "@/lib/advisor/record";
+import { TODAY_LEAGUES, bookEvents, bookOddsAt, bookSports, booksOn, freeEvents } from "@/lib/books/feed";
+import { removePriceAlertAction, removeSlipAction } from "@/app/actions";
 import { legStates, slipLegs, slipMoney, slipWorth } from "@/lib/books/slips";
 import { SPORT_KEYS, american, boardOf, localize, valuePicks } from "@/lib/books/odds";
 import { prisma } from "@/lib/db";
@@ -27,21 +26,7 @@ export default async function Lines({ searchParams }: { searchParams: Promise<{ 
   const { s } = await searchParams;
   // Sportsbook prices are for 21 and over: checked from the date of birth, or confirmed once without one.
   const access = await booksAccessOf(user.id);
-  if (access !== "yes")
-    return (
-      <div>
-        <h1 className="title-lg">Lines</h1>
-        {access === "no" ? (
-          <p className="mt-6 max-w-[60ch] border-y border-line py-5 text-[15px] leading-[1.5] text-ink-2">Sportsbook prices, parlays and price advice are for people 21 and over. Friend bets work the same as always.</p>
-        ) : (
-          <form action={confirmBooksAgeAction} className="mt-6 border-y border-line py-5">
-            <p className="max-w-[60ch] text-[15px] leading-[1.5] text-ink-2">This part shows what sportsbooks are posting, suggests parlays and says which prices are good. It is for people 21 and over, and it never places a bet for you.</p>
-            <button className="press mt-4 h-11 rounded-full bg-ink px-5 text-[15px] font-medium text-bg">I am 21 or older</button>
-            <p className="mt-3 text-[13px] text-ink-3">{GAMBLING_HELP}</p>
-          </form>
-        )}
-      </div>
-    );
+  if (access !== "yes") return <BooksGate title="Lines" access={access} />;
   const on = booksOn();
 
   const main = LEAGUES.filter((l) => SPORT_KEYS[l.path]).map((l) => ({ key: SPORT_KEYS[l.path], title: l.name === "College basketball" && /womens/.test(l.path) ? "Women's college basketball" : l.name }));
@@ -63,17 +48,19 @@ export default async function Lines({ searchParams }: { searchParams: Promise<{ 
       return { s, legs, states, worth: states ? slipWorth(s.stake, legs, states) : null };
     }),
   );
-  const record = on ? await recordSummary(prisma) : null;
+  // The front of the tab: what is on today in every main sport, from prices that cost nothing to read.
+  const today = !chosen ? await todaySections(await regionOf(user.id)) : [];
   const asOf = at ? new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(at) : null;
 
   return (
     <div>
       <h1 className="title-lg">Lines</h1>
-      <p className="mt-1 max-w-[60ch] text-[13px] leading-[1.45] text-ink-2">What the sportsbooks are posting. Tap prices to build a parlay and see which book pays most.</p>
-      <section className="mt-5" aria-label="Ask about a game">
-        <AskBox examples={["Ask about any game on tonight", "Is the Lakers moneyline a good price?", "Who wins Chiefs at Bills?"]} />
-      </section>
-      <p className="mt-3 text-[13px] text-ink-3">{GAMBLING_HELP}</p>
+      <p className="mt-1 max-w-[60ch] text-[13px] leading-[1.45] text-ink-2">
+        Today's games with the chance and the best price on each side. Tap any to build a parlay and see what it pays.{" "}
+        <Link href="/advisor" className="text-ink underline underline-offset-2">
+          Ask the advisor
+        </Link>
+      </p>
       {!on ? (
         <p className="mt-6 border-y border-line py-5 text-[15px] text-ink-2">Sportsbook lines are not switched on yet.</p>
       ) : (
@@ -152,6 +139,9 @@ export default async function Lines({ searchParams }: { searchParams: Promise<{ 
             </section>
           )}
           <nav aria-label="Sports" className="-mx-4 mt-5 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
+            <Link href="/lines" aria-current={!chosen ? "page" : undefined} className={cn("chip shrink-0 whitespace-nowrap", !chosen ? "bg-ink text-bg" : "text-ink-2")}>
+              Today
+            </Link>
             {sports.map((x) => (
               <Link key={x.key} href={`/lines?s=${x.key}`} aria-current={chosen?.key === x.key ? "page" : undefined} className={cn("chip shrink-0 whitespace-nowrap", chosen?.key === x.key ? "bg-ink text-bg" : "text-ink-2")}>
                 {x.title}
@@ -159,7 +149,11 @@ export default async function Lines({ searchParams }: { searchParams: Promise<{ 
             ))}
           </nav>
           {!chosen ? (
-            <p className="mt-6 text-[15px] text-ink-3">Pick a sport.</p>
+            today.length === 0 ? (
+              <p className="mt-6 border-y border-line py-5 text-[15px] text-ink-2">No priced games in the main sports right now. Pick a sport above for its full board.</p>
+            ) : (
+              <LinesBoard sections={today} />
+            )
           ) : events.length === 0 ? (
             <p className="mt-6 border-y border-line py-5 text-[15px] text-ink-2">No priced games in {chosen.title} right now.</p>
           ) : (
@@ -186,54 +180,38 @@ export default async function Lines({ searchParams }: { searchParams: Promise<{ 
                   <p className="mt-2 max-w-[60ch] text-[13px] leading-[1.45] text-ink-3">The best posted price against the middle of all the books. A gap like this is often gone in minutes, so check the price at the book.</p>
                 </section>
               )}
-              <LinesBoard key={chosen.key} sport={chosen.title} sportKey={chosen.key} events={events} asOf={asOf} />
+              <LinesBoard key={chosen.key} single sections={[{ title: chosen.title, sportKey: chosen.key, full: true, note: asOf ? `Every book, prices as of ${asOf}` : null, events }]} />
             </>
           )}
-          {record && (
-            <section className="mt-10 border-t border-line pt-5" aria-label="The advisor's record">
-              <h2 className="text-[13px] text-ink-3">How the advisor has done</h2>
-              {record.settled < 20 ? (
-                <p className="mt-1 max-w-[60ch] text-[15px] leading-[1.5] text-ink-2">
-                  {record.settled === 0 ? "No calls have been settled yet." : `${record.settled} calls settled so far.`} Every call it makes is written down and marked right or wrong once the game is played. It takes a few dozen before the numbers mean anything.
-                </p>
-              ) : (
-                <ul className="mt-1 divide-y divide-line border-y border-line text-[15px]">
-                  <li className="flex justify-between gap-3 py-3">
-                    <span className="text-ink-2">Calls settled</span>
-                    <span className="text-ink">{record.settled.toLocaleString("en-US")}</span>
-                  </li>
-                  {record.goodCalls > 0 && record.goodReturn != null && (
-                    <li className="flex justify-between gap-3 py-3">
-                      <span className="text-ink-2">Marked "good price": {record.goodWon} of {record.goodCalls} won</span>
-                      <span className={record.goodReturn >= 0 ? "text-yes" : "text-no"}>
-                        {record.goodReturn >= 0 ? "+" : "\u2212"}
-                        {Math.abs(Math.round(record.goodReturn * 100))}% per bet
-                      </span>
-                    </li>
-                  )}
-                  {record.marketBrier != null && (
-                    <li className="flex justify-between gap-3 py-3">
-                      <span className="text-ink-2">Market number, error (lower is better)</span>
-                      <span className="text-ink">{record.marketBrier.toFixed(3)}</span>
-                    </li>
-                  )}
-                  {record.leanCalls > 0 && record.leanBrier != null && record.marketBrierOnLeanCalls != null && (
-                    <li className="flex justify-between gap-3 py-3">
-                      <span className="text-ink-2">Advisor's own lean, on {record.leanCalls} calls</span>
-                      <span className="text-ink">
-                        {record.leanBrier.toFixed(3)} vs market {record.marketBrierOnLeanCalls.toFixed(3)}
-                      </span>
-                    </li>
-                  )}
-                </ul>
-              )}
-              <p className="mt-2 max-w-[60ch] text-[13px] leading-[1.45] text-ink-3">
-                {trustLean(record) ? "The advisor's own lean has beaten the market's number over enough calls, so it now decides the verdict." : `The advisor's own lean is shown as an opinion only. It starts deciding the verdict once it has beaten the market's number over ${LEAN_MIN_CALLS} settled calls.`} Past results do not promise future ones.
-              </p>
-            </section>
-          )}
+          <p className="mt-6 text-[13px] text-ink-3">{GAMBLING_HELP}</p>
         </>
       )}
     </div>
   );
+}
+
+const easternDay = (ms: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date(ms));
+const MAX_SHOWN = 8;
+
+/**
+ * Each main sport's next day of games (today's, when it has any), soonest first. Read from what is
+ * already in hand or free, so opening the tab costs nothing.
+ */
+async function todaySections(region: string | null): Promise<BoardSection[]> {
+  const now = Date.now();
+  const leagues = TODAY_LEAGUES.flatMap((path) => {
+    const l = LEAGUES.find((x) => x.path === path);
+    return l && SPORT_KEYS[path] ? [{ path, title: l.name, key: SPORT_KEYS[path] }] : [];
+  });
+  const read = await Promise.all(leagues.map((l) => freeEvents(l.path, now).catch(() => ({ events: [], full: false }))));
+  return leagues.flatMap((l, k): BoardSection[] => {
+    // A game still listed a day after it started is a stale listing, not a live game.
+    const board = boardOf(localize(read[k].events, region), now).filter((e) => Date.parse(e.start) > now - 8 * 3_600_000).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+    if (!board.length) return [];
+    const dayOf = (e: (typeof board)[number]) => easternDay(Math.max(now, Date.parse(e.start)));
+    const first = dayOf(board[0]);
+    const day = board.filter((e) => dayOf(e) === first);
+    const label = first === easternDay(now) ? "Today" : first === easternDay(now + 86_400_000) ? "Tomorrow" : new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "long" }).format(new Date(Date.parse(day[0].start)));
+    return [{ title: l.title, sportKey: l.key, full: read[k].full, note: `${label} \u00b7 ${read[k].full ? "every book" : "exchange prices"}`, events: day.slice(0, MAX_SHOWN), more: board.length - Math.min(day.length, MAX_SHOWN) }];
+  });
 }

@@ -40,7 +40,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
   return (
     <div className="bleed-desktop">
       <Live topic={`group:${id}`} />
-      <Link href="/groups" className="press -ml-1 inline-flex min-h-11 items-center gap-1 pr-2 text-[13px] text-ink-2 hover:text-ink">
+      <Link href="/friends" className="press -ml-1 inline-flex min-h-11 items-center gap-1 pr-2 text-[13px] text-ink-2 hover:text-ink">
         <CaretLeftIcon size={16} aria-hidden />
         Groups
       </Link>

@@ -41,3 +41,7 @@ Kept up to date as features land. Prices are the providers' published monthly pr
 
 - Enterprise data (OpticOdds, Sportradar): reported at $1,000 to $10,000+ a month.
 - Holding users' sportsbook logins: against the books' terms, and their location checks would fail.
+
+## Odds reads are capped per day
+
+`ODDS_DAILY_READS` (default 8) limits how many paid odds reads the whole app makes in a day, so one person cannot spend the month. On the free 500-credit plan that is the right size. On the $30 plan raise it (for example 500) in Vercel.

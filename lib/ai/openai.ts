@@ -126,7 +126,7 @@ export async function aiJsonOutcome<T>(call0: AiCall<T>): Promise<AiOutcome<T>> 
   }
 
   // Every public route is signed in, so user-attributed calls are the ones a stranger can trigger.
-  if (c.userId && !c.noDailyCap && !(await withinMonthlyBudget())) return { ok: false, reason: "rate_limited" };
+  // The user's own cap is checked first: someone over it must not be able to spend the budget everyone shares.
   if (c.userId && !c.noDailyCap) {
     const rl = await rateLimit(`ai:${c.userId}`, env().AI_DAILY_LIMIT, DAY_MS);
     if (!rl.ok) {
@@ -134,6 +134,7 @@ export async function aiJsonOutcome<T>(call0: AiCall<T>): Promise<AiOutcome<T>> 
       return { ok: false, reason: "rate_limited" };
     }
   }
+  if (c.userId && !c.noDailyCap && !(await withinMonthlyBudget())) return { ok: false, reason: "rate_limited" };
 
   const left = () => (c.deadline ? c.deadline - Date.now() : Infinity);
   const call = async (web: boolean, instructions: string, signal?: AbortSignal) => {
@@ -274,11 +275,11 @@ export type TranscribeOutcome = { ok: true; text: string } | { ok: false; reason
  */
 export async function transcribeAudio(file: File, opts: { userId?: string | null; timeoutMs?: number } = {}): Promise<TranscribeOutcome> {
   if (!aiEnabled()) return { ok: false, reason: "disabled" };
-  if (opts.userId && !(await withinMonthlyBudget())) return { ok: false, reason: "rate_limited" };
   if (opts.userId) {
     const rl = await rateLimit(`ai:${opts.userId}`, env().AI_DAILY_LIMIT, DAY_MS);
     if (!rl.ok) return { ok: false, reason: "rate_limited" };
   }
+  if (opts.userId && !(await withinMonthlyBudget())) return { ok: false, reason: "rate_limited" };
   try {
     const res = await openai().audio.transcriptions.create(
       { file, model: TRANSCRIBE_MODEL, response_format: "json", language: "en" },

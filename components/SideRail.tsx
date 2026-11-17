@@ -1,20 +1,24 @@
 "use client";
 
-import { HouseIcon, PlusIcon, ReceiptIcon, SwordIcon, UsersThreeIcon, type Icon } from "@phosphor-icons/react";
+import { ChartLineUpIcon, ChatCircleDotsIcon, HouseIcon, PlusIcon, UsersThreeIcon, type Icon } from "@phosphor-icons/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { APP } from "@/lib/config";
 import { cn } from "@/lib/util";
 
-export const NAV_ITEMS: { href: string; label: string; icon: Icon }[] = [
+export const NAV_ITEMS: { href: string; label: string; icon: Icon; /** Other paths that belong to this tab. */ also?: string[] }[] = [
   { href: "/", label: "Home", icon: HouseIcon },
-  { href: "/feed", label: "Feed", icon: ReceiptIcon },
+  { href: "/lines", label: "Lines", icon: ChartLineUpIcon },
   { href: "/new", label: "Call it", icon: PlusIcon },
-  { href: "/rivals", label: "Rivals", icon: SwordIcon },
-  { href: "/groups", label: "Groups", icon: UsersThreeIcon },
+  { href: "/advisor", label: "Advisor", icon: ChatCircleDotsIcon },
+  { href: "/friends", label: "Friends", icon: UsersThreeIcon, also: ["/rivals", "/groups"] },
 ];
 
-export const isNavActive = (href: string, path: string) => (href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`));
+export const isNavActive = (href: string, path: string) => {
+  if (href === "/") return path === "/";
+  const under = (h: string) => path === h || path.startsWith(`${h}/`);
+  return under(href) || (NAV_ITEMS.find((i) => i.href === href)?.also ?? []).some(under);
+};
 
 /**
  * Desktop shell (DIRECTION §3.1, §4.13): a slim fixed left rail at lg and up, replacing the bottom

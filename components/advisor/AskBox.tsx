@@ -86,7 +86,7 @@ export function AskBox({ gameRef, examples }: { gameRef?: string | null; example
             <p className="mt-2 max-w-[62ch] text-[15px] leading-[1.5] text-ink">{a.answer}</p>
             {a.lean && (
               <p className="mt-2 max-w-[62ch] text-[13px] leading-[1.45] text-ink-2">
-                <span className="text-ink">Advisor's lean: {pct(a.lean.chance)}.</span> {a.lean.why} {a.lean.trusted ? "" : "This is its own opinion and has not yet earned trust over the market's number; see its record on the Lines page."}
+                <span className="text-ink">Advisor's lean: {pct(a.lean.chance)}.</span> {a.lean.why} {a.lean.trusted ? "" : "This is its own opinion and has not yet earned trust over the market's number; see its record on the Advisor tab."}
               </p>
             )}
             {a.facts.length > 0 && (

@@ -392,7 +392,8 @@ export type Parlay = {
 
 /** What a parlay of these picks pays at each book that has every leg, and how that compares with fair. */
 export function parlayOf(legs: BoardPick[]): Parlay {
-  const events = legs.map((l) => l.id.split(":")[0]);
+  // "<event>:<market>:<side>", and an exchange-only event's own id holds a colon.
+  const events = legs.map((l) => l.id.split(":").slice(0, -2).join(":"));
   const sameGame = new Set(events).size < events.length;
   if (!legs.length) return { books: [], fair: null, sameGame, edge: null };
   const first = legs[0].prices;

@@ -185,6 +185,7 @@ export async function signInAction(_prev: ActionResult, fd: FormData): Promise<A
     await assertSameOrigin();
     await enforce("auth", await clientIp());
     const d = signInSchema.parse(form(fd));
+    await enforce("authEmail", d.email.toLowerCase());
     next = d.next;
     const user = await prisma.user.findUnique({ where: { email: d.email } });
     const ok = user?.passwordHash ? await verifyPassword(d.password, user.passwordHash) : await burnPasswordCheck(d.password);
@@ -460,8 +461,11 @@ export async function lineUpdateAction(payload: z.input<typeof lineUpdateSchema>
 export async function syncGameAction(betId: string): Promise<GameSync> {
   try {
     const user = await getCurrentUser();
-    const id = z.string().min(1).max(64).parse(betId);
+    const id = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/).parse(betId);
     if (!user) return { changed: false, state: "none" };
+    await assertSameOrigin();
+    // Per person as well as per bet, so made-up ids cannot be used to hammer this.
+    if (!(await rateLimit(`game-sync-by:${user.id}`, 30, 60_000)).ok) return { changed: false, state: "in" };
     const gate = await rateLimit(`game-sync:${id}`, 1, 8_000);
     // Someone else just looked: report "in" so this page keeps its timer and picks the change up on refresh.
     if (!gate.ok) return { changed: false, state: "in" };
@@ -665,7 +669,7 @@ export async function setPushPrefAction(payload: z.input<typeof pushPrefSchema>)
  */
 export async function createGroupAction(fd: FormData) {
   const fromInvite = fd.get("next") === "/invite";
-  const back = fromInvite ? "/invite" : "/groups";
+  const back = fromInvite ? "/invite" : "/friends";
   const user = await getCurrentUser();
   if (!user) redirect(`/welcome?next=${back}`);
   await assertSameOrigin();
@@ -690,13 +694,13 @@ export async function createGroupAction(fd: FormData) {
 /** Change a group's mark (D8). Any member can; the key is checked against the curated set. */
 export async function updateGroupAction(fd: FormData) {
   const parsed = groupUpdateSchema.safeParse(form(fd));
-  if (!parsed.success) redirect("/groups");
+  if (!parsed.success) redirect("/friends");
   const { groupId, iconKey } = parsed.data;
   const user = await getCurrentUser();
   if (!user) redirect(`/welcome?next=/groups/${groupId}`);
   await assertSameOrigin();
   const member = await prisma.groupMember.findUnique({ where: { userId_groupId: { userId: user.id, groupId } } });
-  if (!member) redirect("/groups");
+  if (!member) redirect("/friends");
   try {
     await enforce("write", user.id);
   } catch {
@@ -704,17 +708,20 @@ export async function updateGroupAction(fd: FormData) {
   }
   await prisma.group.update({ where: { id: groupId }, data: { iconKey } });
   revalidatePath("/groups");
+  revalidatePath("/friends");
   redirect(`/groups/${groupId}`);
 }
 
 export async function joinGroupAction(fd: FormData) {
   const code = inviteCodeSchema.safeParse(fd.get("code"));
-  if (!code.success) redirect("/groups?error=invite");
+  if (!code.success) redirect("/friends?error=invite");
   const user = await getCurrentUser();
   if (!user) redirect(`/welcome?next=/join/${code.data}`);
   await assertSameOrigin();
+  // Codes are short: guessing them is limited per person.
+  if (!(await rateLimit(`join:${user.id}`, 20, 60_000)).ok) redirect("/friends?error=rate");
   const g = await prisma.group.findUnique({ where: { inviteCode: code.data } });
-  if (!g) redirect("/groups?error=invite");
+  if (!g) redirect("/friends?error=invite");
   await addGroupMember(user.id, g);
   await track("group_joined", user.id, { via: "button" });
   redirect(`/groups/${g.id}`);

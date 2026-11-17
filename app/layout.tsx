@@ -1,5 +1,5 @@
 import { GameSweep } from "@/components/GameSweep";
-import { MedalIcon } from "@phosphor-icons/react/ssr";
+import { MedalIcon, ReceiptIcon } from "@phosphor-icons/react/ssr";
 import { GeistMono } from "geist/font/mono";
 import { GeistSans } from "geist/font/sans";
 import type { Metadata, Viewport } from "next";
@@ -74,6 +74,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             </Link>
             {user ? (
               <div className="flex items-center gap-1">
+                <Link href="/feed" className="press grid h-11 w-11 place-items-center rounded-full text-ink-2 hover:bg-surface-2 hover:text-ink" aria-label="Feed">
+                  <ReceiptIcon size={20} />
+                </Link>
                 <HeaderBell unread={unread} />
                 <Link href="/badges" className="press grid h-11 w-11 place-items-center rounded-full text-ink-2 hover:bg-surface-2 hover:text-ink" aria-label="Badges">
                   <MedalIcon size={20} />

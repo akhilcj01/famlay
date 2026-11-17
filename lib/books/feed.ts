@@ -42,6 +42,24 @@ async function cached(id: string, path: string, ttl: number, paid: boolean, now:
   return read(id, `${BASE}${path}${path.includes("?") ? "&" : "?"}apiKey=${encodeURIComponent(k)}`, ttl, paid, now);
 }
 
+/**
+ * Whether a paid odds read may be made now. Two stops, both across every sport: the provider's count
+ * of credits left (from the most recent paid read, whichever sport it was for) and a daily number of
+ * reads, so no one person opening sport after sport can spend the month. ODDS_DAILY_READS sets it.
+ */
+async function mayBuy(now: number): Promise<boolean> {
+  const last = await prisma.bookOdds.findFirst({ where: { remaining: { not: null } }, orderBy: { fetchedAt: "desc" }, select: { remaining: true } });
+  if (last?.remaining != null && last.remaining < RESERVE) return false;
+  const cap = Math.max(0, Math.floor(Number(process.env.ODDS_DAILY_READS) || 8));
+  const key = "odds:paid:day";
+  const mine = await prisma.rateHit.create({ data: { key }, select: { id: true } });
+  const used = await prisma.rateHit.count({ where: { key, createdAt: { gte: new Date(now - 86_400_000) } } });
+  if (used <= cap) return true;
+  await prisma.rateHit.delete({ where: { id: mine.id } }).catch(() => {});
+  console.info("[books] daily paid-read budget reached; serving what is in hand");
+  return false;
+}
+
 /** Pauses are kept per host, so one provider refusing does not silence the other. */
 const paused = new Map<string, number>();
 
@@ -52,7 +70,7 @@ async function read(id: string, url: string, ttl: number, paid: boolean, now: nu
     const old = row?.payload ?? null;
     if (row && now - row.fetchedAt.getTime() < ttl) return old;
     if (now - (paused.get(host) ?? 0) < BACKOFF) return old;
-    if (paid && row?.remaining != null && row.remaining < RESERVE) return old;
+    if (paid && !(await mayBuy(now))) return old;
     const r = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT), cache: "no-store", headers: { accept: "application/json" } });
     if (!r.ok) {
       // 401 bad key, 422 bad request, 429 out of credits or too fast: leave it alone for a while.
@@ -184,10 +202,16 @@ export async function bookEventFor(game: Game, now = Date.now()): Promise<BookEv
 
 /** The exchange's spread and total ladders for a game it lists (the big leagues only). Free; never throws. */
 async function kalshiCurves(game: Game, quote: KalshiQuote, now: number) {
-  const series = kalshiLadderSeries(game.league);
-  if (!series || !kalshiOn()) return { total: null, margin: null };
+  const l = await kalshiLadders(game.league, now);
+  return l ? curvesFor(game, quote, l.spread, l.total) : { total: null, margin: null };
+}
+
+/** A league's spread and total ladders, read once for every game in it. */
+async function kalshiLadders(league: string, now: number) {
+  const series = kalshiLadderSeries(league);
+  if (!series || !kalshiOn()) return null;
   const ladders = async (ticker: string) => parseLadders(json(await read(`kalshi:${ticker}`, `${KALSHI}/events?series_ticker=${ticker}&status=open&with_nested_markets=true&limit=200`, KALSHI_TTL, false, now)));
-  return curvesFor(game, quote, await ladders(series.spread), await ladders(series.total));
+  return { spread: await ladders(series.spread), total: await ladders(series.total) };
 }
 
 /** The game with the books' consensus laid over it, and the event it came from. */
@@ -243,6 +267,49 @@ export async function bookGame(league: string, id: string, now = Date.now()): Pr
   const plainGame = gameOf(sport, found, now);
   const event = withKalshi(plainGame, found, kalshiQuote(plainGame, await kalshiEvents(league, now), { home: found.home, away: found.away })) ?? found;
   return { game: gameOf(sport, event, now), event };
+}
+
+// ---------------- today, across sports, for free ----------------
+
+/** The leagues the front of the Lines tab shows, in the order they are listed. */
+export const TODAY_LEAGUES = ["football/nfl", "basketball/nba", "hockey/nhl", "football/college-football", "basketball/mens-college-basketball", "baseball/mlb", "soccer/eng.1"];
+
+/**
+ * One league's games still to be played or in play, priced WITHOUT buying anything: the last odds
+ * read while it is current (every book), otherwise the free exchange alone (winner, and a spread and
+ * total where it has ladders). `full` says which, since only the first can be tracked or alerted on.
+ */
+export async function freeEvents(league: string, now = Date.now()): Promise<{ events: BookEvent[]; full: boolean }> {
+  const sport = sportKeyOf(league);
+  if (!sport) return { events: [], full: false };
+  const row = booksOn() ? await prisma.bookOdds.findUnique({ where: { sport }, select: { fetchedAt: true, remaining: true } }).catch(() => null) : null;
+  if (row && row.remaining != null && now - row.fetchedAt.getTime() < CURRENT) return { events: await eventsAtNoCost(sport, now), full: true };
+  const out: BookEvent[] = [];
+  const open = await kalshiEvents(league, now);
+  const ladders = open.length ? await kalshiLadders(league, now).catch(() => null) : null;
+  for (const e of open) {
+    const g = kalshiGameOf(e, now);
+    if (!g) continue;
+    const game = { ...g, league };
+    const quote = kalshiQuote(game, [e]);
+    const event = withKalshi(game, null, quote, quote && ladders ? curvesFor(game, quote, ladders.spread, ladders.total) : undefined);
+    if (event?.books.length) out.push(renamed(event, league));
+  }
+  return { events: out, full: false };
+}
+
+/** The exchange tells two teams in one city apart with a letter ("Los Angeles C"): say which team. */
+const TWO_TEAM_CITIES: Record<string, Record<string, string>> = {
+  "football/nfl": { "Los Angeles C": "LA Chargers", "Los Angeles R": "LA Rams", "New York G": "NY Giants", "New York J": "NY Jets" },
+  "basketball/nba": { "Los Angeles C": "LA Clippers", "Los Angeles L": "LA Lakers" },
+  "hockey/nhl": { "New York R": "NY Rangers", "New York I": "NY Islanders" },
+  "baseball/mlb": { "New York Y": "NY Yankees", "New York M": "NY Mets", "Los Angeles D": "LA Dodgers", "Los Angeles A": "LA Angels", "Chicago C": "Chicago Cubs", "Chicago WS": "Chicago White Sox" },
+};
+function renamed(e: BookEvent, league: string): BookEvent {
+  const names = TWO_TEAM_CITIES[league];
+  if (!names || (!names[e.home] && !names[e.away])) return e;
+  const to = (n: string) => names[n] ?? n;
+  return { ...e, home: to(e.home), away: to(e.away), books: e.books.map((b) => ({ ...b, markets: b.markets.map((m) => ({ ...m, outcomes: m.outcomes.map((o) => ({ ...o, name: to(o.name) })) })) })) };
 }
 
 // ---------------- for price alerts ----------------

@@ -31,7 +31,16 @@ export const zUsername = z
 export const zNext = z
   .string()
   .optional()
-  .transform((n) => (n && n.startsWith("/") && !n.startsWith("//") && !n.startsWith("/\\") ? n : "/"));
+  // Printable characters only: a tab or a newline is dropped by URL parsers, which turns "/<tab>/evil.com" into another site.
+  .transform((n) => {
+    if (!n || !/^\/(?![/\\])[\x21-\x7e]*$/.test(n)) return "/";
+    try {
+      const u = new URL(n, "http://local.invalid");
+      return u.origin === "http://local.invalid" ? `${u.pathname}${u.search}${u.hash}` : "/";
+    } catch {
+      return "/";
+    }
+  });
 
 export const zSlug = z.string().min(1).max(40).regex(/^[a-zA-Z0-9_-]+$/, "Bad link");
 export const zShareToken = z.string().regex(/^[A-Za-z0-9_-]{16,64}$/, "Bad link");

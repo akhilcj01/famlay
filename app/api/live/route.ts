@@ -1,4 +1,5 @@
 import { getCurrentUser } from "@/lib/auth";
+import { LIMITS, rateLimit } from "@/lib/ratelimit";
 import { withSafeRoute } from "@/lib/api";
 import { prisma } from "@/lib/db";
 import { getFeedForViewer, type Known } from "@/lib/feed";
@@ -44,6 +45,8 @@ export const GET = withSafeRoute("GET /api/live", async function get(req: Reques
   const topic = new URL(req.url).searchParams.get("topic") ?? "";
   if (!/^(bet:[a-z0-9]{3,16}|group:[a-zA-Z0-9_-]{1,40}|feed)$/.test(topic)) return new Response("bad topic", { status: 400 });
   const user = await getCurrentUser();
+  // Each stream is held open for most of a minute, so how many one person or network can open is limited.
+  if (!(await rateLimit(`live:${user?.id ?? (req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local")}`, LIMITS.live.limit, LIMITS.live.windowMs)).ok) return new Response("slow down", { status: 429 });
   const cache: { known?: Known } = {};
   const first = await version(topic, user?.id ?? null, cache);
   if (first == null) return new Response("not found", { status: 404 });

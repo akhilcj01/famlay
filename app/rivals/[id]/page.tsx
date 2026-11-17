@@ -112,7 +112,7 @@ export default async function Rivalry({ params }: { params: Promise<{ id: string
     <div className="bleed-desktop">
       {moments.length > 0 && <LeadMomentGate events={moments} />}
       <div className="flex items-center justify-between gap-3">
-        <Link href="/rivals" className="press -ml-1 inline-flex h-11 items-center gap-1 pr-2 text-[13px] text-ink-2 hover:text-ink">
+        <Link href="/friends" className="press -ml-1 inline-flex h-11 items-center gap-1 pr-2 text-[13px] text-ink-2 hover:text-ink">
           <CaretLeftIcon size={16} aria-hidden />
           Rivals
         </Link>

@@ -1,12 +1,12 @@
 import "server-only";
 import { z } from "zod";
 import { aiJsonOutcome } from "../ai/openai";
-import { bookEventFor, bookEvents, bookGame, bookGamesFor, currentEvents, kalshiBookEvent, kalshiGamesFor, kalshiNow, sportKeyOf } from "../books/feed";
+import { bookEventFor, bookEvents, bookGame, bookSports, bookGamesFor, currentEvents, kalshiBookEvent, kalshiGamesFor, kalshiNow, sportKeyOf } from "../books/feed";
 import type { SlipLeg } from "../books/slips";
 import { prisma } from "../db";
 import { clampLean, logPrediction, recordSummary, trustLean } from "./record";
 import { buildParlays, legName, parlayAsk } from "../books/parlay-builder";
-import { american, boardOf, valuePicks, type BoardEvent, type BoardPick, type BookEvent } from "../books/odds";
+import { SPORT_KEYS, american, boardOf, valuePicks, type BoardEvent, type BoardPick, type BookEvent } from "../books/odds";
 import { currentSports } from "../books/feed";
 import { fetchGameDetail, gamesFor, nextGameFor } from "../sports/feed";
 import { bookKeyOf, decodeRef, kalshiKeyOf, leagueOf, matchGame, matchup, scoreLine, whenSaid, type Game, type GameMatch } from "../sports/game";
@@ -196,6 +196,9 @@ async function resolve(i: AskInput): Promise<Found | null> {
   };
   if (ref && kalshiKeyOf(ref.league)) return fromKalshi(ref.league, ref.id);
   if (ref && bookKeyOf(ref.league)) {
+    // Only a sport the provider really lists: a made-up key must not buy a read.
+    const key = bookKeyOf(ref.league);
+    if (!Object.values(SPORT_KEYS).includes(key as string) && !(await bookSports()).some((x) => x.key === key)) return null;
     const hit = await bookGame(ref.league, ref.id);
     return hit ? { game: hit.game, json: null, event: hit.event } : null;
   }
@@ -293,8 +296,12 @@ async function valueAdvice(question: string): Promise<Advice | null> {
 
 const CHASING = /\b(?:win|get|make|earn)\s+(?:it|that|this|everything|my money|the money)\s+(?:all\s+)?back\b|\bchas(?:e|ing) (?:my |the )?loss|\bdown bad\b|\b(?:need|have) to (?:win|hit)\b.*\b(?:rent|bills|loan|debt)\b|\b(?:rent|loan|tuition) money\b/i;
 const CHASING_ANSWER = "I am not going to point you at a bet to win it back. Chasing a loss is how a bad day turns into a worse one, and no price gets better because you are down. The best play tonight is to stop. If it has stopped being fun or it is hard to stop, call or text 1-800-GAMBLER, any time, free and private.";
-const PROP = /\b\d+(?:\.\d+)?\+?\s*(?:passing |rushing |receiving |total )?(?:yards|yds|rebounds|boards|assists|threes|three pointers|strikeouts|touchdowns|tds|receptions|catches|saves|hits|home runs|homers|sacks|interceptions)\b|\banytime (?:td|touchdown|scorer|goal ?scorer)\b|\b(?:triple|double) double\b/i;
-const PROP_ANSWER = "I do not have prices for player lines yet (passing yards, points, rebounds, anytime scorers and the like), so I would only be guessing, and I will not do that. I can work through the game itself: the winner, the spread and the total.";
+const PROP_STAT = /\b\d+(?:\.\d+)?\+?\s*(?:passing |rushing |receiving |total )?(?:yards|yds|rebounds|boards|assists|threes|three pointers|strikeouts|touchdowns|tds|receptions|catches|saves|hits|home runs|homers|sacks|interceptions)\b|\banytime (?:td|touchdown|scorer|goal ?scorer)\b|\b(?:triple|double) double\b/i;
+/** "Will Luka score 40", "Curry drops 30", "Tatum 28 points": someone's number, said without a game total's words. */
+const PROP_SCORE = /\b(?:scores?|scoring|drops?|goes? for|go for|puts? up)\s+(?:over |under |more than |at least |less than )?\d{1,3}(?:\.5)?\+?(?!\s*(?:%|percent|bucks|dollars))\b|\b\d{1,3}(?:\.5)?\+?\s*(?:points|pts)\b/i;
+const GAME_TOTAL = /\b(total|combined|both teams|o\/u|over under)\b/i;
+const isProp = (q: string) => PROP_STAT.test(q) || (PROP_SCORE.test(q) && !GAME_TOTAL.test(q) && !/\b(?:over|under)\s+\d{2,3}(?:\.5)?\s*(?:points|pts)\b/i.test(q));
+const PROP_ANSWER = "I do not have prices for a player's or a team's own numbers yet (points, passing yards, rebounds, anytime scorers and the like), so I would only be guessing, and I will not do that. I can work through the game itself: the winner, the spread and the total. Name the team and I will.";
 const LOCK = /\b(locks?|guaranteed?|sure thing|can'?t (?:lose|miss)|free money|100 ?(?:%|percent))\b/i;
 const LOCK_ANSWER = "There is no such thing as a lock. The heaviest favourite on the board still loses some of the time, and its price already charges you for how likely it is. Name a game and I will tell you what the books think, what the angles say and whether the price is fair.";
 
@@ -330,7 +337,7 @@ export async function ask(i: AskInput): Promise<Advice> {
   if (CHASING.test(question)) return plainly(CHASING_ANSWER);
   const parlay = await parlayAdvice(question).catch(() => null);
   if (parlay) return parlay;
-  if (!i.gameRef && PROP.test(question)) return plainly(PROP_ANSWER);
+  if (!i.gameRef && isProp(question)) return plainly(PROP_ANSWER);
   let found = await resolve({ ...i, question }).catch((e) => {
     console.warn("[advisor] could not read the game:", e instanceof Error ? e.message : e);
     return null;
