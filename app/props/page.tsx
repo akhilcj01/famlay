@@ -4,6 +4,7 @@ import { after } from "next/server";
 import { BooksGate } from "@/components/lines/BooksGate";
 import { PropBoard } from "@/components/props/PropBoard";
 import { liveLine, playerExtras, resolvePlayer, seasonStored, tonightBoard, tonightStats, TONIGHT_LEAGUES } from "@/lib/advisor/prop-page";
+import { exactScope, matcher, slotsByDay } from "@/lib/advisor/slate-scope";
 import { STAT_CHIPS, mainStat, previousSeason, statsIn, type LogGame, type NextGame } from "@/lib/advisor/props";
 import { GAMBLING_HELP } from "@/lib/age";
 import { booksAccessOf, getCurrentUser } from "@/lib/auth";
@@ -34,7 +35,7 @@ const pct = (n: number) => `${Math.round(n * 100)}%`;
  * box scores and game logs, prices from the exchange's public data; nothing here costs anything to
  * read, and no bet is placed.
  */
-export default async function Props({ searchParams }: { searchParams: Promise<{ p?: string; stat?: string; line?: string; lg?: string; t?: string }> }) {
+export default async function Props({ searchParams }: { searchParams: Promise<{ p?: string; stat?: string; line?: string; lg?: string; t?: string; w?: string }> }) {
   const user = await getCurrentUser();
   if (!user) redirect("/welcome?next=/props");
   const access = await booksAccessOf(user.id);
@@ -95,8 +96,26 @@ export default async function Props({ searchParams }: { searchParams: Promise<{ 
     const league = TONIGHT_LEAGUES.includes(q.lg ?? "") ? q.lg! : "nba";
     const offered = tonightStats(league);
     const stat = offered.includes(q.t ?? "") ? q.t! : offered[0];
-    const [rows, stored] = await Promise.all([tonightBoard(league, stat).catch(() => []), seasonStored(league)]);
+    const [all, stored, tz] = await Promise.all([tonightBoard(league, stat, undefined, undefined, 400).catch(() => []), seasonStored(league), tzOf(user.id)]);
     const label = (CHIP.get(stat) ?? stat).toLowerCase();
+    // When: the start times these lines' games have, and the ones picked (none is any time).
+    const days = slotsByDay(all.flatMap((r) => (r.start ? [{ start: r.start, game: r.game }] : [])), tz);
+    const offeredTimes = new Set(days.flatMap((d) => d.slots.map((x) => x.at)));
+    const picked = (q.w ?? "").split(",").filter((x) => offeredTimes.has(x)).slice(0, 24);
+    const wanted = matcher(picked.length ? exactScope(picked) : null, [], tz);
+    const rows = (picked.length ? all.filter((r) => r.start && wanted(r.start)) : all).slice(0, 40);
+    const href = (o: { t?: string; w?: string[] }) => {
+      const w = o.w ?? picked;
+      return `/props?lg=${league}&t=${o.t ?? stat}${w.length ? `&w=${w.join(",")}` : ""}`;
+    };
+    const toggle = (at: string) => href({ w: picked.includes(at) ? picked.filter((x) => x !== at) : [...picked, at].sort() });
+    // A game on another day says which ("Thu 8:15 PM"); tonight's is just the time. After midnight still counts as tonight.
+    const dayKey = (t: number) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date(t - 4 * 3_600_000));
+    const timeOf = (iso: string) => {
+      const t = Date.parse(iso);
+      const time = new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(new Date(t));
+      return dayKey(t) === dayKey(Date.now()) ? time : `${new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short" }).format(new Date(t))} ${time}`;
+    };
     body = (
       <section className="mt-6" aria-label="Props with a price">
         <h2 className="text-[17px] font-medium text-ink">Next up, with a price</h2>
@@ -110,18 +129,48 @@ export default async function Props({ searchParams }: { searchParams: Promise<{ 
         </div>
         <div className="scroll-row -mx-4 mt-2 flex gap-1 px-4 lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0">
           {offered.map((s) => (
-            <Link key={s} href={`/props?lg=${league}&t=${s}`} aria-current={s === stat ? "true" : undefined} className={cn("flex h-11 shrink-0 items-center rounded-full px-3 text-[13px]", s === stat ? "bg-surface-3 font-medium text-ink" : "text-ink-3")}>
+            <Link key={s} href={href({ t: s })} aria-current={s === stat ? "true" : undefined} className={cn("flex h-11 shrink-0 items-center rounded-full px-3 text-[13px]", s === stat ? "bg-surface-3 font-medium text-ink" : "text-ink-3")}>
               {CHIP.get(s) ?? s}
             </Link>
           ))}
         </div>
+        {days.length > 0 && (
+          <nav className="mt-3" aria-label="When">
+            <p className="text-[13px] text-ink-3">When</p>
+            <div className="mt-2 space-y-3">
+              <Link href={href({ w: [] })} aria-current={picked.length ? undefined : "true"} className={cn("chip", picked.length ? "text-ink-2" : "bg-ink text-bg")}>
+                Any time
+              </Link>
+              {days.map((d) => (
+                <div key={d.day}>
+                  <p className="mb-1.5 text-[12px] text-ink-3">{d.day}</p>
+                  <div className="flex flex-wrap gap-2">
+                    {d.slots.map((x) => {
+                      const on = picked.includes(x.at);
+                      return (
+                        <Link key={x.at} href={toggle(x.at)} aria-current={on ? "true" : undefined} aria-label={`${d.day} ${x.time}, ${x.games} ${x.games === 1 ? "game" : "games"}${on ? ", picked" : ""}`} className={cn("chip gap-1.5", on ? "bg-ink text-bg" : "text-ink-2")}>
+                          {x.time}
+                          <span aria-hidden className={cn("tabular-nums", on ? "text-bg/70" : "text-ink-3")}>
+                            {x.games}
+                          </span>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </nav>
+        )}
         {!stored.complete && (
           <p className="mt-2 max-w-[62ch] text-[13px] leading-[1.45] text-ink-2">
             Still loading this season's games ({stored.days} of {stored.of} days so far), so counts here use the most recent games only. Open a player for their full season.
           </p>
         )}
         {rows.length === 0 ? (
-          <Note>No priced {label} lines for the next {LEAGUE_NAME[league]} games right now. Search a player above to see their numbers anyway.</Note>
+          <Note>
+            {picked.length ? `No priced ${label} lines in the games at the times picked. Pick another time, or Any time.` : `No priced ${label} lines for the next ${LEAGUE_NAME[league]} games right now. Search a player above to see their numbers anyway.`}
+          </Note>
         ) : (
           <ul className="mt-2 divide-y divide-line border-y border-line">
             {rows.map((r) => (
@@ -131,6 +180,12 @@ export default async function Props({ searchParams }: { searchParams: Promise<{ 
                     <span className="block truncate text-[15px] text-ink">
                       {r.name} <span className="text-ink-3">{r.team}</span>
                     </span>
+                    {r.start && (
+                      <span className="block text-[13px] text-ink-3">
+                        {r.opp ? `${r.home ? "vs" : "at"} ${r.opp} · ` : ""}
+                        {timeOf(r.start)}
+                      </span>
+                    )}
                     <span className="block text-[13px] tabular-nums text-ink-2">
                       {Math.ceil(r.line)}+ {label} · got there in {r.hit} of his last {r.of} games{stored.complete ? `, ${r.seasonHit} of ${r.seasonOf} this season · averages ${r.average}` : ""}
                     </span>
@@ -181,6 +236,16 @@ export default async function Props({ searchParams }: { searchParams: Promise<{ 
       <p className="mt-6 text-[13px] text-ink-3">{GAMBLING_HELP}</p>
     </div>
   );
+}
+
+/** The user's time zone, so start times read on their clock (Eastern when unknown or not a real zone). */
+async function tzOf(userId: string): Promise<string> {
+  const tz = (await prisma.user.findUnique({ where: { id: userId }, select: { tz: true } }).catch(() => null))?.tz;
+  try {
+    return tz ? (new Intl.DateTimeFormat("en-US", { timeZone: tz }), tz) : "America/New_York";
+  } catch {
+    return "America/New_York";
+  }
 }
 
 function Note({ children }: { children: React.ReactNode }) {

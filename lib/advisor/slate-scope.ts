@@ -5,6 +5,8 @@
  * each game ("a line for each game"). Times are the asker's own clock (their time zone, Eastern when
  * unknown). Pure: words in, a scope out; the games are matched against it where the picks are made.
  */
+import { isTeamWord, teamNamesSaid } from "@/lib/sports/game";
+
 export type SlateScope = {
   /** Start slots asked for, minutes after local midnight, each with how far after it a start may be. */
   times: { at: number; within: number }[];
@@ -19,6 +21,8 @@ export type SlateScope = {
   day: "next" | "today" | "tomorrow" | number;
   /** Exact start times picked from a list (the parlay builder's "When" chips), as ISO times. */
   exact?: string[];
+  /** Teams whose games are meant ("the grizzlies game", "memphis and washington"), as said. */
+  teams?: string[];
   /** How it is said back: "the 7:00 and 7:30 PM games". */
   said: string;
 };
@@ -91,13 +95,19 @@ export function scopeSaid(said: string): SlateScope | null {
   // One pick from every game, said about the picks ("a line for each game", "one from every game"),
   // so "what did he average per game" or "has he hit it every game" is not a request for picks.
   const perGame = /\b(?:lines?|picks?|bets?|props?|plays?|legs?|ones?|something|anything|player|spreads?|totals?|overs?|unders?|moneylines?|mls?|sides?|winners?)\b[^.?!]{0,25}?\b(?:for|from|in|on|of|out of)\s(?:each|every|all)(?: of)?(?: the| those| these)?\s(?:[\w':]+\s){0,4}?(?:games?|matchups?|matches)\b|\bone (?:a|per) game\b|\bgame by game\b|\b(?:each|every) (?:game|matchup|match) (?:gets?|has) (?:a|one)\b/.test(t);
+  const teams = teamsSaid(t);
+  // Two or more games named with no number ("a different line for the memphis game and the washington game"): one from each.
+  const counted = /\b(?:two|three|four|five|six|seven|eight|multiple|several|some|few|couple|\d+ (?:props?|picks?|lines?|bets?|legs?|plays?|players?))\b/.test(t);
+  const eachTeam = teams.length > 1 && !counted;
   const named = WEEKDAYS.findIndex((w) => new RegExp(`\\b${w}(?:'?s)?\\b`).test(t));
   const day: SlateScope["day"] = /\btomorrow(?:'?s)?\b/.test(t) ? "tomorrow" : named >= 0 ? named : /\b(?:tonight(?:'?s)?|today(?:'?s)?|this (?:evening|afternoon))\b/.test(t) ? "today" : "next";
   // A day said alone ("tomorrow's games") is a scope too; "tonight" alone is what is asked anyway.
-  if (!times.length && !window && !perGame && (day === "next" || day === "today")) return null;
+  if (!times.length && !window && !perGame && !teams.length && (day === "next" || day === "today")) return null;
   const on = day === "tomorrow" ? " tomorrow" : typeof day === "number" ? ` on ${WEEKDAYS[day][0].toUpperCase()}${WEEKDAYS[day].slice(1)}` : day === "today" && (times.length || window) ? " tonight" : "";
-  const what = describe(times, window);
-  return { times, window, perGame, day, said: what === "each game" && on ? `the games${on}` : `${what}${on}` };
+  const when = describe(times, window);
+  const title = (x: string) => x.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+  const what = teams.length ? `the ${andList(teams.map(title))} ${teams.length > 1 ? "games" : "game"}${when === "each game" ? "" : `, ${when}`}` : when;
+  return { times, window, perGame: perGame || eachTeam, day, ...(teams.length ? { teams } : {}), said: what === "each game" && on ? `the games${on}` : `${what}${on}` };
 }
 
 /**
@@ -110,6 +120,53 @@ export function withoutTimes(said: string): string {
   t = t.replace(new RegExp(`\\bthe ((?:${TIME}\\s?(?:,|and|or|&|\\+|/)?\\s?)+)(?=${SLOT_NOUN}\\b)`, "g"), (m) => (/:\d|o'clock|thirty|fifteen|[ap]\.?m/.test(m) ? "the " : m));
   t = t.replace(CLEAR, (m) => m.replace(/\S.*$/, " "));
   return t.replace(/\s+/g, " ").trim();
+}
+
+/** Words before "game" that are not a team: "the late game", "tonight's big game", "the 7 o'clock games". */
+const NOT_TEAM = new Set(
+  "the a an tonight tonights tomorrow tomorrows today todays this that these those next first last early late night nightcap big other both each every all any my our your his their sunday sundays monday mondays tuesday tuesdays wednesday wednesdays thursday thursdays friday fridays saturday saturdays nba nfl nhl mlb wnba ncaa college pro prime primetime afternoon evening morning day o'clock oclock am pm et thirty fifteen live current same whole entire one two three four five six seven eight nine ten eleven twelve noon".split(" "),
+);
+/** Words a team phrase never runs back past: "a line for the memphis game" is "memphis". */
+const BEFORE_TEAM = new Set(
+  "per average averages averaging averaged score scored scores scoring get got gets has have had did does do play played plays playing win won wins lose lost against vs hit hits hitting every each this that which what last whole same since in during for from in of on to with give me get show tell need want find a an line lines prop props pick picks play plays bet bets any each every all one different another other new best top good what whats about multiple some few couple more parlay parlays leg legs spread spreads total totals over overs under unders moneyline moneylines options option is are was were do does did i you we they it should would could can will just only also".split(" "),
+);
+/**
+ * Teams named as the games meant: "the memphis game and the washington game", "the knicks and nets
+ * games", "lakers vs celtics", "the grizzlies". As said; checked against real games where it is used.
+ */
+function teamsSaid(t: string): string[] {
+  const out: string[] = [];
+  const add = (x: string) => {
+    const name = x
+      .replace(/'s\b/g, "")
+      .split(/\s+/)
+      .filter((w) => w && !NOT_TEAM.has(w) && !/^\d/.test(w))
+      .join(" ")
+      .trim();
+    if (name.length >= 3 && !out.includes(name)) out.push(name);
+  };
+  const parts = (chunk: string) => ` ${chunk} `.split(/\s+(?:and|&|vs\.?|versus|v|at|@|or)\s+|\s*[,/+]\s*/);
+  for (const m of t.matchAll(/((?:[a-z0-9.'&]+ ){1,7}?)(?:games?|matchups?|match)\b/g)) {
+    const words = m[1].trim().split(" ");
+    // "per game", "a game", "every game", "last game": not a team's game.
+    if (/^(?:per|a|an|each|every|one|this|that|any|which|what|whole|same|next|last|first|his|her|their|my|the)$/.test(words.at(-1) ?? "")) continue;
+    let k = words.length;
+    while (k > 0 && !BEFORE_TEAM.has(words[k - 1])) k--;
+    for (const p of parts(words.slice(k).join(" "))) add(p);
+  }
+  // "lakers vs celtics", "knicks at nets", with no "game" after.
+  for (const m of t.matchAll(/\b([a-z.']+(?: [a-z.']+)?) (?:vs\.?|versus|v|@) ([a-z.']+(?: [a-z.']+)?)\b/g)) for (const p of [m[1], m[2]]) add(p.split(" ").filter((w) => !BEFORE_TEAM.has(w)).join(" "));
+  // A team asked about as where the picks come from, by place or nickname, even one that is also an
+  // everyday word: "props on the jazz", "anything for utah", "picks from the heat".
+  for (const m of t.matchAll(/\b(?:for|from|in|on|of|with) (?:the |tonight'?s |tomorrow'?s )?([a-z]+(?: [a-z]+)?)\b/g)) {
+    const words = m[1].split(" ");
+    const team = words.filter((w, k) => isTeamWord(w) || (k > 0 && isTeamWord(words[k - 1]) && isTeamWord(w))).join(" ");
+    if (team && words.every((w) => isTeamWord(w) || NOT_TEAM.has(w) || BEFORE_TEAM.has(w)) && !out.some((o) => o.includes(team) || team.includes(o))) out.push(team);
+  }
+  // A nickname asked about as where the picks come from ("props for the grizzlies", "anything on the
+  // lakers"), not one mentioned in passing ("how have centers done against the pistons").
+  for (const n of teamNamesSaid(t)) if (!out.some((o) => o.includes(n)) && new RegExp(`\\b(?:for|from|in|on|of|with) (?:the |tonight'?s |tomorrow'?s )?${n}\\b`).test(t)) out.push(n);
+  return out;
 }
 
 const clock = (m: number) => `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2, "0")}`;
@@ -158,14 +215,32 @@ const slateMinutes = (iso: string, tz: string) => {
  * offer, which "early" and "late" are read against: the first slot and the hour after it, or the last
  * slot and the hour before it.
  */
-export function matcher(scope: SlateScope | null, starts: string[], tz = "America/New_York", now = Date.now()): (start: string) => boolean {
+export type SlateGame = { start: string; /** The teams' names as the feed has them ("Memphis", "Memphis Grizzlies", "Grizzlies"). */ names?: string[] };
+
+/** Whether a team named in a request ("memphis grizzlies", "grizzlies", "memphis") is one of these names. */
+export function teamIn(said: string, names: string[]): boolean {
+  const words = (x: string) => ` ${x.toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim()} `;
+  const s = words(said);
+  return names.some((n) => {
+    const w = words(n);
+    // Either holds the other whole: "memphis" in "memphis grizzlies", "grizzlies" in "Memphis Grizzlies".
+    return w.trim().length >= 3 && s.trim().length >= 3 && (s.includes(w) || w.includes(s));
+  });
+}
+
+export function matcher(scope: SlateScope | null, games: (string | SlateGame)[], tz = "America/New_York", now = Date.now()): (start: string, names?: string[]) => boolean {
   if (!scope) return () => true;
+  const universe: SlateGame[] = games.map((g) => (typeof g === "string" ? { start: g } : g));
+  const starts = universe.map((g) => g.start);
+  // Teams named: only those that are a team in these games count, so a stray word ("the big game") is not a filter.
+  const teams = (scope.teams ?? []).filter((t) => universe.some((g) => g.names?.length && teamIn(t, g.names)));
+  const byTeam = (names?: string[]) => !teams.length || (!!names?.length && teams.some((t) => teamIn(t, names)));
   // Times picked from the list: those games, give or take the few minutes two feeds can differ by.
   if (scope.exact?.length) {
     const at = scope.exact.map(Date.parse).filter(Number.isFinite);
-    return (start) => {
+    return (start, names) => {
       const t = Date.parse(start);
-      return Number.isFinite(t) && at.some((x) => Math.abs(t - x) <= 10 * 60_000);
+      return Number.isFinite(t) && at.some((x) => Math.abs(t - x) <= 10 * 60_000) && byTeam(names);
     };
   }
   const all = starts.map((s) => slateMinutes(s, tz)).filter((m): m is number => m != null);
@@ -183,8 +258,8 @@ export function matcher(scope: SlateScope | null, starts: string[], tz = "Americ
     const inWindow = w === "early" ? first != null && m <= first + 60 : w === "late" ? last != null && m >= last - 60 : w ? m >= w.from && m <= w.to : false;
     return slot || inWindow;
   };
-  // The day: one said outright, or else the first day with games at those times. "Early" and "late"
-  // are read on that day's games only.
+  // The day: one said outright, or else the first day with games at those times (and of those teams).
+  // "Early" and "late" are read on that day's games only.
   const today = slateDay(new Date(now).toISOString(), tz);
   const want =
     scope.day === "today"
@@ -193,10 +268,10 @@ export function matcher(scope: SlateScope | null, starts: string[], tz = "Americ
         ? addDays(today, 1)
         : typeof scope.day === "number"
           ? addDays(today, (scope.day - new Date(`${today}T12:00:00Z`).getUTCDay() + 7) % 7)
-          : (starts.filter(byClock).map((s) => slateDay(s, tz)).sort()[0] ?? today);
-  const onDay = starts.filter((s) => slateDay(s, tz) === want);
-  if (onDay.length !== starts.length && (scope.window === "early" || scope.window === "late")) return matcher({ ...scope, day: "next" }, onDay, tz, now);
-  return (start) => slateDay(start, tz) === want && byClock(start);
+          : (universe.filter((g) => byClock(g.start) && (!teams.length || byTeam(g.names))).map((g) => slateDay(g.start, tz)).sort()[0] ?? today);
+  const onDay = universe.filter((g) => slateDay(g.start, tz) === want);
+  if (onDay.length !== universe.length && (scope.window === "early" || scope.window === "late")) return matcher({ ...scope, day: "next" }, onDay, tz, now);
+  return (start, names) => slateDay(start, tz) === want && byClock(start) && byTeam(names);
 }
 /** The calendar day a game belongs to on the asker's clock ("2026-11-18"); one after midnight counts to the evening before. */
 function slateDay(iso: string, tz: string): string {
@@ -249,4 +324,32 @@ export function startsSaid(starts: string[], tz = "America/New_York", now = Date
       .slice(0, 3)
       .map(([d, ms]) => `${name(d)} at ${andList([...new Set(ms)].sort((a, b) => a - b).map((m) => `${clock(m)} ${ampm(m)}`))}`),
   );
+}
+
+/**
+ * Start times grouped by day for a "When" filter: each slot (to the five minutes, so two feeds a
+ * minute apart are one) with how many games start then, under "Tonight" (or "Today" before 4 PM),
+ * "Tomorrow, Thursday", or the weekday. On the asker's clock.
+ */
+export function slotsByDay(items: { start: string; game?: string }[], tz = "America/New_York", now = Date.now()): { day: string; slots: { at: string; time: string; games: number }[] }[] {
+  const today = slateDay(new Date(now).toISOString(), tz);
+  const hour = Math.floor((localMinutes(new Date(now).toISOString(), tz) ?? 0) / 60);
+  const slots = new Map<string, { at: string; day: string; games: Set<string> }>();
+  for (const it of items) {
+    const t = Date.parse(it.start);
+    if (!Number.isFinite(t)) continue;
+    const at = new Date(Math.round(t / 300_000) * 300_000).toISOString();
+    const slot = slots.get(at) ?? slots.set(at, { at, day: slateDay(at, tz), games: new Set() }).get(at)!;
+    slot.games.add(it.game ?? `${it.start}|${slot.games.size}`);
+  }
+  const name = (d: string) => {
+    const weekday = new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`));
+    return d === today ? (hour >= 16 ? "Tonight" : "Today") : d === addDays(today, 1) ? `Tomorrow, ${weekday}` : weekday;
+  };
+  const days = new Map<string, { at: string; time: string; games: number }[]>();
+  for (const x of [...slots.values()].sort((a, b) => a.at.localeCompare(b.at))) {
+    const m = localMinutes(x.at, tz) ?? 0;
+    (days.get(x.day) ?? days.set(x.day, []).get(x.day)!).push({ at: x.at, time: `${clock(m)} ${ampm(m)}`, games: x.games.size });
+  }
+  return [...days.entries()].map(([d, list]) => ({ day: name(d), slots: list }));
 }

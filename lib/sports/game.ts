@@ -484,6 +484,21 @@ const HINTS: [string, RegExp][] = Object.entries(NAMES).map(([league, names]) =>
   NICKNAMES.push(...words.filter((w) => w.length >= 4 && !LEAGUE_WORDS.test(w)));
   return [league, new RegExp(`(?<![a-z0-9])(?:${words.map((w) => w.replace(/ /g, "\\s+")).join("|")})(?![a-z0-9])`)];
 });
+/** The places pro teams play under ("memphis", "golden state"), for telling a team from a player with the same name. */
+const PLACES =
+  "atlanta,boston,brooklyn,charlotte,chicago,cleveland,dallas,denver,detroit,golden state,houston,indiana,los angeles,memphis,miami,milwaukee,minnesota,new orleans,new york,oklahoma city,okc,orlando,philadelphia,philly,phoenix,portland,sacramento,san antonio,toronto,utah,washington,arizona,baltimore,buffalo,carolina,cincinnati,jacksonville,kansas city,las vegas,vegas,green bay,tampa bay,tampa,tennessee,seattle,pittsburgh,new england,anaheim,calgary,colorado,columbus,edmonton,florida,montreal,nashville,new jersey,ottawa,san jose,st louis,vancouver,winnipeg,san diego,san francisco,oakland";
+// Only whole one-word places: "green" (of Green Bay) or "state" alone is nobody's team, so a Jalen Green stays a player.
+const PLACE_WORDS = new Set(PLACES.split(",").filter((p) => !p.includes(" ")));
+/**
+ * Whether a word is a team's place or nickname ("washington", "memphis", "lakers"): a player whose
+ * last name it is ("P.J. Washington", "Jalen Green" is not one; "Josh Hart" neither) only counts as
+ * meant when more of his name is said, or it is plainly about him.
+ */
+export function isTeamWord(word: string): boolean {
+  const w = word.toLowerCase();
+  return PLACE_WORDS.has(w) || NICKNAMES.includes(w);
+}
+
 /**
  * The pro team nicknames a sentence names ("knicks", "raptors"), in the order said: for telling a bet
  * on a real game that is not on the schedule from a bet between friends. Money ("20 bucks") is not a team.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exactScope, marketsSaid, matcher, sideSaid, scopeSaid, startsSaid, withoutTimes } from "@/lib/advisor/slate-scope";
+import { exactScope, marketsSaid, matcher, sideSaid, slotsByDay, scopeSaid, startsSaid, withoutTimes } from "@/lib/advisor/slate-scope";
 
 // Wednesday 18 November 2026, Eastern (UTC−5): 7:00 PM is 00:00Z the next day.
 const ET = (hhmm: string) => {
@@ -11,7 +11,7 @@ const NOON = Date.parse(ET("12:00"));
 const picked = (said: string, tz?: string, slate = SLATE) => {
   const s = scopeSaid(said);
   const ok = matcher(s, slate, tz, NOON);
-  return slate.filter(ok).map((iso) => new Date(iso).toISOString().slice(11, 16));
+  return slate.filter((x) => ok(x)).map((iso) => new Date(iso).toISOString().slice(11, 16));
 };
 
 describe("which games a request means", () => {
@@ -80,9 +80,63 @@ describe("which games a request means", () => {
 
   it("matches start times picked from a list, a few minutes either side, on any day", () => {
     const ok = matcher(exactScope([ET("19:30"), ET("22:00")]), SLATE, undefined, NOON);
-    expect(SLATE.filter(ok).map((iso) => new Date(iso).toISOString().slice(11, 16))).toEqual(["00:30", "00:30", "03:00"]);
+    expect(SLATE.filter((x) => ok(x)).map((iso) => new Date(iso).toISOString().slice(11, 16))).toEqual(["00:30", "00:30", "03:00"]);
     expect(ok(new Date(Date.parse(ET("19:30")) + 8 * 60_000).toISOString())).toBe(true);
     expect(ok(new Date(Date.parse(ET("19:30")) + 15 * 60_000).toISOString())).toBe(false);
+  });
+
+  it("groups start times into days and slots, counting games once, two feeds' minute apart as one", () => {
+    const tomorrow = (hhmm: string) => new Date(Date.parse(ET(hhmm)) + 86_400_000).toISOString();
+    const items = [
+      { start: ET("19:00"), game: "a" },
+      { start: ET("19:00"), game: "a" },
+      { start: new Date(Date.parse(ET("19:00")) + 60_000).toISOString(), game: "b" },
+      { start: ET("19:30"), game: "c" },
+      { start: ET("22:00"), game: "d" },
+      { start: tomorrow("20:00"), game: "e" },
+      { start: "not a time", game: "f" },
+    ];
+    expect(slotsByDay(items, undefined, Date.parse(ET("18:00")))).toEqual([
+      { day: "Tonight", slots: [{ at: ET("19:00"), time: "7:00 PM", games: 2 }, { at: ET("19:30"), time: "7:30 PM", games: 1 }, { at: ET("22:00"), time: "10:00 PM", games: 1 }] },
+      { day: "Tomorrow, Thursday", slots: [{ at: tomorrow("20:00"), time: "8:00 PM", games: 1 }] },
+    ]);
+    // Before 4 PM it is "Today", and on a West Coast clock the same games are three hours earlier.
+    expect(slotsByDay(items, undefined, NOON)[0].day).toBe("Today");
+    expect(slotsByDay(items, "America/Los_Angeles", Date.parse(ET("21:00")))[0].slots[0].time).toBe("4:00 PM");
+  });
+
+  it("reads the games meant by the teams named, and never a player for a team", () => {
+    for (const [q, teams, each] of [
+      ["give me multiple props for the grizzlies game", ["grizzlies"], false],
+      ["give me a different line for the memphis game and the washington game", ["memphis", "washington"], true],
+      ["props for the knicks and nets games", ["knicks", "nets"], true],
+      ["3 props for the knicks and nets games", ["knicks", "nets"], false],
+      ["lakers vs celtics props", ["lakers", "celtics"], true],
+      ["spread for the denver game tomorrow", ["denver"], false],
+      ["props for the grizzlies", ["grizzlies"], false],
+    ] as const) {
+      const s = scopeSaid(q);
+      expect(s?.teams, q).toEqual(teams);
+      expect(s?.perGame, q).toBe(each);
+    }
+    for (const q of ["tonight's big game", "the late games", "a line for each of the 7 o'clock games", "what team is pj washington on"]) expect(scopeSaid(q)?.teams, q).toBeUndefined();
+  });
+
+  it("keeps to the named teams' games, and ignores a name that is no team playing", () => {
+    const games = [
+      { start: ET("19:00"), names: ["Cleveland Cavaliers", "Cleveland", "Memphis Grizzlies", "Memphis", "Grizzlies"] },
+      { start: ET("19:30"), names: ["Toronto", "Washington"] },
+      { start: ET("22:00"), names: ["LA Lakers", "Utah"] },
+    ];
+    const pick = (q: string) => {
+      const ok = matcher(scopeSaid(q), games, undefined, NOON);
+      return games.filter((g) => ok(g.start, g.names)).map((g) => g.names.at(-1));
+    };
+    expect(pick("props for the grizzlies game")).toEqual(["Grizzlies"]);
+    expect(pick("the memphis game and the washington game")).toEqual(["Grizzlies", "Washington"]);
+    expect(pick("the lakers game")).toEqual(["Utah"]);
+    // A team not playing is not a filter that empties the list.
+    expect(pick("the knicks game")).toHaveLength(3);
   });
 
   it("reads the time on the asker's own clock", () => {

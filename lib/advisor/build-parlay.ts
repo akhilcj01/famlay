@@ -238,8 +238,8 @@ export async function buildParlay(
       propGames.some((g) => Math.abs(Date.parse(g.start) - Date.parse(e.start)) <= 15 * 60_000 && [e.home, e.away].some((side) => g.teams.some((t) => t.length >= 4 && side.toLowerCase().includes(t))));
     boards.splice(0, boards.length, ...boards.filter((e) => !hasProp(e)));
     if (o.scope) {
-      const wanted = matcher(o.scope, boards.map((e) => e.start), o.tz ?? undefined, now);
-      boards.splice(0, boards.length, ...boards.filter((e) => wanted(e.start)));
+      const wanted = matcher(o.scope, boards.map((e) => ({ start: e.start, names: [e.home, e.away] })), o.tz ?? undefined, now);
+      boards.splice(0, boards.length, ...boards.filter((e) => wanted(e.start, [e.home, e.away])));
       inScope = boards.filter((e) => !e.live && Date.parse(e.start) > now).length;
     }
     // Spread the legs over the leagues asked for, then fill from whichever has more.

@@ -32,7 +32,7 @@ vi.mock("@/lib/books/feed", async () => {
 });
 
 import { buildParlay, cleanRequest, parlayStarts } from "@/lib/advisor/build-parlay";
-import { clip, shownParlayLegs } from "@/lib/advisor/ask";
+import { clip, factAsk, shownParlayLegs } from "@/lib/advisor/ask";
 import { scopeSaid } from "@/lib/advisor/slate-scope";
 
 describe("a parlay from certain games", () => {
@@ -200,5 +200,26 @@ describe("another parlay, asked for in the chat", () => {
   it("does not when the ask is just a parlay, or names New York", () => {
     expect(shownParlayLegs("give me a 3 leg parlay", history)).toEqual([]);
     expect(shownParlayLegs("new york knicks parlay", history)).toEqual([]);
+  });
+});
+
+describe("a plain fact about a player", () => {
+  it("is read however it is asked, with the player's name pulled out", () => {
+    for (const [q, name, fact] of [
+      ["what team is pj washington on", "pj washington", "team"],
+      ["which team does Cooper Flagg play for?", "Cooper Flagg", "team"],
+      ["who does AG play for", "AG", "team"],
+      ["where does wemby play", "wemby", "team"],
+      ["what's luka's team", "luka", "team"],
+      ["is aaron gordon playing tonight", "aaron gordon", "injury"],
+      ["is jokic out", "jokic", "injury"],
+      ["what's tatum's status", "tatum", "injury"],
+      ["when does lebron play next", "lebron", "next"],
+      ["what position does bam play", "bam", "position"],
+    ] as const)
+      expect(factAsk(q), q).toEqual({ name, fact });
+  });
+  it("is not confused with asking for picks, or about a game or a line", () => {
+    for (const q of ["give me props for the grizzlies game", "is it worth playing the over", "is the lakers game on tonight", "what team should I bet on", "jokic 25+ points", "is that line any good"]) expect(factAsk(q), q).toBeNull();
   });
 });

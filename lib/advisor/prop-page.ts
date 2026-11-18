@@ -2,7 +2,8 @@ import "server-only";
 import { PROP_SERIES, pricesFor, propPrices } from "@/lib/books/player-props";
 import { prisma } from "@/lib/db";
 import { BOX_LEAGUES, parseBox } from "@/lib/sports/box";
-import { fetchGameDetail, nextGameFor } from "@/lib/sports/feed";
+import { fetchGameDetail, nextGameFor, slateOn } from "@/lib/sports/feed";
+import { isTeamWord } from "@/lib/sports/game";
 import { SPANS, allowedLately, statValue, closestName, comparables, defenceTable, nameKey, periodLeft, quartersOf, resembles, spanValue, valueOf, type Comps, type Row } from "@/lib/sports/box-read";
 import { seasonRows, storeCoverage } from "@/lib/sports/box-store";
 import { findPlayer, findPlayerLoose, playerLog, type Player } from "@/lib/sports/players";
@@ -10,6 +11,7 @@ import { POSITION_NAMES } from "@/lib/sports/roster";
 import { depthOf, positionOf } from "@/lib/sports/roster-store";
 import { slateCandidates, withPositions, type Candidate } from "./prop-model";
 import { matcher, type SlateScope } from "./slate-scope";
+import { dayOfEvent } from "./learn";
 import { fullName, parseLog, propLabel, type LogGame, type NextGame, type PropAsk, type StatLog } from "./props";
 
 /**
@@ -175,7 +177,22 @@ export async function playerExtras(player: Player, stats: StatLog[], next: NextG
   return out;
 }
 
-export type TonightRow = { name: string; team: string; line: number; chance: number; hit: number; of: number; seasonHit: number; seasonOf: number; average: number };
+export type TonightRow = {
+  name: string;
+  team: string;
+  line: number;
+  chance: number;
+  hit: number;
+  of: number;
+  seasonHit: number;
+  seasonOf: number;
+  average: number;
+  /** His game: when it starts (ISO), who it is against and where, and which game it is. Absent when the game was not found. */
+  start?: string;
+  opp?: string;
+  home?: boolean;
+  game?: string;
+};
 
 export const TONIGHT_LEAGUES = Object.keys(BOX_LEAGUES);
 export const tonightStats = (league: string) => Object.keys(PROP_SERIES[league] ?? {}).filter((s) => s !== "doubleDouble" && s !== "tripleDouble");
@@ -190,7 +207,7 @@ export async function seasonStored(league: string): Promise<{ days: number; of: 
   return BOX_LEAGUES[league] ? storeCoverage(prisma, league) : { days: 0, of: 0, complete: true };
 }
 
-export async function tonightBoard(league: string, stat: string, now = Date.now(), /** The market chances a line may have to be listed. */ range: [number, number] = [0.2, 0.85]): Promise<TonightRow[]> {
+export async function tonightBoard(league: string, stat: string, now = Date.now(), /** The market chances a line may have to be listed. */ range: [number, number] = [0.2, 0.85], /** How many, best first: the page filters by start time before it cuts. */ limit = 40): Promise<TonightRow[]> {
   if (!BOX_LEAGUES[league]) return [];
   const [prices, rows] = await Promise.all([propPrices(league, stat, now), seasonRows(prisma, league, now).catch(() => [] as Row[])]);
   if (!prices.size || !rows.length) return [];
@@ -201,6 +218,12 @@ export async function tonightBoard(league: string, stat: string, now = Date.now(
   }
   const soonest = Math.min(...[...prices.values()].map((p) => Date.parse(p.closes)).filter(Number.isFinite));
   const need = league === "nfl" ? 5 : 8;
+  // Each player's game from the schedule, for its start time and opponent; one already under way is left out.
+  const slates = new Map<string, Promise<Awaited<ReturnType<typeof slateOn>>>>();
+  const gameOf = async (day: string, team: string) => {
+    if (!slates.has(day)) slates.set(day, slateOn(`${BOX_LEAGUES[league].sport}/${BOX_LEAGUES[league].path}`, day, now).catch(() => []));
+    return (await slates.get(day)!).find((g) => g.home.abbr === team || g.away.abbr === team) ?? null;
+  };
   const out: (TonightRow & { gap: number })[] = [];
   for (const [key, p] of prices) {
     // One slate at a time: the games that close within a day and a half of the first.
@@ -209,16 +232,20 @@ export async function tonightBoard(league: string, stat: string, now = Date.now(
     const values = games.map((r) => statValue(league, r.stats, stat)).filter((v): v is number => v != null);
     if (values.length < need) continue;
     const last = values.slice(0, 10);
+    const day = dayOfEvent(p.event) ?? new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.parse(p.closes) || now)).replace(/-/g, "");
+    const game = await gameOf(day, games[0].team);
+    if (game && game.state !== "pre") continue;
+    const where = game ? { start: game.start, opp: game.home.abbr === games[0].team ? game.away.abbr : game.home.abbr, home: game.home.abbr === games[0].team, game: game.id } : {};
     let best: (TonightRow & { gap: number }) | null = null;
     for (const r of p.rungs) {
       if (r.chance < range[0] || r.chance > range[1]) continue;
       const hit = last.filter((v) => v > r.line).length;
       const gap = hit / last.length - r.chance;
-      if (!best || gap > best.gap) best = { name: games[0].name, team: games[0].team, line: r.line, chance: r.chance, hit, of: last.length, seasonHit: values.filter((v) => v > r.line).length, seasonOf: values.length, average: Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 10) / 10, gap };
+      if (!best || gap > best.gap) best = { name: games[0].name, team: games[0].team, line: r.line, chance: r.chance, hit, of: last.length, seasonHit: values.filter((v) => v > r.line).length, seasonOf: values.length, average: Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 10) / 10, gap, ...where };
     }
     if (best) out.push(best);
   }
-  return out.sort((a, b) => b.gap - a.gap).slice(0, 40);
+  return out.sort((a, b) => b.gap - a.gap).slice(0, limit);
 }
 
 /** Words in a question that are never a player, though some are first names or surnames. */
@@ -228,6 +255,9 @@ const NOT_A_PLAYER = new Set("the and for his him her who how are was not can ge
  * The players a sentence names, from the stored games: a nickname, a full name, a surname, or the
  * first name of someone who plays real minutes. Where a name fits several, the one who plays most.
  */
+/** Words after a name that make it about the player: a stat, a number, a line. */
+const ABOUT_HIM = /^(?:'?s )?(?:\d|over\b|under\b|o\d|u\d|points?|pts|rebounds?|rebs?|boards|assists?|asts?|threes?|3s|3 pointers|blocks?|steals?|pra|double|triple|yards?|yds|tds?|touchdowns?|receptions?|catches|props?|line\b|lines\b|stats?|averag|minutes)/;
+
 export async function playersNamed(said: string, now = Date.now()): Promise<{ name: string; league: string; team: string }[]> {
   const words = said.toLowerCase().replace(/[’']/g, "").replace(/[^a-z ]/g, " ").split(/\s+/).filter(Boolean);
   if (!words.length) return [];
@@ -264,6 +294,9 @@ export async function playersNamed(said: string, now = Date.now()): Promise<{ na
     const nick = fullName(w);
     if (nick !== w && add(all.get(nameKey(nick)), [i])) continue;
     if (w.length < 3 || NOT_A_PLAYER.has(w)) continue;
+    // "The Washington game" is the Wizards, not P.J. Washington: a last name that is also a team's
+    // place or nickname only means the player when a stat or a number follows it.
+    if (isTeamWord(w) && !ABOUT_HIM.test(words.slice(i + 1, i + 3).join(" "))) continue;
     const players = [...all.values()];
     if (add(most(players.filter((p) => p.last === w)), [i])) continue;
     // A first name alone only for someone who plays a lot: "Luka", not every Josh.
@@ -346,7 +379,8 @@ export async function propPicks(
   const words = (o.said ?? "").toLowerCase().replace(/[^a-z' ]/g, " ").split(/\s+/).filter(Boolean);
   // A nickname ("dame", "greek freak") counts as the name it stands for.
   const nick = [...words, ...words.slice(1).map((w, k) => `${words[k]} ${w}`)].map((w) => fullName(w)).filter((n, k, all) => n.includes(" ") && all.indexOf(n) === k && n !== n.toLowerCase()).map(nameKey);
-  const lastNames = new Set(words.filter((w) => w.length >= 4 && !NOT_A_NAME.has(w)));
+  // A team's place or nickname ("washington", "memphis") is the team here, not a player with that last name.
+  const lastNames = new Set(words.filter((w, k) => w.length >= 4 && !NOT_A_NAME.has(w) && !(isTeamWord(w) && !ABOUT_HIM.test(words.slice(k + 1, k + 3).join(" ")))));
   const named = (name: string) => nick.includes(nameKey(name)) || lastNames.has(name.toLowerCase().replace(/[^a-z' ]/g, "").replace(/ (?:jr|sr|ii|iii|iv)$/, "").split(" ").slice(-1)[0]);
   const leagues = (o.league ? [o.league] : TONIGHT_LEAGUES).filter((l) => BOX_LEAGUES[l] && (!o.stat || PROP_SERIES[l]?.[o.stat]));
   const skip = new Set((o.skip ?? []).map(nameKey));
@@ -360,9 +394,9 @@ export async function propPicks(
     const weighed = await slateCandidates(league, stats, { now }).catch(() => [] as Candidate[]);
     const starts = [...new Set(weighed.map((r) => r.start))];
     allStarts.push(...starts);
-    const wanted = matcher(o.scope ?? null, starts, o.tz ?? undefined, now);
-    const all = weighed.filter((r) => wanted(r.start) && r.chance >= lo && r.chance <= hi && ROLE(r) && !skip.has(nameKey(r.name)) && !(style === "safer" && r.features.sit > 0)).sort((a, b) => score(b) - score(a));
-    const games = new Set(weighed.filter((r) => wanted(r.start)).map((r) => r.game)).size;
+    const wanted = matcher(o.scope ?? null, weighed.map((r) => ({ start: r.start, names: r.teams })), o.tz ?? undefined, now);
+    const all = weighed.filter((r) => wanted(r.start, r.teams) && r.chance >= lo && r.chance <= hi && ROLE(r) && !skip.has(nameKey(r.name)) && !(style === "safer" && r.features.sit > 0)).sort((a, b) => score(b) - score(a));
+    const games = new Set(weighed.filter((r) => wanted(r.start, r.teams)).map((r) => r.game)).size;
     // "A line for each game": one pick from every game in scope, however many that is.
     const perGame = !!o.scope?.perGame;
     const count = perGame ? Math.min(15, new Set(all.map((r) => r.game)).size) : o.count;
