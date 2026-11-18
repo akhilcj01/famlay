@@ -57,6 +57,7 @@ model User {
   rivalShares  RivalryShare[]   @relation("rivalShareOwner")
   rivalShared  RivalryShare[]   @relation("rivalShareFriend")
   lineUpdates  LineUpdate[]
+  tipsters     Tipster[]
   /// IANA timezone (e.g. "America/Chicago") for quiet hours; null falls back to America/New_York
   tz           String?
   /// Private. Calendar date of birth (midnight UTC) from the 18+ signup gate. null for accounts
@@ -619,4 +620,57 @@ model BoxDay {
   at     DateTime @default(now())
 
   @@id([league, day])
+}
+
+/// Every player line the app priced or picked, written down before the game and graded from the
+/// stored box scores the morning after (lib/advisor/calls.ts). The whole priced board ("board") is
+/// what the app learns from; Fam's own picks ("fam") and lines from people being tracked
+/// ("tip:<tipsterId>") are scored the same way, so each has an honest hit rate.
+model PropCall {
+  id        String    @id @default(cuid())
+  /// "board" | "fam" | "tip:<tipsterId>"
+  source    String
+  league    String
+  /// The game's Eastern day, "20261117"
+  day       String
+  name      String
+  team      String    @default("")
+  opp       String    @default("")
+  stat      String
+  /// Over this number: "20+" is 19.5
+  line      Float
+  under     Boolean   @default(false)
+  /// The market's chance when it was written down, and the app's own
+  market    Float?
+  estimate  Float?
+  /// JSON: what went into the estimate, so it can be worked out again with retuned weights
+  features  String    @default("{}")
+  /// OPEN | WON | LOST | VOID (did not play, or never graded)
+  status    String    @default("OPEN")
+  actual    Float?
+  createdAt DateTime  @default(now())
+  settledAt DateTime?
+
+  @@unique([source, day, name, stat, line, under])
+  @@index([status, day])
+  @@index([source, status])
+}
+
+/// Someone whose picks a user is tracking (a handle on X, a friend): their lines are PropCall rows
+/// with source "tip:<id>", graded like Fam's.
+model Tipster {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  handle    String
+  createdAt DateTime @default(now())
+
+  @@unique([userId, handle])
+}
+
+/// Small pieces of state the app keeps for itself: the tuned weights for player lines, the depth charts.
+model ModelState {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
 }

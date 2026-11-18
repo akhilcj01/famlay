@@ -29,6 +29,14 @@ export const valueOf = (t: Totals | undefined, stat: string): number | null => {
   return sum;
 };
 
+/**
+ * A stat from a stored line, for a league. A football box score only lists a player under the
+ * categories he did something in, so a back with no catches has no receiving numbers at all: for
+ * him that is 0, not unknown. Basketball lines carry every stat, so they read as they are.
+ */
+const NFL_ZERO: Totals = { passYards: 0, passTds: 0, completions: 0, interceptions: 0, rushYards: 0, rushAttempts: 0, rushTds: 0, recYards: 0, receptions: 0, recTds: 0, touchdowns: 0 };
+export const statValue = (league: string, t: Totals | undefined, stat: string): number | null => (league === "nfl" && t ? valueOf({ ...NFL_ZERO, ...t }, stat) : valueOf(t, stat));
+
 /** Parts of a game a line can be for. Halves are two quarters added. */
 export const SPANS: { key: string; label: string; periods: string[] }[] = [
   { key: "1", label: "1st quarter", periods: ["1"] },

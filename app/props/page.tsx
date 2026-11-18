@@ -11,6 +11,7 @@ import { prisma } from "@/lib/db";
 import { rateLimit } from "@/lib/ratelimit";
 import { BOX_LEAGUES } from "@/lib/sports/box";
 import { topUpBoxScores } from "@/lib/sports/box-store";
+import { depthOf, refreshDepth } from "@/lib/sports/roster-store";
 import { nextGameFor } from "@/lib/sports/feed";
 import { playerLog } from "@/lib/sports/players";
 import { cn } from "@/lib/util";
@@ -41,7 +42,11 @@ export default async function Props({ searchParams }: { searchParams: Promise<{ 
   const q = await searchParams;
   const said = (q.p ?? "").trim().slice(0, 60);
   // Last night's games are stored after this page has been sent, so nobody waits on them.
-  after(() => topUpBoxScores(prisma, 44_000));
+  // Depth charts too, the first time: the afternoon job keeps them fresh after that.
+  after(async () => {
+    await topUpBoxScores(prisma, 30_000);
+    for (const league of ["nba", "nfl"]) if (!(await depthOf(prisma, league))) await refreshDepth(prisma, league);
+  });
 
   let body: React.ReactNode;
   if (said) {
@@ -163,6 +168,9 @@ export default async function Props({ searchParams }: { searchParams: Promise<{ 
         </Link>
         <Link href="/props" aria-current="page" className="flex h-11 items-center rounded-full border border-ink bg-ink px-4 text-[15px] font-medium text-bg">
           Player props
+        </Link>
+        <Link href="/props/record" className="flex h-11 items-center rounded-full border border-line px-4 text-[15px] text-ink-2">
+          Record
         </Link>
       </nav>
       <form action="/props" className="mt-4 flex items-center gap-2" role="search">

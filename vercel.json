@@ -10,6 +10,14 @@
     {
       "path": "/api/cron/boxscores",
       "schedule": "0 11 * * *"
+    },
+    {
+      "path": "/api/cron/learn",
+      "schedule": "0 12 * * *"
+    },
+    {
+      "path": "/api/cron/lineups",
+      "schedule": "0 21 * * *"
     }
   ]
 }

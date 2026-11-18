@@ -43,6 +43,8 @@ Not free: prop prices from the sportsbooks themselves (DraftKings, FanDuel and t
 - Season-long tendencies ("teams score a touchdown 28% of the time from here"). The data is free (nflverse, NFL only) but has to be downloaded and summarised first.
 - Placing an order on Kalshi from the app. Waits on item 7.
 
+- Reading picks straight off X. X's terms forbid scraping, and its API is paid (pay-per-use, priced by the request, set by X). Free today: paste someone's picks on the Record page and the app grades them. Worth it once many people track the same handles.
+
 ## Not planned
 
 - Enterprise data (OpticOdds, Sportradar): reported at $1,000 to $10,000+ a month.

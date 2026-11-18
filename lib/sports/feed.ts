@@ -122,3 +122,9 @@ export async function slate(league: string, now = Date.now()): Promise<Game[]> {
   if (off() || priceOnly(league) || !leagueOf(league)) return [];
   return board(league, now).catch(() => [] as Game[]);
 }
+
+/** One league's games on one Eastern day ("20261117"), for knowing who a team plays that day. */
+export async function slateOn(league: string, day: string, now = Date.now()): Promise<Game[]> {
+  if (off() || priceOnly(league) || !leagueOf(league) || !/^\d{8}$/.test(day)) return [];
+  return board(league, now, day).catch(() => [] as Game[]);
+}
