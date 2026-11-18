@@ -2,9 +2,11 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { BooksGate } from "@/components/lines/BooksGate";
 import { LinesBoard, type BoardSection } from "@/components/lines/LinesBoard";
+import { ParlayBuilder } from "@/components/lines/ParlayBuilder";
+import type { ParlayLeague } from "@/lib/advisor/build-parlay";
 import { booksAccessOf, booksOf, getCurrentUser, regionOf } from "@/lib/auth";
 import { GAMBLING_HELP } from "@/lib/age";
-import { TODAY_LEAGUES, bookEvents, bookOddsAt, bookSports, booksOn, freeEvents } from "@/lib/books/feed";
+import { TODAY_LEAGUES, bookSports, booksOn, freeEvents, sportBoard } from "@/lib/books/feed";
 import { removePriceAlertAction, removeSlipAction, setBooksAction } from "@/app/actions";
 import { legStates, slipLegs, slipMoney, slipWorth } from "@/lib/books/slips";
 import { BOOK_NAMES, SPORT_KEYS, american, boardOf, localize, onlyBooks, valuePicks, type BoardEvent } from "@/lib/books/odds";
@@ -37,11 +39,13 @@ export default async function Lines({ searchParams }: { searchParams: Promise<{ 
   const league = chosen ? `books/${chosen.key}` : null;
   // Prices only from the books this user has. Where none of theirs has a price, the whole board is shown and says so.
   const mine = await booksOf(user.id);
-  const every = league && on ? boardOf(localize(await bookEvents(league), await regionOf(user.id))) : [];
+  const read = chosen && on ? await sportBoard(chosen.key) : null;
+  const every = read ? boardOf(localize(read.events, await regionOf(user.id))) : [];
   const kept = onlyBooks(every, mine);
   const events = kept.length ? kept : every;
   const noneOfMine = !!mine && every.length > 0 && !kept.length;
-  const at = league && events.length ? await bookOddsAt(league) : null;
+  const at = league && events.length ? (read?.at ?? null) : null;
+  const exchangeOnly = !!read && !read.full;
   const value = valuePicks(events);
   const alerts = on ? await prisma.priceAlert.findMany({ where: { userId: user.id, OR: [{ firedAt: null }, { firedAt: { gt: new Date(Date.now() - 2 * 86_400_000) } }] }, orderBy: { createdAt: "desc" }, take: 20 }) : [];
   // Slips the user logged, each valued from prices in hand (no odds are bought for this).
@@ -173,6 +177,7 @@ export default async function Lines({ searchParams }: { searchParams: Promise<{ 
               </ul>
             </section>
           )}
+          <ParlayBuilder key={chosen?.key ?? "today"} defaultLeague={chosen ? (PARLAY_OF[chosen.key] ?? null) : null} />
           {/* The main leagues in a row; the other sixty-odd sports behind one button, so the row is never a mile long. */}
           <nav aria-label="Sports" className="scroll-row -mx-4 mt-5 flex gap-2 px-4 pb-1 lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0">
             <Link href="/lines" aria-current={!chosen ? "page" : undefined} className={cn("chip shrink-0 whitespace-nowrap", !chosen ? "bg-ink text-bg" : "text-ink-2")}>
@@ -228,7 +233,7 @@ export default async function Lines({ searchParams }: { searchParams: Promise<{ 
                   <p className="mt-2 max-w-[60ch] text-[13px] leading-[1.45] text-ink-3">The best posted price against the middle of all the books. A gap like this is often gone in minutes, so check the price at the book.</p>
                 </section>
               )}
-              <LinesBoard key={chosen.key} single sections={[{ title: chosen.title, sportKey: chosen.key, full: true, note: noneOfMine ? "None of your books has a price here, so every book is shown" : asOf ? `${mine ? "Your books" : "Every book"}, prices as of ${asOf}` : null, events }]} />
+              <LinesBoard key={chosen.key} single sections={[{ title: chosen.title, sportKey: chosen.key, full: !exchangeOnly, note: exchangeOnly ? "Exchange prices, read just now. Sportsbook prices are refreshed a few times a day." : noneOfMine ? "None of your books has a price here, so every book is shown" : asOf ? `${mine ? "Your books" : "Every book"}, prices as of ${asOf}` : null, events }]} />
             </>
           )}
           <p className="mt-6 text-[13px] text-ink-3">{GAMBLING_HELP}</p>
@@ -237,6 +242,9 @@ export default async function Lines({ searchParams }: { searchParams: Promise<{ 
     </div>
   );
 }
+
+/** The parlay builder's league for a sport's board, so building from the NBA board starts with the NBA. */
+const PARLAY_OF: Record<string, ParlayLeague> = { basketball_nba: "nba", americanfootball_nfl: "nfl", icehockey_nhl: "nhl", americanfootball_ncaaf: "ncaaf", basketball_ncaab: "ncaab", baseball_mlb: "mlb", soccer_epl: "epl" };
 
 const easternDay = (ms: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date(ms));
 const MAX_SHOWN = 8;

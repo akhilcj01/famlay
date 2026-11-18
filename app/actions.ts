@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { LICENSED } from "@/lib/books/odds";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { booksAccessOf, burnPasswordCheck, createSession, destroySession, getCurrentUser, hashPassword, verifyPassword } from "@/lib/auth";
+import { booksAccessOf, booksOf, burnPasswordCheck, createSession, destroySession, getCurrentUser, hashPassword, regionOf, verifyPassword } from "@/lib/auth";
+import { buildParlay, cleanRequest, type ParlayRequest, type ReasonedParlay } from "@/lib/advisor/build-parlay";
 import { track } from "@/lib/analytics";
 import { safeActionError } from "@/lib/api";
 import { awardBadges } from "@/lib/badges";
@@ -740,7 +741,7 @@ export async function askAdvisorAction(input: { question: string; gameRef?: stri
     if (!user) return none("Sign in to ask.");
     await assertSameOrigin();
     const zTurn = z.object({ q: z.string().max(400), answer: z.string().max(2500), facts: z.array(z.string().max(600)).max(30), game: z.string().max(200).nullable() });
-    const p = z.object({ question: z.string().trim().min(3).max(400), gameRef: z.string().max(120).nullish(), history: z.array(zTurn).max(3).optional() }).safeParse(input);
+    const p = z.object({ question: z.string().trim().min(3).max(400), gameRef: z.string().max(120).nullish(), history: z.array(zTurn).max(6).optional() }).safeParse(input);
     if (!p.success) return none("Ask a question about a game, like: will the Chiefs score on this drive?");
     if ((await booksAccessOf(user.id)) !== "yes") return none("Sportsbook prices and advice are for people 21 and over.");
     const gate = await rateLimit(`advisor:${user.id}`, 6, 60_000);
@@ -748,6 +749,22 @@ export async function askAdvisorAction(input: { question: string; gameRef?: stri
     return await ask({ question: p.data.question, gameRef: p.data.gameRef ?? null, userId: user.id, history: p.data.history });
   } catch {
     return none("Something went wrong answering that. Try again.");
+  }
+}
+
+/** A parlay built to what the signed-in user asked for (leagues, game lines or props, legs, risk), each leg with its reasons. */
+export async function buildParlayAction(input: Partial<ParlayRequest>): Promise<{ ok: true; parlay: ReasonedParlay } | { ok: false; error: string }> {
+  try {
+    const user = await getCurrentUser();
+    if (!user) return { ok: false, error: "Sign in first." };
+    await assertSameOrigin();
+    if ((await booksAccessOf(user.id)) !== "yes") return { ok: false, error: "Sportsbook prices are for people 21 and over." };
+    const gate = await rateLimit(`parlay:${user.id}`, 8, 60_000);
+    if (!gate.ok) return { ok: false, error: "That is a lot of parlays. Give it a minute." };
+    const parlay = await buildParlay(cleanRequest(input), { region: await regionOf(user.id), books: await booksOf(user.id), log: true });
+    return { ok: true, parlay };
+  } catch {
+    return { ok: false, error: "Could not build that one. Try again." };
   }
 }
 

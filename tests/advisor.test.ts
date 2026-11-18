@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { factsFor, priceLines } from "@/lib/advisor/ask";
 import { situationLines, situationOf } from "@/lib/advisor/situation";
 import { parseOdds } from "@/lib/books/odds";
@@ -72,7 +72,11 @@ describe("the advisor's read of a game", () => {
   });
 
   it("gathers the score, the situation and the prices into one list of facts", () => {
+    // The prices belong to a game played on the 16th: read them on that day.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.parse("2026-11-16T19:00:00Z"));
     const facts = factsFor(GAME, FOOTBALL, EVENT);
+    vi.useRealTimers();
     expect(facts[0]).toBe("NFL: Chiefs at Bills, 2nd 5:00: Chiefs 7, Bills 3");
     expect(facts).toContain("Live win chance: Bills 42%, Chiefs 58%");
     expect(facts.some((f) => f.startsWith("Before the game: Bills 55% to win, total 47.5, Bills -1.5"))).toBe(true);
@@ -93,7 +97,7 @@ describe("the advisor's numbers come from the app", () => {
     { key: "totals", outcomes: [{ name: "Over", price: -110, point: 47.5 }, { name: "Under", price: -110, point: 47.5 }] },
     { key: "spreads", outcomes: [{ name: "Buffalo Bills", price: -110, point: -1.5 }, { name: "Kansas City Chiefs", price: k ? 135 : -110, point: 1.5 }] },
   ] })) }]);
-  const picks = boardOf(full)[0].picks;
+  const picks = boardOf(full, Date.parse("2026-11-16T12:00:00Z"))[0].picks;
   const pre: Game = { ...GAME, state: "pre", detail: "1:00 PM", liveHomeWin: null };
   const c = (q: string, g: Game = pre) => compute(q, g, picks);
 
@@ -395,5 +399,47 @@ describe("a conversation about player lines stays about them", () => {
   it("without that history, a parlay request is still the game-line builder's", async () => {
     const a = await ask({ question: "give me a safer parlay then", gameRef: null, userId: null });
     expect(a.game).not.toBe("2-leg player parlay");
+  });
+});
+
+import { legNamed, pointsBackTo } from "@/lib/advisor/ask";
+
+describe("Fam keeps track of who and what is being talked about", () => {
+  it("reads 'his' as the player the last answer was about", () => {
+    const h = [{ game: "Nikola Jokic, 25+ points" }];
+    expect(pointsBackTo("what about his rebounds", h)).toBe("Nikola Jokic");
+    expect(pointsBackTo("does he get 10 assists", h)).toBe("Nikola Jokic");
+    // No stat, or nobody to point back to: left alone.
+    expect(pointsBackTo("is he good", h)).toBeNull();
+    expect(pointsBackTo("what about his rebounds", [{ game: "3 NBA player props" }])).toBeNull();
+    expect(pointsBackTo("what about his rebounds", [])).toBeNull();
+  });
+
+  const legs = [
+    { kind: "game" as const, league: "NBA", title: "Philadelphia 76ers to win", game: "Philadelphia 76ers at Orlando Magic · Wed 7:00 PM", chance: 0.52, market: null, price: -108, book: "Kalshi", why: [] },
+    { kind: "game" as const, league: "NBA", title: "Denver Nuggets to win", game: "Boston Celtics at Denver Nuggets · Wed 9:00 PM", chance: 0.6, market: null, price: -150, book: "Kalshi", why: [] },
+    { kind: "game" as const, league: "NBA", title: "Over 235.5", game: "Memphis Grizzlies at Cleveland Cavaliers · Wed 7:00 PM", chance: 0.51, market: null, price: -104, book: "Kalshi", why: [] },
+  ];
+
+  it("finds the leg a message names, by team or by number", () => {
+    expect(legNamed("swap the denver leg for a player prop", legs)).toEqual([1]);
+    expect(legNamed("drop leg 3", legs)).toEqual([2]);
+    expect(legNamed("replace the last one with something safer", legs)).toEqual([2]);
+    expect(legNamed("swap the cleveland game", legs)).toEqual([2]);
+    expect(legNamed("swap one for a prop", legs)).toEqual([]);
+  });
+});
+
+import { bookNote } from "@/lib/advisor/ask";
+
+describe("Fam says which books it has", () => {
+  it("says it has no FanDuel player lines when asked for one", () => {
+    expect(bookNote("what is fanduel's line on jokic rebounds", { game: "Nikola Jokic, 12+ rebounds" })).toMatch(/^I don't have FanDuel's player lines/);
+    expect(bookNote("is the draftkings prop on Brunson good", { game: null })).toMatch(/DraftKings/);
+    expect(bookNote("prizepicks lebron points", { game: null })).toMatch(/PrizePicks/);
+  });
+  it("adds nothing for game lines, or when no book is named", () => {
+    expect(bookNote("best price on the Knicks at fanduel", { game: "Knicks at Raptors" })).toBeNull();
+    expect(bookNote("does jokic get 25 points", { game: "Nikola Jokic, 25+ points" })).toBeNull();
   });
 });

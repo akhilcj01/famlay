@@ -154,7 +154,7 @@ function defaultReasoning(p: VoiceBetParse, calc: ChanceCalc | null, hints: Pric
       parts.push(`No record was stated, so there is no edge to shrink or grow: ${list} leaves the chance even ${fmt6(evenChance(n))}. Add a record or set the chance by hand.`);
     } else if (hints.statedLine) parts.push(`The stated line is user-set. No record was stated, so each side of it is even ${fmt6(evenChance(n))}.`);
     else if (n > 2) parts.push(`No record was stated, so each side is 1/${n} = ${fmt6(evenChance(n))}.`);
-    else parts.push("No record or modifier was stated, so chance is even 0.500000.");
+    else parts.push("Nothing said so far gives either side an edge, so it starts at 50/50. Say who usually wins, or drag the line.");
   }
   if (p.followUp) parts.push(`Follow-up is required on ${p.followUp.slot}.`);
   return parts.join(" ");

@@ -245,7 +245,7 @@ Worked Laplace checks used in this set:
       "chance": 0.5,
       "chanceOn": "Akhil",
       "chanceSource": "even",
-      "reasoning": "Sides are Akhil (from me) and TJ. Game is to 11. No record or modifier was stated, so chance is even 0.500000.",
+      "reasoning": "Sides are Akhil (from me) and TJ. Game is to 11. Nothing said so far gives either side an edge, so it starts at 50/50. Say who usually wins, or drag the line.",
       "followUp": null
     }
   },
@@ -334,7 +334,7 @@ Worked Laplace checks used in this set:
       "chance": 0.5,
       "chanceOn": "Akhil",
       "chanceSource": "even",
-      "reasoning": "Burrito race moneyline, Akhil vs AJ. No record or modifier was stated, so chance is even 0.500000.",
+      "reasoning": "Burrito race moneyline, Akhil vs AJ. Nothing said so far gives either side an edge, so it starts at 50/50. Say who usually wins, or drag the line.",
       "followUp": null
     }
   },
@@ -470,7 +470,7 @@ Worked Laplace checks used in this set:
       "chance": 0.5,
       "chanceOn": "Akhil",
       "chanceSource": "even",
-      "reasoning": "18-hole golf moneyline, Akhil vs Rohan. No record or modifier was stated, so chance is even 0.500000. Combined-strokes O/U 165.5 may be offered from the catalog default but is not required.",
+      "reasoning": "18-hole golf moneyline, Akhil vs Rohan. Nothing said so far gives either side an edge, so it starts at 50/50. Say who usually wins, or drag the line. Combined-strokes O/U 165.5 may be offered from the catalog default but is not required.",
       "followUp": null
     }
   },
@@ -572,7 +572,7 @@ Worked Laplace checks used in this set:
       "chance": 0.5,
       "chanceOn": "AJ",
       "chanceSource": "even",
-      "reasoning": "Trivia first-to-5, AJ vs Maya. No record or modifier was stated, so chance is even 0.500000.",
+      "reasoning": "Trivia first-to-5, AJ vs Maya. Nothing said so far gives either side an edge, so it starts at 50/50. Say who usually wins, or drag the line.",
       "followUp": null
     }
   },

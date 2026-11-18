@@ -552,6 +552,12 @@ function findStake(text: string): VoiceStake | null {
     const cents = Math.round(Number(m[1] ?? m[3]) * 100 + Number(m[2] ?? 0));
     if (cents > 0) return { type: "CENTS", amount: Math.min(100000, cents) };
   }
+  // "We bet 20 that the Cavs win", "bet you 50 on it", "loser pays 10": a bare number staked is dollars.
+  m = /\b(?:bet|bets|betting|wager|put|puts)\s+(?:you\s+|him\s+|her\s+|them\s+)?\$?(\d{1,4})(?:\.(\d{2}))?\s+(?=(?:that|on|says|if|whether)\b)|\b(?:loser|losers|whoever loses)\s+(?:pays?|owes?|gives?)\s+(?:the winner\s+|me\s+|him\s+|her\s+)?\$?(\d{1,4})(?=\s*(?:$|[.,!;]|each\b|bucks\b|dollars\b))/i.exec(text);
+  if (m) {
+    const cents = Math.round(Number(m[1] ?? m[3]) * 100 + Number(m[2] ?? 0));
+    if (cents > 0) return { type: "CENTS", amount: Math.min(100000, cents) };
+  }
   m = new RegExp(String.raw`\b(?:loser|losers) (?:buys?|pays? for|owes?|gets?|covers?)\s+(?:the |a |${NUM}\s+)?(?:winner\s+)?(?:a |the )?(dinner|lunch|breakfast|brunch|meals?|drinks?|beers?|coffee|food|tacos|pizza|wings|burritos?)\b`, "i").exec(text);
   if (m) return { type: "MEALS", amount: Math.max(1, toNum(m[1]) ?? 1) };
   m = /\bfor (?:a |the )?(dinner|lunch|breakfast|a meal|drinks|a beer|coffee)\b/i.exec(text);
@@ -1373,7 +1379,7 @@ function buildLines(f: Facts): VoiceLine[] {
 
 // ---------------- follow-up + reasoning ----------------
 
-const EVEN = "No record or modifier was stated, so chance is even 0.500000.";
+const EVEN = "Nothing said so far gives either side an edge, so it starts at 50/50. Say who usually wins, or drag the line.";
 const ORDINAL = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh"];
 
 function followUpFor(f: Facts, lines: VoiceLine[], answered: boolean, n: Names): VoiceFollowUp | null {

@@ -379,7 +379,8 @@ describe("building a parlay", () => {
     expect(parlayAsk("build me a 3 leg parlay for tonight")).toEqual({ legs: 3, style: "balanced" });
     expect(parlayAsk("give me a safe two-leg parlay")).toEqual({ legs: 2, style: "safer" });
     expect(parlayAsk("longshot parlay please")).toEqual({ legs: 3, style: "longshot" });
-    expect(parlayAsk("a 9 leg parlay")).toEqual({ legs: 4, style: "balanced" });
+    expect(parlayAsk("a 9 leg parlay")).toEqual({ legs: 6, style: "balanced" });
+    expect(parlayAsk("five leg nba parlay")).toEqual({ legs: 5, style: "balanced" });
     expect(parlayAsk("do the Celtics win tonight?")).toBeNull();
   });
 });
@@ -431,5 +432,30 @@ describe("a parlay from a board with one book", () => {
     expect(buildParlays(board, { legs: 2, style: "longshot" })).toEqual([]);
     // Asked for three-book consensus outright, a one-book board has nothing.
     expect(buildParlays(board, { legs: 2, minBooks: 3 })).toEqual([]);
+  });
+});
+
+describe("a board never shows last night", () => {
+  const game = (start: string, updated: string) => ({
+    id: "old", commence_time: start, home_team: "Toronto Raptors", away_team: "New York Knicks",
+    bookmakers: [{ key: "kalshi", title: "Kalshi", last_update: updated, markets: [{ key: "h2h", outcomes: [{ name: "Toronto Raptors", price: 156 }, { name: "New York Knicks", price: -163 }] }] }],
+  });
+  const now = Date.parse("2026-11-18T16:40:00Z");
+
+  it("drops a game that started more than five hours ago", () => {
+    expect(boardOf(parseOdds([game("2026-11-18T00:30:00Z", "2026-11-17T20:45:00Z")]), now)).toEqual([]);
+  });
+
+  it("does not pass off an old exchange price as a live one", () => {
+    // Started twenty minutes ago; the only price is the exchange's from before the start.
+    expect(boardOf(parseOdds([game("2026-11-18T16:20:00Z", "2026-11-18T15:00:00Z")]), now)).toEqual([]);
+    // The same price read a minute ago is kept.
+    expect(boardOf(parseOdds([game("2026-11-18T16:20:00Z", "2026-11-18T16:39:00Z")]), now)).toHaveLength(1);
+  });
+
+  it("keeps a game still to start", () => {
+    const b = boardOf(parseOdds([game("2026-11-19T00:00:00Z", "2026-11-18T15:00:00Z")]), now);
+    expect(b).toHaveLength(1);
+    expect(b[0].live).toBe(false);
   });
 });

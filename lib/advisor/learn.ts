@@ -27,7 +27,11 @@ export type Features = {
 };
 export type Weights = { history: number; defence: number; mates: number; doubt: number };
 
-export const START: Weights = { history: 0.25, defence: 0.6, mates: 0.6, doubt: 0.3 };
+/**
+ * Small to begin with: the market already knows who is out and who the opponent is, so the app only
+ * leans on those a little until graded results say it should lean more.
+ */
+export const START: Weights = { history: 0.15, defence: 0.3, mates: 0.25, doubt: 0.3 };
 const GRID: Record<keyof Weights, number[]> = {
   history: [0, 0.1, 0.2, 0.3, 0.35, 0.4, 0.5, 0.6, 0.75, 0.9],
   defence: [0, 0.2, 0.4, 0.6, 0.8, 1, 1.3, 1.6],
@@ -41,13 +45,29 @@ const clampP = (p: number) => Math.min(0.99, Math.max(0.01, p));
 const logit = (p: number) => Math.log(clampP(p) / (1 - clampP(p)));
 const sigmoid = (z: number) => 1 / (1 + Math.exp(-z));
 
-/** The app's chance of the over. */
-export function estimate(f: Features, w: Weights = START): number {
+/**
+ * The app's chance of the over. `cap` is how far from the market it may land (in chance, 0.05 is
+ * five points): the market is hard to beat, so the app may only disagree with it by as much as its
+ * graded record has earned (trustCap). Fitting uses no cap, so the weights see the raw number.
+ */
+export function estimate(f: Features, w: Weights = START, cap = Infinity): number {
   const recent = (f.hit + 1) / (f.of + 2);
   const season = f.seasonOf ? (f.seasonHit + 1) / (f.seasonOf + 2) : recent;
   const history = (recent + season) / 2;
   const z = logit(f.m) + w.history * (logit(history) - logit(f.m)) + w.defence * f.def + w.mates * f.mates - w.doubt * f.sit;
-  return Math.round(Math.min(0.97, Math.max(0.03, sigmoid(z))) * 1000) / 1000;
+  const p = Math.min(f.m + cap, Math.max(f.m - cap, sigmoid(z)));
+  return Math.round(Math.min(0.97, Math.max(0.03, p)) * 1000) / 1000;
+}
+
+/**
+ * How far the app may move off the market, from its graded record: five points until enough lines
+ * are graded to judge it, three while it does worse than the market on them, and more only as a
+ * growing record shows it does better.
+ */
+export function trustCap(t: { n: number; loss: number; marketLoss: number } | null | undefined): number {
+  if (!t || t.n < MIN_TO_TUNE) return 0.05;
+  if (!(t.loss < t.marketLoss)) return 0.03;
+  return t.n < 500 ? 0.07 : 0.1;
 }
 
 export type Sample = { f: Features; won: boolean; under?: boolean };

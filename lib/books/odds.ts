@@ -370,17 +370,25 @@ export type BoardEvent = { id: string; start: string; live: boolean; home: strin
 
 const signedPoint = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n)}`;
 
+/** A game that started this long ago is over (overtime and extra innings included): it is never shown. */
+export const OVER_AFTER = 5 * 3_600_000;
+
 /** One sport's games laid out for the lines board: each side to win, the usual total, the usual spread. */
 export function boardOf(events: BookEvent[], now = Date.now()): BoardEvent[] {
   return events
     .filter((e) => e.books.length > 0)
+    .filter((e) => {
+      const t = Date.parse(e.start);
+      return !Number.isFinite(t) || t > now - OVER_AFTER;
+    })
     .map((e) => {
       const started = Date.parse(e.start);
       const live = Number.isFinite(started) && started <= now;
       // During a game a price a few minutes old is a different game's price. Only books that changed
-      // their prices in the last two minutes (the provider says when), and the exchange, are compared;
-      // otherwise a stale pre-game number looks like the bargain of the night.
-      if (live) e = { ...e, books: e.books.filter((b) => b.key === "kalshi" || b.updated == null || now - b.updated < LIVE_FRESH) };
+      // their prices in the last two minutes (the provider says when), and the exchange's quote read
+      // just now, are compared. The exchange's price inside an old sportsbook read gets no pass:
+      // otherwise last night's pre-game number shows as a live price.
+      if (live) e = { ...e, books: e.books.filter((b) => (b.key === "kalshi" && !!e.exchange) || b.updated == null || now - b.updated < LIVE_FRESH) };
       const picks: BoardPick[] = [];
       const add = (group: BoardPick["group"], sel: Selection, label: string, point: number | null) => {
         const prices = pricesFor(e, sel).filter((p) => sel.market === "h2h" || p.point === point);

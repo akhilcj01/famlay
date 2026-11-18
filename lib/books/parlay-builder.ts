@@ -95,9 +95,9 @@ export function buildParlays(board: BoardEvent[], opts: BuildOptions = {}): Buil
 export function parlayAsk(said: string): { legs: number; style: Style } | null {
   const t = said.toLowerCase();
   if (!/\bparlay|\bparlays|\bleg(?:s|ger)?\b|\bsame game\b/.test(t)) return null;
-  const words: Record<string, number> = { two: 2, three: 3, four: 4, five: 4, six: 4 };
+  const words: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6 };
   const m = /\b(\d|two|three|four|five|six)[\s-]*(?:leg|team|pick)/.exec(t);
   const legs = m ? (words[m[1]] ?? Number(m[1])) : 3;
   const style: Style = /\b(safe|safer|safest|likely|low risk|conservative|chalk|favorites?)\b/.test(t) ? "safer" : /\b(long ?shot|big payout|risky|lottery|underdogs?|plus money|high risk)\b/.test(t) ? "longshot" : "balanced";
-  return { legs: Math.min(4, Math.max(2, legs)), style };
+  return { legs: Math.min(6, Math.max(2, legs)), style };
 }

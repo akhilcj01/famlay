@@ -7,7 +7,7 @@ import { seasonRows } from "@/lib/sports/box-store";
 import { slateOn } from "@/lib/sports/feed";
 import { POSITION_NAMES, sitChance, type Injury } from "@/lib/sports/roster";
 import { depthOf, injuriesOf, positionOf, type Depth } from "@/lib/sports/roster-store";
-import { START, dayOfEvent, estimate, type Features, type Tuned, type Weights } from "./learn";
+import { START, dayOfEvent, estimate, trustCap, type Features, type Tuned, type Weights } from "./learn";
 
 /**
  * Every priced player line on the next slate, with what the app knows about it: his last ten and
@@ -104,12 +104,12 @@ function regulars(rows: Row[], team: string): Map<string, { name: string; games:
   return new Map([...mates].filter(([, m]) => m.games.size >= games.size * 0.4 && m.weight / m.games.size >= (byMinutes ? 18 : 25)));
 }
 
-export type SlateContext = { rows: Row[]; injuries: Injury[]; depth: Depth | null; weights: Weights };
+export type SlateContext = { rows: Row[]; injuries: Injury[]; depth: Depth | null; weights: Weights; /** How far the app's chance may sit from the market's (trustCap). */ cap?: number };
 
 /** Load what the candidates are built from. */
 export async function slateContext(league: string, now = Date.now()): Promise<SlateContext> {
   const [rows, injuries, depth, w] = await Promise.all([seasonRows(prisma, league, now).catch(() => [] as Row[]), injuriesOf(league, now).catch(() => [] as Injury[]), depthOf(prisma, league).catch(() => null), currentWeights()]);
-  return { rows: withPositions(rows, depth), injuries, depth, weights: w.weights };
+  return { rows: withPositions(rows, depth), injuries, depth, weights: w.weights, cap: trustCap(w.tuned) };
 }
 
 /**
@@ -123,6 +123,7 @@ export async function slateCandidates(league: string, stats: string[], o: { now?
   if (!BOX_LEAGUES[league]) return [];
   const ctx = o.ctx ?? (await slateContext(league, now));
   const { rows, injuries, depth, weights } = ctx;
+  const cap = ctx.cap ?? trustCap(null);
   if (!rows.length) return [];
   const byName = new Map<string, Row[]>();
   for (const r of rows) {
@@ -214,7 +215,7 @@ export async function slateCandidates(league: string, stats: string[], o: { now?
           stat,
           line: rung.line,
           chance: rung.chance,
-          estimate: estimate(features, weights),
+          estimate: estimate(features, weights, cap),
           hit: features.hit,
           of: features.of,
           seasonHit: features.seasonHit,

@@ -412,10 +412,11 @@ export function VoiceCreate({ me, friends, groups, initialText, autoParse, trans
           // Grows with what was said, then scrolls: there is no limit on how much can be typed or dictated.
           rows={parse ? Math.min(8, Math.max(2, Math.ceil(text.length / 44))) : Math.min(10, Math.max(4, Math.ceil(text.length / 24)))}
           style={{ outline: "none" }}
-          placeholder="What's the line?"
+          placeholder="Type the bet here…"
           className={cn(
-            "block w-full resize-none overflow-y-auto bg-transparent text-ink outline-none focus-visible:outline-none placeholder:text-ink transition-[font-size] duration-[var(--dur-3)] ease-[var(--ease-out)]",
-            parse ? "text-[15px] leading-[1.45] text-ink-2 placeholder:text-ink-3" : text.length > 220 ? "text-[17px] leading-[1.4]" : "text-[28px] leading-[1.18] tracking-[-0.025em]",
+            "block w-full resize-none overflow-y-auto bg-transparent text-ink outline-none focus-visible:outline-none transition-[font-size] duration-[var(--dur-3)] ease-[var(--ease-out)]",
+            // Before anything is read it is plainly a box to type in: a lighter prompt and an underline that firms up on focus.
+            parse ? "text-[15px] leading-[1.45] text-ink-2 placeholder:text-ink-3" : cn("rounded-none border-b border-line pb-2 placeholder:text-ink-3 focus:border-ink", text.length > 220 ? "text-[17px] leading-[1.4]" : "text-[28px] leading-[1.18] tracking-[-0.025em]"),
           )}
         />
         {!text && !parse && (
@@ -805,7 +806,7 @@ export function VoiceCreate({ me, friends, groups, initialText, autoParse, trans
               {!sending && <ArrowRightIcon size={16} aria-hidden />}
             </button>
           ) : (
-            !parse && <p className="text-[13px] leading-[1.4] text-ink-3">{listening ? "Listening. Tap to stop." : "Tap and say the bet, or type it above."}</p>
+            !parse && <p className="text-[13px] leading-[1.4] text-ink-3">{listening ? "Listening. Tap to stop." : "Tap and say the bet, or type it in the box above."}</p>
           )}
         </div>
       </div>

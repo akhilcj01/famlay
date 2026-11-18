@@ -107,6 +107,29 @@ export async function bookEvents(league: string, now = Date.now()): Promise<Book
   return parseOdds(json(await cached(sport, `/${sport}/odds?regions=${regions()}&markets=h2h,spreads,totals&oddsFormat=american&includeLinks=true`, oddsTtl(), true, now)));
 }
 
+/** A sportsbook read older than this is not shown as the board: the free exchange's prices are read instead. */
+export const BOARD_STALE = 2 * 3_600_000;
+
+/**
+ * One sport's board for the Lines tab: every book while the last read is recent (buying a fresh one
+ * when the budget allows), otherwise the free exchange's prices read now, so a board is never a day
+ * old. `full` is false when only the exchange's prices are shown; `at` is when the books were read.
+ */
+export async function sportBoard(sportKey: string, now = Date.now()): Promise<{ events: BookEvent[]; at: Date | null; full: boolean }> {
+  const league = `books/${sportKey}`;
+  const paid = await bookEvents(league, now);
+  const at = await bookOddsAt(league);
+  const upcoming = paid.some((e) => Date.parse(e.start) > now);
+  if (at && now - at.getTime() < BOARD_STALE && (upcoming || paid.length)) return { events: paid, at, full: true };
+  const path = Object.entries(SPORT_KEYS).find(([, k]) => k === sportKey)?.[0];
+  if (path) {
+    const free = await freeEvents(path, now).catch(() => ({ events: [] as BookEvent[], full: false }));
+    if (free.events.length) return { events: free.events, at: free.full ? at : null, full: free.full };
+  }
+  // No exchange listing for this sport: the old read, with anything finished or stale dropped by the board.
+  return { events: paid, at, full: true };
+}
+
 /** When the odds for a league were last read, for "prices as of". */
 export async function bookOddsAt(league: string): Promise<Date | null> {
   const sport = sportKeyOf(league);

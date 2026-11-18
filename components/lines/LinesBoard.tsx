@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { createPriceAlertAction, createSlipAction } from "@/app/actions";
 import { american, parlayOf, type BoardEvent, type BoardPick } from "@/lib/books/odds";
-import { buildParlays, legName, type Style } from "@/lib/books/parlay-builder";
+import { legName } from "@/lib/books/parlay-builder";
 import { cn } from "@/lib/util";
 
 /**
@@ -100,77 +100,11 @@ export function LinesBoard({ sections, single = false }: { sections: BoardSectio
       return [...cur.filter((x) => lineOf(x) !== lineOf(p.id)), p.id].slice(-8);
     });
 
-  // Parlays worth a look, built from this board.
-  const [wantLegs, setWantLegs] = useState(3);
-  const [style, setStyle] = useState<Style>("balanced");
-  const built = useMemo(() => buildParlays(events, { legs: wantLegs, style, take: 3 }), [events, wantLegs, style]);
   const best = parlay.books[0];
   const friendText = legs.length === 1 ? `${legs[0].pick.label}${legs[0].pick.group === "Winner" && legs[0].pick.label !== "Draw" ? ` beat ${legs[0].pick.label === legs[0].event.home ? legs[0].event.away : legs[0].event.home}` : ` in ${legs[0].event.away} at ${legs[0].event.home}`}` : "";
 
   return (
     <div className="pb-40 lg:pb-0">
-      {events.length > 1 && (
-        <details className="group mt-4 border-y border-line">
-          <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 text-[15px] font-medium text-ink [&::-webkit-details-marker]:hidden">
-            Build me a parlay
-            <span className="text-[13px] font-normal text-ink-3 group-open:hidden">Show</span>
-            <span className="hidden text-[13px] font-normal text-ink-3 group-open:inline">Hide</span>
-          </summary>
-          <section className="pb-4" aria-label="Build a parlay">
-            <p className="max-w-[60ch] text-[13px] leading-[1.45] text-ink-3">Legs from different games, each at a fair price or close to it, with the real chance the whole thing hits.</p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              {[2, 3, 4].map((k) => (
-                <button key={k} type="button" aria-pressed={wantLegs === k} onClick={() => setWantLegs(k)} className={cn("chip", wantLegs === k ? "bg-ink text-bg" : "text-ink-2")}>
-                  {k} legs
-                </button>
-              ))}
-              {(["safer", "balanced", "longshot"] as Style[]).map((x) => (
-                <button key={x} type="button" aria-pressed={style === x} onClick={() => setStyle(x)} className={cn("chip", style === x ? "bg-ink text-bg" : "text-ink-2")}>
-                  {x === "safer" ? "Safer" : x === "balanced" ? "Balanced" : "Longshot"}
-                </button>
-              ))}
-            </div>
-            {built.length === 0 ? (
-              <p className="mt-3 text-[13px] text-ink-2">Nothing fits right now: no book is paying a fair price on {wantLegs} such legs. Try fewer legs or another style{single ? "" : ", or open one sport for every book's prices"}.</p>
-            ) : (
-              <ul className="mt-1 divide-y divide-line">
-                {built.map((p) => (
-                  <li key={`${p.book}:${p.legs.map((l) => l.pick.id).join("|")}`} className="py-3">
-                    <div className="flex items-end justify-between gap-3">
-                      <div>
-                        <p className="font-score text-[28px] leading-none text-ink">{pct(p.chance)}</p>
-                        <p className="mt-1 text-[13px] text-ink-3">chance to hit</p>
-                      </div>
-                      <div className="text-right">
-                        <p className="font-score text-[22px] leading-none text-ink">{american(p.price)}</p>
-                        <p className={cn("mt-1 text-[13px]", p.edge >= 0.02 ? "text-yes" : "text-ink-3")}>
-                          {p.title} · {Math.abs(p.edge) < 0.005 ? "fair" : `${Math.round(Math.abs(p.edge) * 100)}% ${p.edge > 0 ? "over" : "under"} fair`}
-                        </p>
-                      </div>
-                    </div>
-                    <ul className="mt-2 space-y-1 text-[13px] text-ink-2">
-                      {p.legs.map((l) => (
-                        <li key={l.pick.id} className="flex justify-between gap-3">
-                          <span className="min-w-0 truncate">
-                            {legName(l.pick)} <span className="text-ink-3">· {l.event.away} {sectionOf.get(l.event.id)?.full ? "at" : "vs"} {l.event.home}</span>
-                          </span>
-                          <span className="shrink-0">
-                            {american(l.price)} · {pct(l.pick.fair ?? 0)}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                    <button type="button" onClick={() => { setPicked(p.legs.map((l) => l.pick.id)); setOpen(true); }} className="press mt-2 flex h-11 items-center rounded-full border border-line px-4 text-[13px] text-ink">
-                      Put it on the slip
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <p className="mt-2 max-w-[60ch] text-[13px] leading-[1.45] text-ink-3">The chance comes from the middle of the posted prices with the margin taken out. It is a fair estimate, not a prediction, and most parlays lose.</p>
-          </section>
-        </details>
-      )}
       {sections.map((sec) => (
         <section key={sec.sportKey} aria-label={`${sec.title} games`} className="mt-6">
           <div className="flex items-baseline justify-between gap-3">

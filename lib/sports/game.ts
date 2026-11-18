@@ -484,6 +484,17 @@ const HINTS: [string, RegExp][] = Object.entries(NAMES).map(([league, names]) =>
   NICKNAMES.push(...words.filter((w) => w.length >= 4 && !LEAGUE_WORDS.test(w)));
   return [league, new RegExp(`(?<![a-z0-9])(?:${words.map((w) => w.replace(/ /g, "\\s+")).join("|")})(?![a-z0-9])`)];
 });
+/**
+ * The pro team nicknames a sentence names ("knicks", "raptors"), in the order said: for telling a bet
+ * on a real game that is not on the schedule from a bet between friends. Money ("20 bucks") is not a team.
+ */
+export function teamNamesSaid(text: string): string[] {
+  const t = spoken(plain(text));
+  // Names that are also everyday words are left out: "heat", "magic", "jazz", "kings", "wild", "stars", "giants" and the like.
+  const COMMON = new Set(["heat", "magic", "jazz", "kings", "wild", "stars", "giants", "jets", "suns", "blues", "rays", "reds", "twins", "royals", "nets", "thunder", "lightning", "wolves", "nice", "lens", "inter", "athletic", "crew"]);
+  const found = NICKNAMES.filter((n) => !COMMON.has(n)).map((n) => ({ n, at: t.search(new RegExp(`(?<![a-z0-9])${n.replace(/ /g, "\\s+")}(?![a-z0-9])`)) })).filter((x) => x.at >= 0);
+  return [...new Set(found.sort((a, b) => a.at - b.at).map((x) => x.n))];
+}
 const COLLEGE = /(?<![a-z0-9])(college|ncaa|cfb|cbb|march madness|bowl game|sec|big ten|big 12|acc)(?![a-z0-9])/;
 const RESULT = /(?<![a-z0-9])(wins?|beats?|covers?|upsets?|over|vs|versus|against|at)(?![a-z0-9])/;
 

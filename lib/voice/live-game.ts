@@ -1,5 +1,5 @@
 import { mathReprice, type LiveMarket } from "../live-math";
-import { VIDEO_GAME, encodeRef, leagueOf, matchGame, matchup, readingOf, scoreLine, type Game, type GameMatch } from "../sports/game";
+import { VIDEO_GAME, encodeRef, leagueOf, matchGame, matchup, readingOf, scoreLine, spoken, type Game, type GameMatch } from "../sports/game";
 import { above } from "../books/kalshi";
 import { wholePcts } from "../odds/american";
 import { round6 } from "./odds";
@@ -79,7 +79,8 @@ const two = (a: string, b: string, p: number) => [
 export function ticketForGame(i: LinkInput, match: GameMatch, game: Game): VoiceBetParse | null {
   const league = leagueOf(game.league);
   if (!league) return null;
-  const text = plain(i.text);
+  // "Cavs" is the Cavaliers and "20 bucks" is money, so the team the bet is about is read right.
+  const text = spoken(plain(i.text));
   // Names come from the schedule (the single-game page has fewer of them); state from `game`.
   const home = { ...match.game.home, score: game.home.score };
   const away = { ...match.game.away, score: game.away.score };
@@ -117,13 +118,15 @@ export function ticketForGame(i: LinkInput, match: GameMatch, game: Game): Voice
   }
   // What the user asked for by number comes before the posted lines, and is theirs (not "suggested").
   const raw = i.text.toLowerCase();
-  const by = /\bby\s+(?:at least\s+|more than\s+)?(\d{1,2}(?:\.5)?)(?![\d.])/.exec(raw);
+  const by = /\bby\s+(at least\s+|more than\s+|over\s+)?(\d{1,2}(?:\.5)?)(?![\d.])/.exec(raw);
   const ou = /\b(over|under)\s+(\d{1,3}(?:\.5)?)(?![\d.])/.exec(raw);
   const asked: VoiceLine[] = [];
   if (by && !draws) {
-    const n = Number(by[1]);
-    const h = Number.isInteger(n) ? n - 0.5 : n;
-    asked.push({ market_type: "spread", label: `${A.short} by ${n} or more`, line: -h, line_on: A.short, unit, sides: two(`${A.short} ${signed(-h)}`, `${B.short} ${signed(h)}`, 0.5) });
+    const n = Number(by[2]);
+    // "By more than 5" is 6 or more (gives 5.5); "by 5" and "by at least 5" are 5 or more (gives 4.5).
+    const more = /more than|over/.test(by[1] ?? "");
+    const h = Number.isInteger(n) ? (more ? n + 0.5 : n - 0.5) : n;
+    asked.push({ market_type: "spread", label: Number.isInteger(n) ? `${A.short} by ${more ? `more than ${n}` : `${n} or more`}` : `${A.short} by more than ${n}`, line: -h, line_on: A.short, unit, sides: two(`${A.short} ${signed(-h)}`, `${B.short} ${signed(h)}`, 0.5) });
   }
   if (ou) {
     const n = Number(ou[2]);

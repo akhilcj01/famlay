@@ -8,10 +8,11 @@ import { clampLean, logPrediction, recordSummary, trustLean } from "./record";
 import { asCall, logCalls, propReport } from "./calls";
 import { liveFacts, liveGames, livePlain } from "./live";
 import { currentWeights } from "./prop-model";
-import { buildParlays, legName, parlayAsk } from "../books/parlay-builder";
+import { legName, parlayAsk } from "../books/parlay-builder";
 import { SPORT_KEYS, american, boardOf, onlyBooks, valuePicks, type BoardEvent, type BoardPick, type BookEvent } from "../books/odds";
 import { TODAY_LEAGUES, currentSports, freeEvents } from "../books/feed";
-import { booksOf } from "../auth";
+import { booksOf, regionOf } from "../auth";
+import { buildParlay, cleanRequest, legsFromFacts, parlayText, type ParlayLeague, type ReasonedLeg } from "./build-parlay";
 import { lineFor, liveLine, matchupFacts, playerExtras, playersNamed, propParlay, propPicks, seasonStored, tonightBoard, type ParlayLeg } from "./prop-page";
 import { nameKey, restFrom, valueOf } from "../sports/box-read";
 import { fetchGameDetail, gamesFor, nextGameFor } from "../sports/feed";
@@ -710,33 +711,151 @@ async function followUp(question: string, history: Turn[], userId?: string | nul
   return { ...base, answer: plainAnswer, source: "facts" };
 }
 
-async function parlayAdvice(question: string, mine: Set<string> | null = null): Promise<Advice | null> {
+/** The parlay builder's leagues named in a question ("nba and nhl parlay"); none named means tonight's big three. */
+const PARLAY_WORDS: [RegExp, ParlayLeague][] = [
+  [/\b(college football|cfb|ncaaf)\b/, "ncaaf"],
+  [/\b(college basketball|college hoops|cbb|ncaab)\b/, "ncaab"],
+  [/\bnfl\b|(?<!college )\bfootball\b/, "nfl"],
+  [/\bnba\b|(?<!college )\bbasketball\b/, "nba"],
+  [/\b(nhl|hockey)\b/, "nhl"],
+  [/\b(mlb|baseball)\b/, "mlb"],
+  [/\b(epl|premier league|soccer)\b/, "epl"],
+];
+
+/**
+ * A parlay asked for in words: the same builder as the Lines tab, for the leagues named (or tonight's
+ * NBA, NFL and NHL), game lines unless props are asked for too, and every leg with why it is there.
+ */
+async function parlayAdvice(question: string, mine: Set<string> | null = null, userId?: string | null): Promise<Advice | null> {
   const want = parlayAsk(question);
   if (!want) return null;
-  const { board, otherDays } = await boardFor(question, mine);
-  const [best, ...others] = buildParlays(board, { ...want, take: 3 });
-  if (!best) {
-    return { game: "Parlay", live: false, answer: board.length ? `I could not find ${want.legs} legs right now where one book is paying a fair price or better on each. Try fewer legs, another style, or open another sport on the Lines page.` : "I do not have current prices in hand to build one. Open a sport on the Lines page, then ask again.", chance: null, read: null, facts: [], source: "facts" };
+  const t = question.toLowerCase();
+  const leagues = PARLAY_WORDS.filter(([re]) => re.test(t)).map(([, k]) => k);
+  const kind = /\bprops?\b|\bplayers?\b/.test(t) ? (/\b(game lines?|spreads?|moneylines?|totals?|mix|both)\b/.test(t) ? "both" : "props") : "games";
+  const built = await buildParlay(cleanRequest({ leagues: leagues.length ? leagues : ["nba", "nfl", "nhl"], kind, legs: want.legs, style: want.style }), { books: mine, region: userId ? await regionOf(userId).catch(() => null) : null, log: true });
+  if (!built.legs.length) return { game: "Parlay", live: false, answer: built.notes.join(" ") || "Nothing fits that right now. Try another league or fewer legs.", chance: null, read: null, facts: [], source: "facts" };
+  const intro = `${built.legs.length} legs${leagues.length ? "" : " from the next NBA, NFL and NHL games"}, ${want.style === "safer" ? "on the safer side" : want.style === "longshot" ? "as a longshot" : "balanced"}. Ask me to swap or drop any of them.`;
+  const out = parlayText(built.legs, intro, built.notes);
+  return { game: `${built.legs.length}-leg parlay`, live: false, answer: out.answer, chance: out.chance, read: null, facts: out.facts, source: "facts" };
+}
+
+const SWAP = /\b(swap|replace|switch|change|sub(?:stitute)?)\b/i;
+const LEAGUE_KEY: Record<string, ParlayLeague> = { NBA: "nba", NFL: "nfl", NHL: "nhl", "College football": "ncaaf", "College basketball": "ncaab", MLB: "mlb", "Premier League": "epl" };
+
+/** Which of these legs a message names: by a team or player word in it ("the Denver leg"), or its number ("leg 2"). */
+export function legNamed(question: string, legs: ReasonedLeg[]): number[] {
+  const t = question.toLowerCase();
+  const num = /\b(?:leg|pick) ?(\d)\b|\b(first|second|third|fourth|fifth|sixth|last)\b(?: leg| one| pick)/.exec(t);
+  if (num) {
+    const k = num[1] ? Number(num[1]) - 1 : num[2] === "last" ? legs.length - 1 : ["first", "second", "third", "fourth", "fifth", "sixth"].indexOf(num[2]);
+    return k >= 0 && k < legs.length ? [k] : [];
   }
-  // Its own suggestions are scored too.
-  const sportOf = new Map((await currentSports()).map((x) => [x.id, x.sport] as const));
-  const legs = best.legs.flatMap((l): SlipLeg[] => {
-    const sport = sportOf.get(l.event.id);
-    const m = /^[^:]+:(h2h|spreads|totals):(home|away|draw|over|under)$/.exec(l.pick.id);
-    return sport && m ? [{ sport, eventId: l.event.id, pickId: l.pick.id, market: m[1] as SlipLeg["market"], side: m[2] as SlipLeg["side"], point: l.pick.point, label: legName(l.pick), home: l.event.home, away: l.event.away, start: l.event.start, price: l.price }] : [];
-  });
-  if (legs.length === best.legs.length) void logPrediction(prisma, { kind: "parlay", legs, label: best.legs.map((l) => legName(l.pick)).join(" + "), market: best.chance, read: best.edge >= 0.03 ? "good price" : best.edge <= -0.03 ? "poor price" : "about fair" });
-  const over = Math.round(best.edge * 100);
-  const facts = [
-    ...best.legs.map((l) => `${legName(l.pick)} (${l.event.away} at ${l.event.home}): ${best.title} pays ${american(l.price)}, true chance about ${pct(l.pick.fair as number)}`),
-    ...others.map((o) => `Next best: ${o.legs.map((l) => legName(l.pick)).join(" + ")} at ${o.title}, ${american(o.price)}, hits about ${pct(o.chance)}`),
-  ];
-  const answer = `${otherDays ? OTHER_DAYS : ""}${best.legs.map((l) => legName(l.pick)).join(" + ")} at ${best.title} pays ${american(best.price)} and hits about ${pct(best.chance)} of the time. That is ${over > 0 ? `about ${over}% more than its true chance is worth` : over < 0 ? `about ${-over}% less than its true chance is worth` : "about what its true chance is worth"}. Each leg is from a different game, at a price within a couple of percent of what the books' own numbers say is fair. Most parlays lose: this one misses about ${pct(1 - best.chance)} of the time.`;
-  return { game: `${best.legs.length}-leg parlay`, live: false, answer, chance: best.chance, read: best.edge >= 0.03 ? "good price" : best.edge <= -0.03 ? "poor price" : "about fair", facts, source: "facts" };
+  const words = new Set(t.replace(/[^a-z ]/g, " ").split(/\s+/).filter((w) => w.length >= 4));
+  const hit = (l: ReasonedLeg) => {
+    // The leg's own side (team or player) first; the game's other team only when nothing else matches.
+    const own = l.title.toLowerCase().replace(/[^a-z ]/g, " ").split(/\s+/).filter((w) => w.length >= 4 && !["over", "under", "points", "rebounds", "assists", "threes", "yards"].includes(w));
+    return own.some((w) => words.has(w));
+  };
+  const own = legs.flatMap((l, k) => (hit(l) ? [k] : []));
+  if (own.length) return own;
+  return legs.flatMap((l, k) => (l.game.toLowerCase().replace(/[^a-z ]/g, " ").split(/\s+/).some((w) => w.length >= 4 && words.has(w)) ? [k] : []));
+}
+
+/**
+ * "Swap the Denver leg for a player prop", "drop leg 2", "replace Brunson with something safer": the
+ * parlay from the last turn changed as asked, the other legs kept as they were.
+ */
+async function editParlay(question: string, history: Turn[], userId?: string | null): Promise<Advice | null> {
+  const prior = [...history].reverse().find((t) => /-leg parlay$/.test(t.game ?? ""));
+  if (!prior) return null;
+  const legs = legsFromFacts(prior.facts);
+  if (legs.length < 2) return null;
+  const drop = DROP.test(question) && !SWAP.test(question);
+  if (!drop && !SWAP.test(question)) return null;
+  const which = legNamed(question, legs);
+  const ask = (answer: string): Advice => ({ game: prior.game, live: false, answer, chance: null, read: null, facts: prior.facts, source: "facts" });
+  if (!which.length) return ask(`Which leg? ${legs.map((l, k) => `${k + 1}: ${l.title}`).join(", ")}. Say "swap leg 2 for a player prop" or "drop the ${legs[0].title.split(" ")[0]} leg".`);
+  if (which.length > 1) return ask(`That matches more than one leg (${which.map((k) => legs[k].title).join(" and ")}). Say which by number, like "swap leg ${which[0] + 1}".`);
+  const k = which[0];
+  const gone = legs[k];
+  if (drop) {
+    const left = legs.filter((_, j) => j !== k);
+    const out = parlayText(left, `Without ${gone.title}, it is ${left.length} ${left.length === 1 ? "leg" : "legs"}:`);
+    return { game: `${left.length}-leg parlay`, live: false, answer: out.answer, chance: out.chance, read: null, facts: out.facts, source: "facts" };
+  }
+  const t = question.toLowerCase();
+  const wantProp = /\b(props?|players?)\b/.test(t);
+  const style = /\b(safe|safer|safest|likely)\b/.test(t) ? "safer" : /\b(long ?shot|risky|bigger|underdog)\b/.test(t) ? "longshot" : "balanced";
+  const named = PARLAY_WORDS.filter(([re]) => re.test(t)).map(([, l]) => l);
+  const here = LEAGUE_KEY[gone.league];
+  const leagues: ParlayLeague[] = named.length ? named : wantProp ? [here === "nfl" ? "nfl" : "nba"] : here ? [here] : ["nba"];
+  const mine = await booksOf(userId).catch(() => null);
+  // A few candidates, then the first that is not already in the parlay or in the same game as a kept leg.
+  const fresh = await buildParlay(cleanRequest({ leagues, kind: wantProp ? "props" : "games", legs: 6, style }), { books: mine, region: userId ? await regionOf(userId).catch(() => null) : null, log: wantProp });
+  const kept = legs.filter((_, j) => j !== k);
+  const games = new Set(kept.map((l) => l.game));
+  const swap = fresh.legs.find((l) => l.title !== gone.title && !kept.some((x) => x.title === l.title) && !games.has(l.game));
+  if (!swap) return ask(`I could not find a ${wantProp ? "player prop" : "line"} to put in for ${gone.title} right now${wantProp && !["nba", "nfl"].includes(leagues[0]) ? " (player props are NBA and NFL only for now)" : ""}. The parlay is unchanged.`);
+  const next = [...legs.slice(0, k), swap, ...legs.slice(k + 1)];
+  const out = parlayText(next, `Swapped ${gone.title} for ${swap.title}. The other ${kept.length} ${kept.length === 1 ? "leg is" : "legs are"} as they were:`);
+  return { game: `${next.length}-leg parlay`, live: false, answer: out.answer, chance: out.chance, read: null, facts: out.facts, source: "facts" };
+}
+
+
+/**
+ * The player "he", "him" or "his" points back to: the one the last single-player answer was about
+ * ("Nikola Jokic, 25+ points"). Only when the message names a stat and no one else, so "what about his
+ * rebounds" is Jokic's rebounds, and a message with a name of its own is left alone.
+ */
+export function pointsBackTo(question: string, history: { game: string | null }[] | undefined): string | null {
+  if (!history?.length || !/\b(he|him|his|he's|hes)\b/i.test(question) || !statSaid(question)) return null;
+  for (const t of [...history].reverse()) {
+    const m = /^([A-Z][A-Za-z.'\- ]{2,40}?), (?:\d+\+|over|under|double|triple)/.exec(t.game ?? "");
+    if (m) return m[1];
+    if (/parlay|player props/i.test(t.game ?? "")) return null;
+  }
+  return null;
+}
+
+/** Sportsbooks people name, as the app writes them. */
+const BOOKS_SAID: [RegExp, string][] = [
+  [/\b(?:fan ?duel|fd)\b/i, "FanDuel"],
+  [/\b(?:draft ?kings|dk)\b/i, "DraftKings"],
+  [/\b(?:bet ?mgm|mgm)\b/i, "BetMGM"],
+  [/\bcaesars?\b/i, "Caesars"],
+  [/\bespn ?bet\b/i, "ESPN BET"],
+  [/\bfanatics\b/i, "Fanatics"],
+  [/\bbet ?rivers\b/i, "BetRivers"],
+  [/\bhard ?rock\b/i, "Hard Rock Bet"],
+  [/\bprize ?picks\b/i, "PrizePicks"],
+  [/\bunderdog(?: fantasy)?\b(?=.*\b(?:pick|line|prop|app)s?\b)/i, "Underdog"],
+  [/\bsleeper\b/i, "Sleeper"],
+];
+
+/**
+ * When someone asks for a particular book's player line, say first what the app has: player prop
+ * prices come from the Kalshi exchange only, so that book's number and price may differ. Game lines
+ * from the big books are covered and need no note.
+ */
+export function bookNote(question: string, a: Pick<Advice, "game">): string | null {
+  const hit = BOOKS_SAID.find(([re]) => re.test(question));
+  if (!hit) return null;
+  const aboutPlayers = /, (?:\d+\+|over|under|double|triple)|player props|-leg parlay/i.test(a.game ?? "") || /\b(?:props?|points|rebounds|assists|threes|yards|receptions|touchdowns?|strikeouts|shots|saves)\b/i.test(question);
+  if (!aboutPlayers) return null;
+  return `I don't have ${hit[1]}'s player lines. Player prop prices here come from the Kalshi exchange, so ${hit[1]}'s number and price can be different. Check it in the app before you bet.`;
 }
 
 export async function ask(i: AskInput): Promise<Advice> {
-  const question = i.question.replace(/\s+/g, " ").trim().slice(0, 400);
+  const a = await answer(i);
+  const note = bookNote(i.question, a);
+  return note ? { ...a, answer: `${note}\n\n${a.answer}` } : a;
+}
+
+async function answer(i: AskInput): Promise<Advice> {
+  const said = i.question.replace(/\s+/g, " ").trim().slice(0, 400);
+  const who = i.gameRef ? null : pointsBackTo(said, i.history);
+  // "What about his rebounds" becomes "what about Nikola Jokic rebounds": a fresh look at that line, not a rereading of the last answer.
+  const question = who ? said.replace(/\b(?:he's|hes|his|him|he)\b/gi, (w) => (/^his$/i.test(w) ? who : w.toLowerCase().startsWith("he'") || /^hes$/i.test(w) ? `${who} is` : who)) : said;
   const plainly = (answer: string): Advice => ({ game: null, live: false, answer, chance: null, read: null, facts: [], source: "facts" });
   // Someone trying to win back what they lost gets told to stop, not a pick.
   if (CHASING.test(question)) return plainly(CHASING_ANSWER);
@@ -749,6 +868,11 @@ export async function ask(i: AskInput): Promise<Advice> {
   if (!i.gameRef && LIVE_ASK.test(question) && !propAsk(question) && !propLegs(question).length && (saidLive || !i.history?.length)) {
     const live = await liveAdvice(question, i.userId, saidLive).catch(() => null);
     if (live) return live;
+  }
+  // "Swap the Denver leg for a player prop", "drop leg 2": the parlay just built, changed as asked.
+  if (!i.gameRef && i.history?.length && (SWAP.test(question) || DROP.test(question))) {
+    const edited = await editParlay(question, i.history, i.userId).catch(() => null);
+    if (edited) return edited;
   }
   // A question about the last answer is answered from that answer, unless it names a new line of its own.
   const prior = i.history?.length ? i.history[i.history.length - 1] : null;
@@ -794,7 +918,7 @@ export async function ask(i: AskInput): Promise<Advice> {
   const picked = i.gameRef ? null : await propParlayAdvice(question, i.userId).catch(() => null);
   if (picked) return picked;
   const mine = await booksOf(i.userId).catch(() => null);
-  const parlay = await parlayAdvice(question, mine).catch(() => null);
+  const parlay = await parlayAdvice(question, mine, i.userId).catch(() => null);
   if (parlay) return parlay;
   if (!i.gameRef) {
     const prop = await propAdvice(question, i.userId).catch(() => null);

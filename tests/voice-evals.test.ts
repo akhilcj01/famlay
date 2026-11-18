@@ -209,3 +209,20 @@ describe("beyond the fixtures", () => {
     expect(p.behavior).toBe("create");
   });
 });
+
+import { teamNamesSaid } from "@/lib/sports/game";
+
+describe("a bet on a real game, said the way people say it", () => {
+  it("reads a bare number staked as dollars", () => {
+    expect(parseVoiceBet("rohan and I bet 20 that the knicks beat the raptors", CTX).stake).toEqual({ type: "CENTS", amount: 2000 });
+    expect(parseVoiceBet("AJ vs TJ at pool, loser pays 10", CTX).stake).toEqual({ type: "CENTS", amount: 1000 });
+    // A number that is not money is left alone.
+    expect(parseVoiceBet("I bet 3 games to 1 that I beat AJ", CTX).stake).not.toEqual({ type: "CENTS", amount: 300 });
+  });
+
+  it("knows which pro teams a sentence names, and that 20 bucks is money", () => {
+    expect(teamNamesSaid("rohan and I bet 20 that the knicks beat the raptors by more than 5")).toEqual(["knicks", "raptors"]);
+    expect(teamNamesSaid("I bet rohan 20 bucks I win at pool")).toEqual([]);
+    expect(teamNamesSaid("AJ vs TJ at pickup basketball")).toEqual([]);
+  });
+});

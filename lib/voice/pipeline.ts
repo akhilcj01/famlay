@@ -6,6 +6,7 @@ import { parseVoiceBet } from "./fallback";
 import { bookGame, bookGamesFor, gameWithBooks, kalshiGamesFor } from "../books/feed";
 import { consensus } from "../books/odds";
 import { fetchGame, gamesFor } from "../sports/feed";
+import { teamNamesSaid } from "../sports/game";
 import { findRealGame, ticketForGame, type LinkInput } from "./live-game";
 import { round6 } from "./odds";
 import { blendWithHeuristic, shouldRefine } from "./refine";
@@ -50,9 +51,14 @@ export async function voiceBetPipeline(i: VoicePipelineInput): Promise<VoiceBetP
   const rules = parseVoiceBet(text, { me, friends, answer, prior, plain: true });
   // A bet on a real game this week: the ticket comes from the game itself (the posted line, or the
   // live score when it is being played), and no model is asked. Replies re-read the same way.
+  // Pro teams named but no game of theirs coming up (it was last night, or it is weeks away): said
+  // plainly, rather than quietly turned into an even bet between the people named.
+  let noFixture: string | null = null;
   if (!i.noGame && rules.behavior !== "refuse") {
     const linked = await realGameTicket({ text: said, rules, me, friends }).catch(() => null);
     if (linked) return linked;
+    const teams = teamNamesSaid(said);
+    if (teams.length && exchange.length === 0) noFixture = `I can't find a ${teams.slice(0, 2).map(cap).join("–")} game still to be played in the next few days, so there is no real line to use. Is this about a different game, or a bet on something else?`;
   }
   const estimated = applyContextEstimate(said, rules, { me });
   let out = estimated;
@@ -117,11 +123,14 @@ export async function voiceBetPipeline(i: VoicePipelineInput): Promise<VoiceBetP
     const line = `${name ? `${name}: ` : ""}${first.replace(/^(?:it's|it is|its)\s+/i, "")}`;
     out = { ...out, understanding: line.length > 120 ? line.slice(0, 121).replace(/\s+\S*$/, "") : line, ...(name && (!out.activity || out.activity === "custom") ? { activity: name.toLowerCase().slice(0, 60) } : {}) };
   }
+  if (noFixture && out.behavior === "create" && !out.event) out = { ...out, followUp: { question: noFixture.slice(0, 240), slot: "context" } };
   // More to bet on than who wins: total goals, a handicap and so on, priced from the main line.
   out = withSuggestions(out, { rebuild: true });
   if (!out.understanding && prior?.understanding && out.behavior !== "refuse") out = { ...out, understanding: prior.understanding };
   return out;
 }
+
+const cap = (s: string) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
 
 /** The ticket for a real game the words are about, or null. The schedule is cached; a slow feed gives null. */
 async function realGameTicket(i: LinkInput): Promise<VoiceBetParse | null> {

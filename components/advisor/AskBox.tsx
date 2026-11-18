@@ -16,9 +16,35 @@ import { cn } from "@/lib/util";
 const pct = (p: number) => `${Math.min(99, Math.max(1, Math.round(p * 100)))}%`;
 type Turn = { q: string; a: Advice | null };
 
+/** Where a conversation is kept on this device, so leaving the page and coming back finds it as it was. */
+const storeKey = (gameRef: string | null | undefined) => `famlay:fam:${gameRef ?? "main"}`;
+/** A conversation idle this long starts fresh. */
+const STALE_MS = 12 * 3_600_000;
+
 export function AskBox({ gameRef, examples, pinned = false }: { gameRef?: string | null; examples: string[]; /** Keep the input at the bottom of the screen (the Fam tab), rather than in the page. */ pinned?: boolean }) {
   const [q, setQ] = useState("");
   const [thread, setThread] = useState<Turn[]>([]);
+  const [restored, setRestored] = useState(false);
+  // The conversation on this device, read once. A question still waiting when the page was left is dropped.
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(storeKey(gameRef)) ?? "null") as { at: number; thread: Turn[] } | null;
+      if (saved && Date.now() - saved.at < STALE_MS && Array.isArray(saved.thread)) setThread(saved.thread.filter((t) => t && typeof t.q === "string" && t.a));
+    } catch {
+      /* nothing kept, or storage is off */
+    }
+    setRestored(true);
+  }, [gameRef]);
+  useEffect(() => {
+    if (!restored) return;
+    try {
+      const done = thread.filter((t) => t.a);
+      if (done.length) localStorage.setItem(storeKey(gameRef), JSON.stringify({ at: Date.now(), thread: done.slice(-30) }));
+      else localStorage.removeItem(storeKey(gameRef));
+    } catch {
+      /* storage is off: the conversation lasts as long as the page */
+    }
+  }, [thread, restored, gameRef]);
   const speech = useSpeech({ onText: setQ });
   const last = useRef<HTMLLIElement>(null);
   const pending = thread.some((t) => t.a == null);
@@ -54,7 +80,7 @@ export function AskBox({ gameRef, examples, pinned = false }: { gameRef?: string
     setQ("");
     const history = thread
       .filter((t): t is { q: string; a: Advice } => t.a != null)
-      .slice(-3)
+      .slice(-6)
       .map((t) => ({ q: t.q.slice(0, 400), answer: t.a.answer.slice(0, 2500), facts: t.a.facts.slice(0, 30).map((f) => f.slice(0, 600)), game: t.a.game?.slice(0, 200) ?? null }));
     setThread((t) => [...t, { q: question, a: null }].slice(-30));
     const a = await askAdvisorAction({ question, gameRef: gameRef ?? null, history }).catch((): Advice => ({ game: null, live: false, answer: "Something went wrong answering that. Try again.", chance: null, read: null, facts: [], source: "facts" }));
@@ -123,7 +149,14 @@ export function AskBox({ gameRef, examples, pinned = false }: { gameRef?: string
           </li>
         ))}
       </ol>
-      {thread.length > 0 && <p className="mt-4 text-[13px] leading-[1.45] text-ink-3">Estimates from game logs and posted prices, not predictions. They can be wrong.</p>}
+      {thread.length > 0 && (
+        <div className="mt-4 flex items-start justify-between gap-3">
+          <p className="text-[13px] leading-[1.45] text-ink-3">Estimates from game logs and posted prices, not predictions. They can be wrong.</p>
+          <button type="button" onClick={() => setThread([])} disabled={pending} className="flex h-11 shrink-0 items-center text-[13px] text-ink-2 underline underline-offset-2 disabled:opacity-40">
+            New chat
+          </button>
+        </div>
+      )}
 
       <form
         data-slip={pinned ? "" : undefined}

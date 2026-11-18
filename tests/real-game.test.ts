@@ -227,6 +227,13 @@ describe("the ticket for a real game", () => {
     expect(ticket("over 217.5 in the Warriors Spurs game")!.lines.filter((l) => l.market_type === "over_under")).toHaveLength(1);
   });
 
+  it("reads 'by more than' as one more than 'by at least'", () => {
+    const more = ticket("Chiefs beat the Falcons by more than 7")!;
+    expect(more.lines.find((l) => l.label === "Chiefs by more than 7")!.sides[0].label).toBe("Chiefs −7.5");
+    const least = ticket("Chiefs beat the Falcons by at least 7")!;
+    expect(least.lines.find((l) => l.label === "Chiefs by 7 or more")!.sides[0].label).toBe("Chiefs −6.5");
+  });
+
   it("soccer has a draw, hockey and baseball score like soccer", () => {
     const p = ticket("Arsenal beat Chelsea this weekend")!;
     expect(p.lines[0].market_type).toBe("multi_way");

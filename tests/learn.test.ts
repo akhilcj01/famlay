@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { START, calibration, dayOfEvent, estimate, hitLine, lossOf, recordOf, tune, type Features, type Sample } from "@/lib/advisor/learn";
+import { START, calibration, dayOfEvent, estimate, hitLine, lossOf, recordOf, trustCap, tune, type Features, type Sample } from "@/lib/advisor/learn";
 import { parseDepth, parseInjuries, parseTeams, sitChance } from "@/lib/sports/roster";
 
 const f = (o: Partial<Features> = {}): Features => ({ m: 0.5, hit: 5, of: 10, seasonHit: 10, seasonOf: 20, def: 0, mates: 0, sit: 0, ...o });
@@ -126,5 +126,29 @@ describe("depth charts and the injury report", () => {
     expect(sitChance("Questionable")).toBe(0.4);
     expect(sitChance("Day-To-Day")).toBe(0.25);
     expect(sitChance("Active")).toBe(0);
+  });
+});
+
+describe("Fam stays near the market until its record earns more", () => {
+  // Hartenstein 4+ assists the night Fam said 69% against a 56% market: hot lately, a teammate out, a soft defence.
+  const hot = { m: 0.56, hit: 7, of: 10, seasonHit: 10, seasonOf: 14, def: 0.15, mates: 0.3, sit: 0 };
+
+  it("never lands more than the cap from the market", () => {
+    const p = estimate(hot, START, trustCap(null));
+    expect(p).toBeGreaterThan(0.56);
+    expect(p).toBeLessThanOrEqual(0.61 + 1e-9);
+    expect(estimate({ ...hot, hit: 0, seasonHit: 1, def: -0.3, mates: -0.3 }, START, 0.05)).toBeGreaterThanOrEqual(0.51 - 1e-9);
+  });
+
+  it("starts with small weights, so the raw number is already modest", () => {
+    expect(estimate(hot, START)).toBeLessThan(0.66);
+  });
+
+  it("allows more only for a record that beats the market", () => {
+    expect(trustCap(null)).toBe(0.05);
+    expect(trustCap({ n: 40, loss: 0.5, marketLoss: 0.6 })).toBe(0.05);
+    expect(trustCap({ n: 300, loss: 0.7, marketLoss: 0.68 })).toBe(0.03);
+    expect(trustCap({ n: 300, loss: 0.66, marketLoss: 0.68 })).toBe(0.07);
+    expect(trustCap({ n: 3000, loss: 0.66, marketLoss: 0.68 })).toBe(0.1);
   });
 });
