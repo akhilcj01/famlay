@@ -1,6 +1,6 @@
 "use client";
 
-import { EnvelopeSimpleIcon, HandshakeIcon, UserPlusIcon, WarningCircleIcon, type Icon } from "@phosphor-icons/react";
+import { BandaidsIcon, ChartLineUpIcon, CheckCircleIcon, EnvelopeSimpleIcon, HandshakeIcon, LightningIcon, ReceiptIcon, TagIcon, UserPlusIcon, WarningCircleIcon, type Icon } from "@phosphor-icons/react";
 import { useId, useState, useTransition } from "react";
 import { setPushPrefAction } from "@/app/actions";
 import type { ToggleType } from "@/lib/notify-prefs";
@@ -12,6 +12,12 @@ const ICONS: Record<ToggleType, Icon> = {
   invited_to_bet: EnvelopeSimpleIcon,
   friend_joined: UserPlusIcon,
   other_side_taken: HandshakeIcon,
+  picks_ready: ChartLineUpIcon,
+  pick_out: BandaidsIcon,
+  live_spot: LightningIcon,
+  results_ready: CheckCircleIcon,
+  price_alert: TagIcon,
+  slip_update: ReceiptIcon,
 };
 
 /**

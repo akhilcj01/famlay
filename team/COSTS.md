@@ -13,6 +13,8 @@ Kept up to date as features land. Prices are the providers' published monthly pr
 | Live win prices for the main leagues, tennis, UFC, boxing and more | Kalshi public market data (no key) | Free; read once a minute per league | Falls back to the paid books' last prices |
 | Bet understanding and pricing | OpenAI small model | Capped in the app (AI_DAILY_LIMIT, AI_MONTHLY_CALL_CAP) | Falls back to the built-in rules |
 | Hosting and database | Vercel free plan | Free plan is for non-commercial use | Needs the paid plan once this is a business |
+| Phone alerts every 15 minutes (tonight's picks, a pick ruled out, live spots, results, price alerts, slips) | cron-job.org (free account) calling `/api/cron/notifications`; web push with the app's own keys | Free; the free Vercel plan only runs its own jobs once a day | n/a |
+| Database awake time | Neon free plan (through Vercel) | 100 compute hours a month; it sleeps after 5 idle minutes. At the limit it stops until the next month | The 15-minute pass opens the database only when an alert is due, a game is live, or on the hour from 09:00 to 01:00: estimated 30 to 40 hours a month on top of normal use. Neon Launch is pay-as-you-go (about $0.11 a compute hour) if it is ever close |
 
 ## To pay for later, in the order it will be needed
 

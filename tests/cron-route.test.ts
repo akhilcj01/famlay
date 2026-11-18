@@ -3,6 +3,9 @@ import { cronAuthorized } from "@/lib/cron-auth";
 
 const run = vi.fn(async () => ({ suppressed: 0, sent: 0, grouped: 0, deferred: 0, inApp: 0, pushes: 0 }));
 vi.mock("@/lib/notify-send", () => ({ runNotificationSender: () => run() }));
+const tick = { picks: false, outs: false, live: false, results: false, hourly: true };
+const alerts = vi.fn(async () => ({ tick, ran: true, picks: 0, outs: 0, live: 0, results: 0, swept: true }));
+vi.mock("@/lib/advisor/alerts", () => ({ runAlerts: () => alerts() }));
 
 const SECRET = "test-cron-secret-0123456789abcdef";
 
@@ -10,6 +13,7 @@ describe("/api/cron/notifications (Bearer CRON_SECRET)", () => {
   beforeEach(() => {
     vi.stubEnv("CRON_SECRET", SECRET);
     run.mockClear();
+    alerts.mockClear();
   });
   afterEach(() => vi.unstubAllEnvs());
 
@@ -39,8 +43,15 @@ describe("/api/cron/notifications (Bearer CRON_SECRET)", () => {
   it("runs the sender with the right secret (GET and POST)", async () => {
     const res = await call("GET", `Bearer ${SECRET}`);
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ ok: true, pushes: 0 });
+    expect(await res.json()).toMatchObject({ ok: true, due: { hourly: true }, sent: { pushes: 0 } });
     expect((await call("POST", `bearer ${SECRET}`)).status).toBe(200);
     expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it("a pass with nothing due leaves the sleeping database alone: no sender run", async () => {
+    alerts.mockResolvedValueOnce({ tick: { ...tick, hourly: false }, ran: false, picks: 0, outs: 0, live: 0, results: 0, swept: false });
+    const res = await call("GET", `Bearer ${SECRET}`);
+    expect(await res.json()).toMatchObject({ ok: true, ran: false, sent: null });
+    expect(run).not.toHaveBeenCalled();
   });
 });

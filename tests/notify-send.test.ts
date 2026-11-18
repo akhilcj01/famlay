@@ -372,7 +372,7 @@ describe("daily cap: 2 pushes per recipient-local day", () => {
 describe("per-type toggles", () => {
   it("default ON; a toggled-off type never pushes but keeps its inbox row; other types still push", async () => {
     const u = await user();
-    expect(await pushPrefs(db, u)).toEqual({ invited_to_bet: true, friend_joined: true, other_side_taken: true });
+    expect(await pushPrefs(db, u)).toEqual({ invited_to_bet: true, friend_joined: true, other_side_taken: true, picks_ready: true, pick_out: true, live_spot: true, results_ready: true, price_alert: true, slip_update: true });
     await setPushPref(db, u, { type: "friend_joined", push: "off" });
     expect(await pushPrefs(db, u)).toMatchObject({ friend_joined: false, invited_to_bet: true });
 
@@ -396,5 +396,77 @@ describe("per-type toggles", () => {
     await expect(setPushPref(db, u, { type: "settled_result" as never, push: false })).rejects.toThrow();
     await expect(setPushPref(db, u, { type: "friend_joined", push: "maybe" as never })).rejects.toThrow();
     expect(pushPrefSchema.safeParse({ type: "other_side_taken", push: "on" })).toMatchObject({ success: true, data: { push: true } });
+  });
+});
+
+describe("betting alerts", () => {
+  // 02:00 in New York.
+  const SMALL_HOURS = new Date("2026-11-14T07:00:00Z");
+
+  it("go out on the next pass with no grouping wait, one push each", async () => {
+    const u = await user();
+    await notice(u, "pick_out", new Date(+DAY - 5 * S), { title: "Brunson is out", body: "Jalen Brunson is listed out." });
+    await notice(u, "live_spot", new Date(+DAY - 4 * S), { title: "Live: NYK at BOS" });
+    await notice(u, "price_alert", new Date(+DAY - 3 * S));
+    await runNotificationSender(db, { now: DAY, transport });
+    const out = await rows(u);
+    expect(out.map((r) => r.status)).toEqual(["SENT", "SENT", "SENT"]);
+    expect(transport).toHaveBeenCalledTimes(3);
+  });
+
+  it("have their own daily budget of six, apart from the friends' two", async () => {
+    const u = await user();
+    const bet = await openBet(creator);
+    await notice(u, "friend_joined", new Date(+DAY - 600 * S), { actor: "Maya" });
+    await notice(u, "invited_to_bet", new Date(+DAY - 500 * S), { link: `/b/${bet.slug}`, actor: "TJ" });
+    for (let i = 0; i < 7; i++) await notice(u, "slip_update", new Date(+DAY - (100 - i) * S));
+    await runNotificationSender(db, { now: DAY, transport });
+    const out = await rows(u);
+    expect(out.filter((r) => r.type !== "slip_update").map((r) => r.status)).toEqual(["SENT", "SENT"]);
+    const slips = out.filter((r) => r.type === "slip_update");
+    expect(slips.filter((r) => r.status === "SENT")).toHaveLength(6);
+    expect(slips.at(-1)).toMatchObject({ status: "IN_APP", reason: "daily_cap" });
+  });
+
+  it("time-sensitive ones still go out at 23:00, stay in the inbox in the small hours, and are never held till morning", async () => {
+    const late = await user();
+    await notice(late, "live_spot", new Date(+NIGHT - 60 * S));
+    await notice(late, "picks_ready", new Date(+NIGHT - 50 * S));
+    await runNotificationSender(db, { now: NIGHT, transport });
+    const [spot, picks] = await rows(late);
+    expect(spot.status).toBe("SENT");
+    expect(picks).toMatchObject({ status: "DEFERRED", reason: "quiet_hours" });
+
+    const night = await user();
+    await notice(night, "live_spot", new Date(+SMALL_HOURS - 60 * S));
+    await runNotificationSender(db, { now: SMALL_HOURS, transport });
+    expect((await rows(night))[0]).toMatchObject({ status: "IN_APP", reason: "quiet_hours", sendAfter: null });
+  });
+
+  it("a live read that waited too long is not sent", async () => {
+    const u = await user();
+    await notice(u, "live_spot", new Date(+DAY - 25 * 60 * S));
+    await notice(u, "picks_ready", new Date(+DAY - 25 * 60 * S));
+    await runNotificationSender(db, { now: DAY, transport });
+    const [spot, picks] = await rows(u);
+    expect(spot).toMatchObject({ status: "IN_APP", reason: "expired" });
+    expect(picks.status).toBe("SENT");
+  });
+
+  it("a turned-off alert type stays in the inbox", async () => {
+    const u = await user();
+    await setPushPref(db, u, { type: "live_spot", push: false });
+    await notice(u, "live_spot", new Date(+DAY - 30 * S));
+    await runNotificationSender(db, { now: DAY, transport });
+    expect((await rows(u))[0]).toMatchObject({ status: "IN_APP", reason: "type_off" });
+  });
+
+  it("keep room for a player, a number and a price", () => {
+    const body = "Fam's chances: Brunson 25+ points 64%, Hart 8+ rebounds 61%, Bridges 3+ threes 55%. Prices move, so check yours.";
+    expect(composeBatch([{ type: "picks_ready", data: JSON.stringify({ title: "Tonight's 3 picks are in", body, link: "/props" }) }]).body).toBe(body);
+    expect(composeBatch([{ type: "friend_joined", data: JSON.stringify({ title: "x", body, link: "/rivals" }) }]).body.length).toBeLessThanOrEqual(90);
+    expect(inQuietHours(NIGHT, null, "live_spot")).toBe(false);
+    expect(inQuietHours(NIGHT, null, "picks_ready")).toBe(true);
+    expect(inQuietHours(SMALL_HOURS, null, "live_spot")).toBe(true);
   });
 });

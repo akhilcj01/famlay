@@ -2,10 +2,10 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { PushTypeToggles } from "@/components/PushTypeToggles";
 import { setRegionAction } from "@/app/actions";
-import { getCurrentUser, regionOf } from "@/lib/auth";
+import { booksAccessOf, getCurrentUser, regionOf } from "@/lib/auth";
 import { US_STATES } from "@/lib/books/odds";
 import { prisma } from "@/lib/db";
-import { TOGGLE_COPY, TOGGLE_TYPES, pushPrefs } from "@/lib/notify-prefs";
+import { TOGGLE_COPY, TOGGLE_TYPES, isBettingType, pushPrefs } from "@/lib/notify-prefs";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Settings" };
@@ -15,7 +15,10 @@ export default async function Settings() {
   if (!user) redirect("/welcome?next=/settings");
   const prefs = await pushPrefs(prisma, user.id);
   const region = await regionOf(user.id);
-  const rows = TOGGLE_TYPES.map((type) => ({ type, ...TOGGLE_COPY[type], push: prefs[type] }));
+  const books = (await booksAccessOf(user.id)) === "yes";
+  const all = TOGGLE_TYPES.map((type) => ({ type, ...TOGGLE_COPY[type], push: prefs[type] }));
+  const rows = all.filter((r) => !isBettingType(r.type));
+  const betting = books ? all.filter((r) => isBettingType(r.type)) : [];
   return (
     <div>
       <h1 className="title-lg">Settings</h1>
@@ -27,8 +30,17 @@ export default async function Settings() {
         <div className="mt-4">
           <PushTypeToggles rows={rows} />
         </div>
-        <p className="mt-3 text-[13px] leading-[1.5] text-ink-3">
-          At most two pushes a day, and none between <span className="whitespace-nowrap">22:00 and 08:00</span>. Anything held back waits in your{" "}
+        {betting.length > 0 && (
+          <>
+            <h3 className="mt-8 text-[13px] text-ink-3">Betting alerts</h3>
+            <div className="mt-2">
+              <PushTypeToggles rows={betting} />
+            </div>
+          </>
+        )}
+        <p className="mt-3 max-w-[60ch] text-[13px] leading-[1.5] text-ink-3">
+          From friends, at most two pushes a day, and none between <span className="whitespace-nowrap">22:00 and 08:00</span>.
+          {betting.length > 0 && <> Betting alerts have their own six a day; live ones can come until 01:00.</>} Anything held back waits in your{" "}
           <Link href="/inbox" className="text-ink-2 underline decoration-line-strong underline-offset-2 transition-colors duration-[var(--dur-1)] hover:text-ink hover:decoration-ink-3">
             Inbox
           </Link>

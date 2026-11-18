@@ -29,10 +29,23 @@
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { ACTIVATION_NOTICE_TYPES, clip } from "./notify";
-import { pushOffTypes } from "./notify-prefs";
+import { BETTING_TYPES, isBettingType, pushOffTypes } from "./notify-prefs";
 import { pushAllowedOn, type PushTransport, webPushTransport } from "./push";
 
-export const PUSH_TYPES: readonly string[] = ACTIVATION_NOTICE_TYPES;
+export const PUSH_TYPES: readonly string[] = [...ACTIVATION_NOTICE_TYPES, ...BETTING_TYPES];
+/**
+ * Betting alerts are about a game that is about to start or is being played, so they are never
+ * grouped or held: each goes out on the next pass. They have their own daily budget, so a busy night
+ * cannot use up the friends' pushes (or the other way round). The time-sensitive ones are dropped to
+ * the inbox in the small hours instead of arriving at 08:00 about a game long over, and when they
+ * have waited too long to still be worth acting on.
+ */
+export const BETTING_DAILY_CAP = 6;
+export const SENSITIVE_TYPES: ReadonlySet<string> = new Set(["live_spot", "pick_out", "price_alert", "slip_update"]);
+/** Small hours for time-sensitive alerts: late games run past 22:00, so they may still go out until 01:00. */
+export const SENSITIVE_QUIET_START_HOUR = 1;
+/** How long an alert stays worth sending: a live read is stale in minutes. */
+export const ALERT_TTL_MS: Readonly<Record<string, number>> = { live_spot: 20 * 60_000, pick_out: 3 * 3_600_000 };
 /** Catalog "reminder" types: the only ones the ignored-push backoff applies to. */
 export const REMINDER_TYPES: ReadonlySet<string> = new Set(["invited_to_bet", "streak_at_risk", "settle_reminder", "weekly_recap_ready", "bet_closing_soon"]);
 export const DEFAULT_TZ = "America/New_York";
@@ -85,8 +98,9 @@ export function localDay(at: Date, tz: string): string {
   return `${p.y}-${String(p.m).padStart(2, "0")}-${String(p.d).padStart(2, "0")}`;
 }
 
-export function inQuietHours(at: Date, tz: string | null | undefined): boolean {
+export function inQuietHours(at: Date, tz: string | null | undefined, type?: string): boolean {
   const h = localParts(at, resolveTz(tz)).h;
+  if (type && SENSITIVE_TYPES.has(type)) return h >= SENSITIVE_QUIET_START_HOUR && h < QUIET_END_HOUR;
   return h >= QUIET_START_HOUR || h < QUIET_END_HOUR;
 }
 
@@ -144,8 +158,9 @@ export function safeLink(link: unknown): string {
   return typeof link === "string" && link.startsWith("/") && !link.startsWith("//") && !link.includes("\\") ? link : "/inbox";
 }
 
-/** Same type + same recipient; `other_side_taken` also splits by bet (its deep link). */
-export function groupKey(r: Pick<OutboxRow, "userId" | "type" | "data">): string {
+/** Same type + same recipient; `other_side_taken` also splits by bet (its deep link). A betting alert is its own group. */
+export function groupKey(r: Pick<OutboxRow, "userId" | "type" | "data"> & { id?: string }): string {
+  if (isBettingType(r.type)) return `${r.userId}|${r.type}|${r.id ?? parseData(r.data).link}`;
   return r.type === "other_side_taken" ? `${r.userId}|${r.type}|${parseData(r.data).link}` : `${r.userId}|${r.type}`;
 }
 
@@ -170,7 +185,7 @@ export function planBatches(rows: OutboxRow[], now: Date): OutboxRow[][] {
     let i = 0;
     while (i < sorted.length) {
       const start = +sorted[i].createdAt;
-      if (+now - start < GROUP_WINDOW_MS) break; // window still open: wait for the burst to finish
+      if (+now - start < GROUP_WINDOW_MS && !isBettingType(sorted[i].type)) break; // window still open: wait for the burst to finish
       const batch: OutboxRow[] = [];
       while (i < sorted.length && +sorted[i].createdAt - start <= GROUP_WINDOW_MS) batch.push(sorted[i++]);
       out.push(batch);
@@ -189,7 +204,8 @@ function who(names: string[], n: number): string {
 /** One push for a batch. A single row keeps its catalog copy; a burst gets the coalesced copy. */
 export function composeBatch(batch: Pick<OutboxRow, "type" | "data">[]): { title: string; body: string; link: string } {
   const items = batch.map((b) => parseData(b.data));
-  if (items.length === 1) return { title: clip(items[0].title, 30), body: clip(items[0].body, 90), link: items[0].link };
+  // Betting alerts carry a player, a number and a price: they get the room a lock screen shows.
+  if (items.length === 1) return isBettingType(batch[0].type) ? { title: clip(items[0].title, 40), body: clip(items[0].body, 170), link: items[0].link } : { title: clip(items[0].title, 30), body: clip(items[0].body, 90), link: items[0].link };
   const n = items.length;
   const names = items.map((i) => i.actor ?? "");
   const type = batch[0].type;
@@ -285,6 +301,16 @@ export async function runNotificationSender(db: Db, opts: { now?: Date; transpor
       res.inApp += stale.length;
     }
     if (!live.length) continue;
+    const type = live[0].type;
+    const betting = isBettingType(type);
+
+    // A betting alert that waited too long (no run for a while) is no longer worth a buzz.
+    const ttl = ALERT_TTL_MS[type];
+    if (ttl && +now - +live[0].createdAt > ttl) {
+      await finish(live, { status: "IN_APP", reason: "expired" });
+      res.inApp += live.length;
+      continue;
+    }
 
     const subs = rcpt.subs.filter((s) => pushAllowedOn(s));
     let inAppReason: string | null = null;
@@ -302,14 +328,22 @@ export async function runNotificationSender(db: Db, opts: { now?: Date; transpor
       continue;
     }
 
-    if (inQuietHours(now, rcpt.tz)) {
+    if (inQuietHours(now, rcpt.tz, type)) {
+      // A time-sensitive alert would be about a game long over by 08:00: it stays in the inbox.
+      if (SENSITIVE_TYPES.has(type)) {
+        await finish(live, { status: "IN_APP", reason: "quiet_hours" });
+        res.inApp += live.length;
+        continue;
+      }
       await finish(live, { status: "DEFERRED", reason: "quiet_hours", sendAfter: quietHoursEnd(now, rcpt.tz) });
       res.deferred += live.length;
       continue;
     }
 
     // Daily cap, checked after quiet hours so an overnight backlog waits for the new day's budget.
-    if (pushesOnLocalDay(rcpt.pushTimes, now, rcpt.tz) >= DAILY_PUSH_CAP) {
+    // Betting alerts and the friends' pushes each count against their own budget.
+    const spent = rcpt.pushes.filter((p) => isBettingType(p.type) === betting).map((p) => p.at);
+    if (pushesOnLocalDay(spent, now, rcpt.tz) >= (betting ? BETTING_DAILY_CAP : DAILY_PUSH_CAP)) {
       await finish(live, { status: "IN_APP", reason: "daily_cap" });
       res.inApp += live.length;
       continue;
@@ -332,7 +366,7 @@ export async function runNotificationSender(db: Db, opts: { now?: Date; transpor
       continue;
     }
     res.pushes++;
-    rcpt.pushTimes.push(now);
+    rcpt.pushes.push({ at: now, type });
     await finish([lead], { status: "SENT", sentAt: now });
     await finish(rest, { status: "GROUPED", sentAt: now, groupLeadId: lead.id });
     res.sent++;
@@ -364,7 +398,7 @@ async function loadRecipient(db: Db, userId: string, now: Date) {
     db.notification.findFirst({ where: { userId, readAt: { not: null } }, orderBy: { readAt: "desc" }, select: { readAt: true } }),
     db.notification.findFirst({ where: { userId, openedAt: { not: null } }, orderBy: { openedAt: "desc" }, select: { openedAt: true } }),
     // Every push (SENT leader) in the last 48 h covers any local day in any timezone; filtered by local day below.
-    db.notification.findMany({ where: { userId, status: "SENT", sentAt: { gte: new Date(+now - 48 * 60 * 60 * 1000) } }, select: { sentAt: true } }),
+    db.notification.findMany({ where: { userId, status: "SENT", sentAt: { gte: new Date(+now - 48 * 60 * 60 * 1000) } }, select: { sentAt: true, type: true } }),
     pushOffTypes(db, userId),
   ]);
   const sentByType = new Map<string, Date[]>();
@@ -374,7 +408,7 @@ async function loadRecipient(db: Db, userId: string, now: Date) {
     tz: resolveTz(user?.tz),
     subs,
     sentByType,
-    pushTimes: recentPushes.map((r) => r.sentAt).filter((d): d is Date => !!d),
+    pushes: recentPushes.flatMap((r) => (r.sentAt ? [{ at: r.sentAt, type: r.type }] : [])),
     pushOff,
     lastOpenAt: opens.length ? new Date(Math.max(...opens.map((d) => +d))) : null,
   };
