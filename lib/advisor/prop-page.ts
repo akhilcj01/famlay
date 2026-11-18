@@ -3,7 +3,7 @@ import { PROP_SERIES, pricesFor, propPrices } from "@/lib/books/player-props";
 import { prisma } from "@/lib/db";
 import { BOX_LEAGUES, parseBox } from "@/lib/sports/box";
 import { fetchGameDetail, nextGameFor } from "@/lib/sports/feed";
-import { SPANS, closestName, comparables, defenceTable, nameKey, periodLeft, quartersOf, resembles, spanValue, valueOf, type Comps, type Row } from "@/lib/sports/box-read";
+import { SPANS, allowedLately, closestName, comparables, defenceTable, nameKey, periodLeft, quartersOf, resembles, spanValue, valueOf, type Comps, type Row } from "@/lib/sports/box-read";
 import { seasonRows, storeCoverage } from "@/lib/sports/box-store";
 import { findPlayer, findPlayerLoose, playerLog, type Player } from "@/lib/sports/players";
 import { fullName, parseLog, propLabel, type LogGame, type NextGame, type PropAsk, type StatLog } from "./props";
@@ -33,7 +33,7 @@ export async function resolvePlayer(said: string): Promise<Player | null> {
 export type Extras = {
   parts: Partial<Record<string, Partial<Record<string, LogGame[]>>>>;
   prices: Partial<Record<string, { line: number; chance: number }[]>>;
-  defence: Partial<Record<string, { perGame: number; rank: number; of: number }>>;
+  defence: Partial<Record<string, { perGame: number; rank: number; of: number; /** The same over the opponent's last ten games, when the season has more than that. */ lately?: { perGame: number; games: number } }>>;
   defenceOf: { team: string; to: string } | null;
   /** Stat to what similar players did against the next opponent. */
   comps: Partial<Record<string, Comps>>;
@@ -163,7 +163,8 @@ export async function playerExtras(player: Player, stats: StatLog[], next: NextG
     if (like) out.comps[s.key] = like;
     const table = defenceTable(rows, s.key, pos);
     const a = table.get(next.opponentAbbr);
-    if (a && a.of >= 20 && a.games >= 3) out.defence[s.key] = { perGame: a.perGame, rank: a.rank, of: a.of };
+    const lately = a && a.games > 10 ? allowedLately(rows, next.opponentAbbr, s.key, pos) : null;
+    if (a && a.of >= 20 && a.games >= 3) out.defence[s.key] = { perGame: a.perGame, rank: a.rank, of: a.of, ...(lately ? { lately } : {}) };
   }
   out.defenceOf = { team: next.opponent, to: POSITION[pos] ?? "opponents" };
   return out;
@@ -425,7 +426,7 @@ export async function matchupFacts(name: string, stat: string, label: string): P
   const extra = await playerExtras(player, [{ key: stat as StatLog["key"], label, games: [] }], next, { path: g.league, id: g.id });
   const facts = [`${player.name} (${player.position || "position unknown"}) plays ${atHome ? "at home against" : "at"} ${other.name} next`];
   const allowed = extra.defence[stat];
-  if (allowed && extra.defenceOf) facts.push(`${other.name} against ${extra.defenceOf.to}: opposing ${extra.defenceOf.to} combine for ${allowed.perGame} ${label} a game. ${allowed.rank - 1} of the other ${allowed.of - 1} teams allow fewer and ${allowed.of - allowed.rank} allow more`);
+  if (allowed && extra.defenceOf) facts.push(`${other.name} against ${extra.defenceOf.to}: opposing ${extra.defenceOf.to} combine for ${allowed.perGame} ${label} a game. ${allowed.rank - 1} of the other ${allowed.of - 1} teams allow fewer and ${allowed.of - allowed.rank} allow more${allowed.lately ? `. Over their last ${allowed.lately.games} games it is ${allowed.lately.perGame} a game` : ""}`);
   const like = extra.comps[stat];
   if (like && extra.defenceOf) facts.push(`Similar players against ${other.name} (${extra.defenceOf.to} averaging ${like.from} to ${like.to} ${label}): they averaged ${like.got} in ${like.of} games against ${like.usual} usually; ${like.beat} of ${like.of} beat their own average. Game by game: ${like.games.slice(0, 8).map((c) => `${c.name} ${c.value} (usually ${c.usual})`).join(", ")}`);
   else facts.push(`No similar players have a stored game against ${other.name} yet for ${label}`);

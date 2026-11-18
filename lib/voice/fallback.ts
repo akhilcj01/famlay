@@ -40,6 +40,7 @@ import { applyContextEstimate, personalRecords } from "./context";
 import { clipChance, fmt6, round6 } from "./odds";
 import { explainRecord, isSideMarket, numWord, priceParse, sidesEnough, type ChanceCalc } from "./price";
 import { normalizeSpeech } from "./normalize";
+import { asksWhich, inlineOptions, oneOption, optionList } from "./options";
 import { gameSize, readTeams, type TeamRead } from "./teams";
 import { VOICE_TEXT_MAX, refusalParse, zVoiceBetParse, type VoiceBetParse, type VoiceCtx, type VoiceFollowUp, type VoiceLine, type VoiceModifier, type VoiceRecord, type VoiceSide, type VoiceStake, type VoiceTeamLabel } from "./types";
 
@@ -223,6 +224,8 @@ type Facts = {
   asked: VoiceFollowUp | null;
   /** "he leads the series 6-4" said before anyone was named: held until the sides are known. */
   pendingRecord: { wins: number; games: number } | null;
+  /** A "which" or "what" question: the sides are things to pick between, not people. */
+  which?: boolean;
 };
 
 const blank = (): Facts => ({
@@ -1375,6 +1378,7 @@ const ORDINAL = ["first", "second", "third", "fourth", "fifth", "sixth", "sevent
 
 function followUpFor(f: Facts, lines: VoiceLine[], answered: boolean, n: Names): VoiceFollowUp | null {
   if (!sidesEnough({ sides: f.sides, lines, game: f.game })) {
+    if (f.which) return { question: f.sides.length ? `What else could it be besides ${f.sides[0].label}? List the other options.` : "What are the options? List them, separated by commas.", slot: "sides" };
     if (f.asked?.slot === "sides") return f.asked;
     const first = f.specs[0];
     if (f.chore) return { question: `Who is responsible for the ${f.chore.name}?`, slot: "sides" };
@@ -1620,9 +1624,41 @@ function parseSpoken(text: string, ctx: VoiceCtx): VoiceBetParse {
   if (team) names.known = uniq([...names.known, ...team.names]);
   const f = prior ? factsFromPrior(prior) : extractFacts(spoken, names, { team });
   if (team && team.sides.length === 1 && !prior) nameOneTeam(f, team);
-  if (answer) {
+  // Things to pick between ("which will he eat first": egg rolls, mozz sticks, wings) rather than
+  // people on two sides: each thing is a side, said as it was typed, and the question is the line.
+  // Names in it are written the way they are known ("hitesh" is Hitesh).
+  const question = (inlineOptions(t)?.question ?? t).replace(/[?.!\s]+$/, "").replace(/[\p{L}][\p{L}'-]*/gu, (w) => names.known.find((k) => k.toLowerCase() === w.toLowerCase() && k !== me) ?? w);
+  const asOptions = (options: string[]) => {
+    const each = Math.round((1 / options.length) * 1e6) / 1e6;
+    f.sides = options.map((label) => ({ label }));
+    f.game = null;
+    f.activity = null;
+    f.record = null;
+    f.specs = [{ t: "raw", line: { market_type: options.length > 2 ? "multi_way" : "moneyline", label: (question.charAt(0).toUpperCase() + question.slice(1)).slice(0, 120), line: null, sides: options.map((label) => ({ label, chance: each })), unit: "winner" } }];
+  };
+  const isPerson = (o: string) => /^(?:me|i|myself)$/i.test(o) || names.known.some((k) => k.toLowerCase() === o.toLowerCase());
+  const noSides = f.sides.length === 0;
+  // The last question asked for the options, so the reply is more of them, one at a time or several.
+  const optionsAsked = Boolean(answer && prior?.followUp && /^What (?:are the options|else could it be)/.test(prior.followUp.question));
+  f.which = (asksWhich(t) && noSides) || optionsAsked;
+  const inline = !prior && noSides ? inlineOptions(t) : null;
+  if (inline && !inline.options.every(isPerson)) asOptions(inline.options);
+  // Read from the reply as it was typed: a new line between things is a separator too.
+  const typedAnswer = String(ctx.answer ?? answer).slice(0, 400);
+  const more = answer && f.which && !inline ? (optionList(typedAnswer) ?? oneOption(typedAnswer)) : null;
+  if (more) {
+    // Options given a piece at a time add up: what was there, then these.
+    const all = [...f.sides.map((x) => x.label), ...more].filter((o, k, xs) => xs.findIndex((y) => y.toLowerCase() === o.toLowerCase()) === k).slice(0, 8);
+    if (all.length >= 2) asOptions(all);
+    else f.sides = all.map((label) => ({ label }));
+    f.asked = null;
+  } else if (answer) {
     if (!prior) f.asked = null;
+    const listed = noSides && !inline ? optionList(typedAnswer) : null;
     mergeAnswer(f, normalizeSpeech(answer, names.known) || answer, names);
+    // The reply read as people gave fewer sides than the list has, or other words: it was a list of things.
+    const got = f.sides.map((x) => x.label.toLowerCase());
+    if (listed && !listed.every(isPerson) && (f.which || listed.length !== got.length || !listed.every((o) => got.includes(/^(?:me|i|myself)$/i.test(o) ? me.toLowerCase() : o.toLowerCase())))) asOptions(listed);
     if (f.asked?.slot !== "sides") f.asked = null;
   }
   const lines = buildLines(f);

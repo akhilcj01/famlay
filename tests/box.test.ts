@@ -229,3 +229,14 @@ describe("similar players against a team", () => {
     expect(comparables(rows, "me", "MIN", "rebounds", "G")).toBeNull();
   });
 });
+
+describe("what a defence has given up lately", () => {
+  it("counts only the team's most recent games", async () => {
+    const { allowedLately } = await import("@/lib/sports/box-read");
+    // Twelve games against BOS, newest first: 30 points allowed in the newest ten, 10 in the two oldest.
+    const rows = Array.from({ length: 12 }, (_, i) => ({ gameId: `g${i}`, date: "", playerId: "p", name: "P", team: "NYK", opp: "BOS", home: true, pos: "G", minutes: 30, stats: { points: i < 10 ? 30 : 10 }, periods: {} }));
+    expect(allowedLately(rows, "BOS", "points", "G")).toEqual({ perGame: 30, games: 10 });
+    expect(allowedLately(rows.slice(0, 2), "BOS", "points", "G")).toBeNull();
+    expect(allowedLately(rows, "LAL", "points", "G")).toBeNull();
+  });
+});

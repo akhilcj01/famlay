@@ -12,7 +12,7 @@ import { cn } from "@/lib/util";
  * often it has happened can be set against what the market is charging.
  */
 export type Rung = { line: number; chance: number };
-export type Defence = { perGame: number; rank: number; of: number };
+export type Defence = { perGame: number; rank: number; of: number; lately?: { perGame: number; games: number } };
 export type BoardData = {
   stats: StatLog[];
   first: string;
@@ -245,6 +245,11 @@ export function PropBoard({ stats, first, line: firstLine, before, next, parts, 
                 <p className="mt-3 max-w-[62ch] text-[15px] leading-[1.45] text-ink-2">
                   <span className="text-ink">{kind}.</span> {defenceOf.to === "opponents" ? "Opponents" : `Opposing ${defenceOf.to}`} combine for {allowed.perGame} {stat.label.toLowerCase()} a game against the {defenceOf.team}. {fewer <= more ? count(fewer, "fewer") : count(more, "more")}
                   {partial ? ", over recent games" : ""}.
+                  {allowed.lately && Math.abs(allowed.lately.perGame - allowed.perGame) >= Math.max(0.5, allowed.perGame * 0.05)
+                    ? ` Lately that has been ${allowed.lately.perGame > allowed.perGame ? "higher" : "lower"}: ${allowed.lately.perGame} a game over their last ${allowed.lately.games}.`
+                    : allowed.lately
+                      ? ` Their last ${allowed.lately.games} games look the same: ${allowed.lately.perGame}.`
+                      : ""}
                 </p>
               );
             })()}

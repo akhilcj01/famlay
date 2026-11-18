@@ -554,7 +554,7 @@ export function VoiceCreate({ me, friends, groups, initialText, autoParse, trans
                       </button>
                     )}
                   </div>
-                  {parse.followUp.slot === "sides" && friends.filter((f) => f !== me).length > 0 && (
+                  {parse.followUp.slot === "sides" && !/^What (?:are the options|else could it be)/.test(parse.followUp.question) && friends.filter((f) => f !== me).length > 0 && (
                     <div className="mt-3 flex flex-wrap gap-2">
                       {friends
                         .filter((f) => f !== me && !parse.sides.some((s) => sameSide(s, f)))
@@ -783,7 +783,8 @@ export function VoiceCreate({ me, friends, groups, initialText, autoParse, trans
       )}
 
       {/* Thumb zone: the mic before there is a ticket, Send once there is. Glass, like the pick slip. */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(84px+env(safe-area-inset-bottom))] z-30 px-4 lg:static lg:mt-6 lg:px-0">
+      {/* On a phone the page fades out behind the bar, so what scrolls under it never shows through the button. */}
+      <div data-slip="" className="pointer-events-none fixed inset-x-0 bottom-[calc(84px+env(safe-area-inset-bottom))] z-30 px-4 before:absolute before:inset-x-0 before:-top-8 before:-bottom-24 before:-z-10 before:bg-gradient-to-t before:from-bg before:from-70% before:to-transparent lg:static lg:mt-6 lg:px-0 lg:before:hidden">
         <div className="pointer-events-auto mx-auto flex max-w-md items-center gap-3 lg:max-w-none">
           <button
             type="button"

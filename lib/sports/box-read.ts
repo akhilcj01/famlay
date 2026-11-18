@@ -72,6 +72,19 @@ export function defenceTable(rows: Row[], stat: string, pos: string): Map<string
   return new Map(list.map((x, i) => [x.team, { perGame: Math.round(x.perGame * 10) / 10, rank: i + 1, of: list.length, games: x.games }]));
 }
 
+/**
+ * The same number over a defence's most recent games only (rows come newest first): what it has
+ * been giving up lately, which a season average hides after an injury or a trade. Null with fewer
+ * than three such games.
+ */
+export function allowedLately(rows: Row[], team: string, stat: string, pos: string, last = 10): { perGame: number; games: number } | null {
+  const games: string[] = [];
+  for (const r of rows) if (r.opp === team && !games.includes(r.gameId) && games.length < last) games.push(r.gameId);
+  if (games.length < 3) return null;
+  const a = defenceTable(rows.filter((r) => r.opp === team && games.includes(r.gameId)), stat, pos).get(team);
+  return a ? { perGame: a.perGame, games: a.games } : null;
+}
+
 const plain = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z ]/g, "").replace(/\s+/g, " ").trim();
 export const nameKey = (s: string) => plain(s.replace(/\s+(jr|sr|ii|iii|iv)\.?$/i, ""));
 

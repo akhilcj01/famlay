@@ -379,7 +379,7 @@ async function propAdvice(question: string, userId?: string | null, given?: Prop
   const allowed = yesNo ? undefined : extra?.defence[want.stat];
   if (allowed && extra?.defenceOf) {
     const most = allowed.of - allowed.rank + 1;
-    facts.push(`${extra.defenceOf.to} average ${allowed.perGame} ${statLabel(want.stat)} a game against ${extra.defenceOf.team}. That is number ${most} of ${allowed.of} teams for most allowed (1 would be the softest defence, ${allowed.of} the stingiest)`);
+    facts.push(`${extra.defenceOf.to} average ${allowed.perGame} ${statLabel(want.stat)} a game against ${extra.defenceOf.team}. That is number ${most} of ${allowed.of} teams for most allowed (1 would be the softest defence, ${allowed.of} the stingiest)${allowed.lately ? `. Over their last ${allowed.lately.games} games it is ${allowed.lately.perGame} a game` : ""}`);
   }
   const like = yesNo ? undefined : extra?.comps[want.stat];
   if (like && extra?.defenceOf) facts.push(`Similar players (${extra.defenceOf.to} averaging ${like.from} to ${like.to} ${statLabel(want.stat)}) against ${extra.defenceOf.team} this season: they averaged ${like.got} in those ${like.of} games against ${like.usual} usually, and ${like.beat} of ${like.of} beat their own average. For example ${like.games.slice(0, 4).map((c) => `${c.name} ${c.value} (usually ${c.usual})`).join(", ")}`);
