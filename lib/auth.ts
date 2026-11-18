@@ -15,7 +15,10 @@ import { isProd } from "./env";
  * - Session cookie: 256-bit random token, httpOnly, SameSite=Lax, Secure in production.
  *   Only its sha256 is stored, so a DB leak doesn't leak live sessions.
  */
-const SESSION_DAYS = 30;
+// Long enough that a phone stays signed in: signing out, or a new password, is what ends it.
+const SESSION_DAYS = 180;
+/** Set on a device that has signed in, so the welcome page opens on Sign in next time. Holds nothing about who. */
+export const KNOWN_DEVICE_COOKIE = "famlay_known";
 const BCRYPT_COST = 12;
 
 export const hashPassword = (pw: string) => bcrypt.hash(pw, BCRYPT_COST);
@@ -62,6 +65,7 @@ export async function createSession(userId: string) {
   await prisma.session.create({ data: { tokenHash: sha256(token), userId, expiresAt, userAgent: ua } });
   const jar = await cookies();
   jar.set(APP.sessionCookie, token, { httpOnly: true, secure: isProd(), sameSite: "lax", path: "/", expires: expiresAt });
+  jar.set(KNOWN_DEVICE_COOKIE, "1", { httpOnly: true, secure: isProd(), sameSite: "lax", path: "/", maxAge: 400 * 86400 });
 }
 
 /** Current user for this request (memoized per request). */

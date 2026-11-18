@@ -206,7 +206,7 @@ describe("signUpAction", () => {
     expect(u?.dateOfBirth?.toISOString()).toBe("1990-01-15T00:00:00.000Z");
     expect(u?.ageConfirmedAt).toBeInstanceOf(Date);
     expect(u!.ageConfirmedAt!.getTime()).toBeGreaterThanOrEqual(before - 1000);
-    expect(jar.size).toBe(1); // signed in
+    expect(jar.size).toBe(2); // signed in: the session, and the mark that this device has signed in before
   });
 
   it("under 18: returns the D.4 line, creates no account and no session", async () => {

@@ -22,6 +22,25 @@ export function AskBox({ gameRef, examples, pinned = false }: { gameRef?: string
   const speech = useSpeech({ onText: setQ });
   const last = useRef<HTMLLIElement>(null);
   const pending = thread.some((t) => t.a == null);
+  // On a phone the keyboard covers the bottom of the page without moving anything fixed there, and
+  // the browser then scrolls the box into view and draws the caret away from it. So while the
+  // keyboard is up the box is moved to sit on top of it, by however much of the screen it covers.
+  const [lift, setLift] = useState(0);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!pinned || !vv) return;
+    const place = () => {
+      const covered = Math.round(window.innerHeight - vv.height - vv.offsetTop);
+      setLift(covered > 120 ? covered : 0);
+    };
+    place();
+    vv.addEventListener("resize", place);
+    vv.addEventListener("scroll", place);
+    return () => {
+      vv.removeEventListener("resize", place);
+      vv.removeEventListener("scroll", place);
+    };
+  }, [pinned]);
 
   // A new message, or its answer arriving, is brought into view.
   useEffect(() => {
@@ -108,6 +127,7 @@ export function AskBox({ gameRef, examples, pinned = false }: { gameRef?: string
 
       <form
         data-slip={pinned ? "" : undefined}
+        style={pinned && lift ? { bottom: lift } : undefined}
         className={cn("flex items-center gap-2", pinned ? "fixed inset-x-0 bottom-[calc(80px+env(safe-area-inset-bottom))] z-30 mx-auto max-w-md border-t border-line bg-bg px-4 py-2 lg:sticky lg:bottom-0 lg:mt-6 lg:max-w-none lg:px-0 lg:py-3" : "mt-4")}
         onSubmit={(e) => {
           e.preventDefault();
@@ -121,7 +141,7 @@ export function AskBox({ gameRef, examples, pinned = false }: { gameRef?: string
           enterKeyHint="send"
           aria-label={gameRef ? "Ask about this game" : "Message Fam"}
           placeholder={speech.listening ? "Listening" : thread.length ? "Ask a follow-up" : examples[0]}
-          className="h-11 min-w-0 flex-1 rounded-full border border-line bg-surface-1 px-4 text-[15px] text-ink placeholder:text-ink-3 focus:border-line-strong focus:outline-none"
+          className="h-11 min-w-0 flex-1 rounded-full border border-line bg-surface-1 px-4 text-[16px] text-ink placeholder:text-ink-3 focus:border-line-strong focus:outline-none"
         />
         {speech.supported && (
           <button type="button" onClick={() => speech.toggle()} aria-label={speech.listening ? "Stop listening" : "Ask by voice"} aria-pressed={speech.listening} className={cn("press flex h-11 w-11 shrink-0 items-center justify-center rounded-full border", speech.listening ? "border-ink bg-ink text-bg" : "border-line text-ink-2")}>

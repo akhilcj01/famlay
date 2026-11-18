@@ -75,18 +75,13 @@ export function AuthForm({ mode, next }: { mode: "signin" | "signup"; next: stri
         </label>
       )}
       <label className="block">
-        <span className={lab}>Email</span>
-        <input
-          name="email"
-          type="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          required
-          autoComplete="email"
-          inputMode="email"
-          placeholder="you@example.com"
-          className={field}
-        />
+        <span className={lab}>{mode === "signup" ? "Email" : "Username"}</span>
+        {mode === "signup" ? (
+          <input name="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" inputMode="email" placeholder="you@example.com" className={field} />
+        ) : (
+          // The password manager fills this and the password together, so a saved login is one tap.
+          <input name="email" type="text" value={email} onChange={(e) => setEmail(e.target.value)} required minLength={2} maxLength={200} autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="Username or email" className={field} />
+        )}
       </label>
       <label className="block">
         <span className={lab}>Password</span>

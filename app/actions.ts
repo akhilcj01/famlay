@@ -188,9 +188,10 @@ export async function signInAction(_prev: ActionResult, fd: FormData): Promise<A
     const d = signInSchema.parse(form(fd));
     await enforce("authEmail", d.email.toLowerCase());
     next = d.next;
-    const user = await prisma.user.findUnique({ where: { email: d.email } });
+    // A username, or the email the account was made with.
+    const user = await prisma.user.findUnique({ where: d.email.includes("@") ? { email: d.email } : { usernameKey: d.email.replace(/\s+/g, " ") } });
     const ok = user?.passwordHash ? await verifyPassword(d.password, user.passwordHash) : await burnPasswordCheck(d.password);
-    if (!user || !ok) return { error: "Wrong email or password." };
+    if (!user || !ok) return { error: "Wrong username or password." };
     await createSession(user.id);
     await track("signed_in", user.id);
     next = await joinFromNext(user.id, await afterInviteAuth(user.id, d, false, next));

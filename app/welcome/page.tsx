@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { demoLoginAction } from "@/app/actions";
 import { AuthForm } from "@/components/AuthForm";
 import { Avatar } from "@/components/ui";
-import { getCurrentUser } from "@/lib/auth";
+import { KNOWN_DEVICE_COOKIE, getCurrentUser } from "@/lib/auth";
 import { APP } from "@/lib/config";
 import { prisma } from "@/lib/db";
 import { demoLoginEnabled } from "@/lib/env";
@@ -15,7 +16,9 @@ export const metadata: Metadata = { title: "Join", description: APP.description 
 export default async function Welcome({ searchParams }: { searchParams: Promise<{ next?: string; mode?: string }> }) {
   const sp = await searchParams;
   const next = zNext.parse(sp.next);
-  const mode = sp.mode === "signin" ? "signin" : "signup";
+  // A phone that has signed in before opens on Sign in, not Create account.
+  const known = (await cookies()).has(KNOWN_DEVICE_COOKIE);
+  const mode = sp.mode === "signin" || (sp.mode !== "signup" && known) ? "signin" : "signup";
   if (await getCurrentUser()) redirect(next);
   const demo = demoLoginEnabled() ? await prisma.user.findMany({ where: { isDemo: true }, orderBy: { createdAt: "asc" }, take: 8 }) : [];
   return (

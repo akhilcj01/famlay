@@ -73,7 +73,9 @@ export const signUpSchema = z.object({
   next: zNext,
   ...inviteFields,
 });
-export const signInSchema = z.object({ email: zEmail, password: z.string().min(1, "Enter your password").max(128), next: zNext, ...inviteFields });
+/** Sign in with a username or an email: one field, told apart by the "@". */
+export const zLogin = z.string().trim().toLowerCase().pipe(z.string().min(2, "Enter your username").max(200));
+export const signInSchema = z.object({ email: zLogin, password: z.string().min(1, "Enter your password").max(128), next: zNext, ...inviteFields });
 
 /** Tap a side on an invite link (logged out: a 24h hold; signed in: the pick). */
 export const holdSchema = z.object({ slug: zSlug, token: zShareToken, outcomeId: zId, inviter: z.string().trim().max(40).optional(), localHour: z.number().int().min(0).max(23).optional() });

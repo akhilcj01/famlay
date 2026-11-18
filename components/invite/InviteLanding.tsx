@@ -351,16 +351,17 @@ function AuthSheet({
           </label>
         )}
         <label className="block" htmlFor={`${id}-e`}>
-          <span className={lab}>Email</span>
+          <span className={lab}>{signup ? "Email" : "Username or email"}</span>
           <input
             id={`${id}-e`}
             name="email"
-            type="email"
+            type={signup ? "email" : "text"}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
-            autoComplete="email"
-            inputMode="email"
+            autoComplete={signup ? "email" : "username"}
+            autoCapitalize="none"
+            inputMode={signup ? "email" : "text"}
             {...(!signup ? { "data-autofocus": true } : {})}
             className={field}
           />
