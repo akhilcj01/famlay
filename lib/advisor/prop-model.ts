@@ -48,6 +48,10 @@ export type Candidate = {
   starter: boolean;
   /** Teammates out, with his average with and without them in this stat. */
   without: { name: string; status: string; without: number; with: number; games: number }[];
+  /** When his game starts (ISO): its scheduled start, or the market's close where the game was not found. */
+  start: string;
+  /** Which game it is, the same for both teams' players: for one pick a game. */
+  game: string;
   /** What the opponent gives up to his position in this stat, and the league's average. */
   defence: { perGame: number; league: number; lately: number | null; rank: number; of: number; to: string } | null;
 };
@@ -223,6 +227,8 @@ export async function slateCandidates(league: string, stats: string[], o: { now?
           average: round1(mean(values)),
           minutes: mine.some((r) => r.minutes != null) ? round1(mean(mine.map((r) => r.minutes ?? 0))) : null,
           day,
+          start: game?.start ?? p.closes,
+          game: game?.id ?? [me.team, opp || "?"].sort().join("|"),
           features,
           status: injury?.status ?? "",
           note: injury?.note ?? "",

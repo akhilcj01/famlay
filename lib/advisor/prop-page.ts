@@ -9,6 +9,7 @@ import { findPlayer, findPlayerLoose, playerLog, type Player } from "@/lib/sport
 import { POSITION_NAMES } from "@/lib/sports/roster";
 import { depthOf, positionOf } from "@/lib/sports/roster-store";
 import { slateCandidates, withPositions, type Candidate } from "./prop-model";
+import { matcher, type SlateScope } from "./slate-scope";
 import { fullName, parseLog, propLabel, type LogGame, type NextGame, type PropAsk, type StatLog } from "./props";
 
 /**
@@ -316,7 +317,32 @@ const NOT_A_NAME = new Set("best good great safe safer smart more long strong lo
  * when none was named. Anyone listed out or doubtful is never picked; the safer style also skips
  * anyone questionable.
  */
-export async function propPicks(o: { league: string | null; stat: string | null; count: number; style: string; skip?: string[]; /** The request, to notice a player named in it ("Luka props"). */ said?: string }, now = Date.now()): Promise<{ league: string; picks: PropPick[]; /** The request named these players, so the picks are theirs alone. */ about: string[]; /** Every line that was weighed, for writing down. */ weighed: Candidate[] } | null> {
+export async function propPicks(
+  o: {
+    league: string | null;
+    stat: string | null;
+    count: number;
+    style: string;
+    skip?: string[];
+    /** The request, to notice a player named in it ("Luka props"). */
+    said?: string;
+    /** Only these games ("the 7:30 games"), and one pick from each when it says so. */
+    scope?: SlateScope | null;
+    /** The asker's time zone, for reading the times they said. */
+    tz?: string | null;
+  },
+  now = Date.now(),
+): Promise<{
+  league: string;
+  picks: PropPick[];
+  /** The request named these players, so the picks are theirs alone. */
+  about: string[];
+  /** Every line that was weighed, for writing down. */
+  weighed: Candidate[];
+  /** Games in the scope asked for that had a priced line, and every start on offer (to say what there is when none matched). */
+  games: number;
+  starts: string[];
+} | null> {
   const words = (o.said ?? "").toLowerCase().replace(/[^a-z' ]/g, " ").split(/\s+/).filter(Boolean);
   // A nickname ("dame", "greek freak") counts as the name it stands for.
   const nick = [...words, ...words.slice(1).map((w, k) => `${words[k]} ${w}`)].map((w) => fullName(w)).filter((n, k, all) => n.includes(" ") && all.indexOf(n) === k && n !== n.toLowerCase()).map(nameKey);
@@ -327,31 +353,39 @@ export async function propPicks(o: { league: string | null; stat: string | null;
   const style = PICK_RANGE[o.style] ? o.style : "balanced";
   const [lo, hi] = PICK_RANGE[style];
   const score = SCORE[style];
-  let best: { league: string; picks: PropPick[]; about: string[]; weighed: Candidate[] } | null = null;
+  let best: { league: string; picks: PropPick[]; about: string[]; weighed: Candidate[]; games: number; starts: string[] } | null = null;
+  const allStarts: string[] = [];
   for (const league of leagues) {
     const stats = o.stat ? [o.stat] : (PICK_STATS[league] ?? tonightStats(league).slice(0, 4));
     const weighed = await slateCandidates(league, stats, { now }).catch(() => [] as Candidate[]);
-    const all = weighed.filter((r) => r.chance >= lo && r.chance <= hi && ROLE(r) && !skip.has(nameKey(r.name)) && !(style === "safer" && r.features.sit > 0)).sort((a, b) => score(b) - score(a));
+    const starts = [...new Set(weighed.map((r) => r.start))];
+    allStarts.push(...starts);
+    const wanted = matcher(o.scope ?? null, starts, o.tz ?? undefined, now);
+    const all = weighed.filter((r) => wanted(r.start) && r.chance >= lo && r.chance <= hi && ROLE(r) && !skip.has(nameKey(r.name)) && !(style === "safer" && r.features.sit > 0)).sort((a, b) => score(b) - score(a));
+    const games = new Set(weighed.filter((r) => wanted(r.start)).map((r) => r.game)).size;
+    // "A line for each game": one pick from every game in scope, however many that is.
+    const perGame = !!o.scope?.perGame;
+    const count = perGame ? Math.min(15, new Set(all.map((r) => r.game)).size) : o.count;
     // A player named in the request: his lines only, the best one a stat.
     const theirs = weighed.filter((r) => named(r.name)).sort((a, b) => score(b) - score(a)).filter((r, i, list) => list.findIndex((x) => x.name === r.name && x.stat === r.stat) === i);
-    if (theirs.length) return { league, picks: theirs.slice(0, Math.max(o.count, Math.min(3, theirs.length))), about: [...new Set(theirs.map((r) => r.name))], weighed };
+    if (theirs.length) return { league, picks: theirs.slice(0, Math.max(o.count, Math.min(3, theirs.length))), about: [...new Set(theirs.map((r) => r.name))], weighed, games, starts };
     const picks: PropPick[] = [];
     const take = (ok: (r: PropPick) => boolean) => {
       for (const r of all) {
-        if (picks.length >= o.count) return;
-        if (picks.some((p) => p.name === r.name) || picks.filter((p) => p.team === r.team).length >= 2 || !ok(r)) continue;
+        if (picks.length >= count) return;
+        if (picks.some((p) => p.name === r.name) || picks.filter((p) => p.team === r.team).length >= 2 || (perGame && picks.some((p) => p.game === r.game)) || !ok(r)) continue;
         picks.push(r);
       }
     };
     // First the lines the app rates above the market, no stat more than its share; then whatever is left.
-    const share = Math.ceil(o.count / stats.length);
+    const share = Math.ceil(count / stats.length);
     take((r) => r.estimate >= r.chance && picks.filter((p) => p.stat === r.stat).length < share);
     take((r) => r.estimate >= r.chance);
     take(() => true);
-    if (picks.length >= o.count) return { league, picks, about: [], weighed };
-    if (picks.length > (best?.picks.length ?? 0)) best = { league, picks, about: [], weighed };
+    if (picks.length && picks.length >= count) return { league, picks, about: [], weighed, games, starts };
+    if (picks.length > (best?.picks.length ?? 0)) best = { league, picks, about: [], weighed, games, starts };
   }
-  return best;
+  return best ?? (o.scope ? { league: o.league ?? leagues[0] ?? "nba", picks: [], about: [], weighed: [], games: 0, starts: [...new Set(allStarts)] } : null);
 }
 
 export type ParlayLeg = {

@@ -1,0 +1,155 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/db", () => ({ prisma: {} }));
+vi.mock("@/lib/advisor/calls", () => ({ asCall: () => ({}), logCalls: async () => undefined }));
+
+const NOW = Date.parse("2026-11-18T17:00:00Z");
+const game = (id: string, home: string, away: string, h: number, a: number, start = "2026-11-19T00:30:00Z") => ({
+  id,
+  commence_time: start,
+  home_team: home,
+  away_team: away,
+  bookmakers: ["draftkings", "fanduel", "betmgm"].map((key) => ({ key, title: key, markets: [{ key: "h2h", outcomes: [{ name: home, price: h }, { name: away, price: a }] }] })),
+});
+
+// Eight priced players, each a little less liked than the one before; the prop page skips who it is told to.
+const player = (k: number) => ({
+  name: `Player ${k}`, playerId: String(k), team: `T${k}`, opp: `O${k}`, home: true, league: "nba", stat: "points", line: 19.5,
+  chance: 0.5, estimate: 0.6 - k * 0.005, hit: 6, of: 10, seasonHit: 9, seasonOf: 15, average: 21, minutes: 32, day: "20261118",
+  features: { m: 0.5, hit: 6, of: 10, seasonHit: 9, seasonOf: 15, def: 0, mates: 0, sit: 0 }, status: "", note: "", pos: "G", starter: true, defence: null, without: [],
+});
+const propPicks = vi.fn(async (o: { count: number; skip?: string[] }) => {
+  const skip = new Set(o.skip ?? []);
+  return { league: "nba", picks: [...Array(8).keys()].map(player).filter((p) => !skip.has(p.name)).slice(0, o.count), about: [], weighed: [] };
+});
+vi.mock("@/lib/advisor/prop-page", () => ({ propPicks: (o: { count: number; skip?: string[] }) => propPicks(o) }));
+
+let events: unknown[] = [];
+vi.mock("@/lib/books/feed", async () => {
+  const { parseOdds } = await import("@/lib/books/odds");
+  return { freeEvents: async () => ({ events: parseOdds(events as never), full: true }) };
+});
+
+import { buildParlay, cleanRequest } from "@/lib/advisor/build-parlay";
+import { clip, shownParlayLegs } from "@/lib/advisor/ask";
+import { scopeSaid } from "@/lib/advisor/slate-scope";
+
+describe("a parlay from certain games", () => {
+  const at = (hhmm: string) => new Date(Date.UTC(2026, 10, 18, Number(hhmm.slice(0, 2)) + 5, Number(hhmm.slice(3)))).toISOString();
+  const slate = () => [
+    game("a", "Cleveland Cavaliers", "Memphis Grizzlies", -130, 115, at("19:00")),
+    game("b", "Miami Heat", "Milwaukee Bucks", 105, -115, at("19:00")),
+    game("c", "Orlando Magic", "Philadelphia 76ers", -125, 110, at("19:30")),
+    game("d", "Brooklyn Nets", "Chicago Bulls", -120, 105, at("20:00")),
+    game("e", "Boston Celtics", "Atlanta Hawks", -140, 125, at("22:00")),
+  ];
+  it("keeps to the games asked for by time, one leg from each when asked", async () => {
+    events = slate();
+    const scope = scopeSaid("a leg from each of the 7 o'clock and 7:30 games");
+    const p = await buildParlay(cleanRequest({ leagues: ["nba"], kind: "games", legs: 6, style: "balanced" }), { now: NOW, scope });
+    expect(p.games).toBe(3);
+    expect(p.legs.map((l) => l.key).sort()).toEqual(["g:a", "g:b", "g:c"]);
+  });
+  it("finds nothing at a time with no games, and says what the starts are", async () => {
+    events = slate();
+    const p = await buildParlay(cleanRequest({ leagues: ["nba"], kind: "games", legs: 3, style: "balanced" }), { now: NOW, scope: scopeSaid("the 9:30 games") });
+    expect(p.legs).toHaveLength(0);
+    expect(p.starts).toHaveLength(4);
+  });
+});
+
+describe("a long answer from Fam", () => {
+  it("is kept whole when it fits, and otherwise ends at a full sentence, never mid-word", () => {
+    expect(clip("Short one.", 50)).toBe("Short one.");
+    const long = `${"Bam has hit it in 8 of 10. ".repeat(10)}And the parlay misses if any one leg misses.`;
+    const out = clip(long, 200);
+    expect(out.length).toBeLessThanOrEqual(200);
+    expect(out.endsWith(".")).toBe(true);
+    expect(clip("a".repeat(30) + " " + "b".repeat(30), 40)).toBe(`${"a".repeat(30)}…`);
+  });
+});
+
+beforeEach(() => {
+  propPicks.mockClear();
+  events = [
+    game("a", "Cleveland Cavaliers", "Memphis Grizzlies", -130, 115),
+    game("b", "Miami Heat", "Milwaukee Bucks", 105, -115),
+    game("c", "Orlando Magic", "Philadelphia 76ers", -125, 110),
+    game("d", "Brooklyn Nets", "Chicago Bulls", -120, 105),
+    game("e", "Boston Celtics", "Atlanta Hawks", -140, 125),
+    game("f", "Denver Nuggets", "Utah Jazz", 110, -120),
+  ];
+});
+
+const keys = (p: { legs: { key?: string }[] }) => p.legs.map((l) => l.key);
+
+describe("Build another, with the same choices", () => {
+  it("gives a different parlay of player props, not the same one again", async () => {
+    const req = cleanRequest({ leagues: ["nba"], kind: "props", legs: 3, style: "balanced" });
+    const first = await buildParlay(req, { now: NOW });
+    expect(first.legs).toHaveLength(3);
+    const second = await buildParlay({ ...req, avoid: keys(first) as string[] }, { now: NOW });
+    expect(second.legs).toHaveLength(3);
+    expect(second.legs.some((l) => first.legs.some((f) => f.title === l.title))).toBe(false);
+    expect(second.notes.join(" ")).not.toMatch(/shown before/);
+  });
+
+  it("gives different games for a game-lines parlay", async () => {
+    const req = cleanRequest({ leagues: ["nba"], kind: "games", legs: 2, style: "balanced" });
+    const first = await buildParlay(req, { now: NOW });
+    const second = await buildParlay({ ...req, avoid: keys(first) as string[] }, { now: NOW });
+    expect(second.legs).toHaveLength(2);
+    expect(second.legs.some((l) => first.legs.some((f) => f.game === l.game))).toBe(false);
+  });
+
+  it("when the choices run out, fills from earlier legs and says so rather than coming up short", async () => {
+    const req = cleanRequest({ leagues: ["nba"], kind: "props", legs: 3, style: "balanced" });
+    const seen = [...Array(6).keys()].map((k) => `p:Player ${k}`);
+    const p = await buildParlay({ ...req, avoid: seen }, { now: NOW });
+    expect(p.legs).toHaveLength(3);
+    expect(p.legs.filter((l) => l.key && seen.includes(l.key))).toHaveLength(1);
+    expect(p.notes.join(" ")).toMatch(/2 of these 3 are new/);
+  });
+
+  it("says plainly when nothing new is left", async () => {
+    const req = cleanRequest({ leagues: ["nba"], kind: "props", legs: 2, style: "balanced" });
+    const p = await buildParlay({ ...req, avoid: [...Array(8).keys()].map((k) => `p:Player ${k}`) }, { now: NOW });
+    expect(p.legs).toHaveLength(2);
+    expect(p.notes.join(" ")).toMatch(/nothing new right now/);
+  });
+
+  it("keeps each player leg inside the risk asked for, by Fam's own chance", async () => {
+    propPicks.mockImplementationOnce(async () => ({ league: "nba", picks: [{ ...player(0), chance: 0.73, estimate: 0.78 }, player(1), player(2), player(3)], about: [], weighed: [] }));
+    const p = await buildParlay(cleanRequest({ leagues: ["nba"], kind: "props", legs: 3, style: "balanced" }), { now: NOW });
+    expect(p.legs.every((l) => l.chance >= 0.42 && l.chance <= 0.68)).toBe(true);
+    expect(p.legs.map((l) => l.title)).not.toContain("Player 0 20+ points");
+  });
+
+  it("reads only well-formed legs to avoid", () => {
+    expect(cleanRequest({ avoid: ["p:Jalen Brunson", "g:abc", "m:Memphis at Cleveland", "x:nope", 5 as never, "p:" + "a".repeat(200)] }).avoid).toEqual(["p:Jalen Brunson", "g:abc", "m:Memphis at Cleveland"]);
+    expect(cleanRequest({}).avoid).toBeUndefined();
+  });
+});
+
+describe("another parlay, asked for in the chat", () => {
+  const history = [
+    {
+      q: "give me a 2 leg parlay",
+      answer: "",
+      game: "2-leg parlay",
+      facts: [
+        "Leg 1: Jalen Brunson 25+ points (NBA, NYK at TOR), 55% to hit, −122 at Kalshi. Why: Got there in 6 of his last 10 games.",
+        "Leg 2: Cleveland to win (NBA, Memphis at Cleveland · Wed 7:30 PM), 58% to hit, −130 at draftkings. Why: The books together put it at 58%.",
+      ],
+    },
+  ];
+  it("builds around the legs already given when another one is asked for", () => {
+    expect(shownParlayLegs("give me another one", history)).toEqual(["p:Jalen Brunson", "m:Memphis at Cleveland"]);
+    expect(shownParlayLegs("a different parlay please", history)).toHaveLength(2);
+  });
+  it("does not when the ask is just a parlay, or names New York", () => {
+    expect(shownParlayLegs("give me a 3 leg parlay", history)).toEqual([]);
+    expect(shownParlayLegs("new york knicks parlay", history)).toEqual([]);
+  });
+});

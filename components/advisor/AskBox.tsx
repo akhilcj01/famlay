@@ -14,6 +14,45 @@ import { cn } from "@/lib/util";
  * said. On a bet that follows a game the conversation is about that game.
  */
 const pct = (p: number) => `${Math.min(99, Math.max(1, Math.round(p * 100)))}%`;
+
+/**
+ * Fam's answer, laid out to be read: a blank line starts a new paragraph, and a numbered or bulleted
+ * line ("1. Brunson 25+ points…", "- …") is a row of a list with its marker in its own column, so
+ * five picks read as five picks rather than one block of text.
+ */
+function AnswerText({ text }: { text: string }) {
+  const item = (l: string) => /^(\d{1,2}[.)]|[-•·])\s+(.*)$/.exec(l);
+  // Each line is its own paragraph, except that list rows next to each other make one list.
+  const blocks: string[][] = [];
+  for (const l of text.split("\n").map((x) => x.trim()).filter(Boolean)) {
+    const last = blocks.at(-1);
+    if (last && item(l) && item(last[0])) last.push(l);
+    else blocks.push([l]);
+  }
+  return (
+    <div className="mt-2 max-w-[62ch] space-y-3 text-[15px] leading-[1.55] text-ink">
+      {blocks.map((lines, b) =>
+        item(lines[0]) ? (
+          <ol key={b} className="space-y-2.5">
+            {lines.map((l, k) => {
+              const m = item(l)!;
+              return (
+                <li key={k} className="flex gap-3">
+                  <span aria-hidden className="w-5 shrink-0 text-right tabular-nums text-ink-3">
+                    {/^\d/.test(m[1]) ? m[1].replace(/[.)]$/, "") : "·"}
+                  </span>
+                  <span className="min-w-0">{m[2]}</span>
+                </li>
+              );
+            })}
+          </ol>
+        ) : (
+          <p key={b}>{lines.join(" ")}</p>
+        ),
+      )}
+    </div>
+  );
+}
 type Turn = { q: string; a: Advice | null };
 
 /** Where a conversation is kept on this device, so leaving the page and coming back finds it as it was. */
@@ -124,7 +163,7 @@ export function AskBox({ gameRef, examples, pinned = false }: { gameRef?: string
                       {a.read && a.read !== "no price" && <span className={cn("text-[13px]", a.read === "good price" ? "text-yes" : a.read === "poor price" ? "text-no" : "text-ink-2")}>{a.read.replace(/^./, (c) => c.toUpperCase())}</span>}
                     </p>
                   )}
-                  <p className="mt-2 max-w-[62ch] whitespace-pre-line text-[15px] leading-[1.5] text-ink">{a.answer}</p>
+                  <AnswerText text={a.answer} />
                   {a.lean && (
                     <p className="mt-2 max-w-[62ch] text-[13px] leading-[1.45] text-ink-2">
                       <span className="text-ink">Fam's lean: {pct(a.lean.chance)}.</span> {a.lean.why} {a.lean.trusted ? "" : "This is its own opinion and has not yet earned trust over the market's number; see its record on the Fam tab."}

@@ -41,6 +41,10 @@ export function ParlayBuilder({ defaultLeague }: { defaultLeague?: ParlayLeague 
   const [result, setResult] = useState<ReasonedParlay | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, start] = useTransition();
+  // Legs already shown for the current choices, so "Build another" gives a different parlay.
+  const [seen, setSeen] = useState<{ for: string; keys: string[] }>({ for: "", keys: [] });
+  const choices = JSON.stringify({ leagues: [...leagues].sort(), kind, legs, style });
+  const again = result != null && seen.for === choices;
 
   // The last choices on this device, unless the page is one sport's board (then that sport).
   useEffect(() => {
@@ -65,11 +69,16 @@ export function ParlayBuilder({ defaultLeague }: { defaultLeague?: ParlayLeague 
     } catch {
       /* storage is off: the choices just are not remembered */
     }
+    const avoid = seen.for === choices ? seen.keys : [];
     start(async () => {
-      const r = await buildParlayAction({ leagues, kind, legs, style }).catch(() => null);
+      const r = await buildParlayAction({ leagues, kind, legs, style, avoid }).catch(() => null);
       if (!r) return setError("Could not build that one. Try again.");
       if (!r.ok) return setError(r.error);
       setResult(r.parlay);
+      const keys = r.parlay.legs.flatMap((l) => (l.key ? [l.key] : []));
+      // Every leg was one shown before: the choices are used up, so start the round again from here.
+      const allOld = keys.length > 0 && keys.every((k) => avoid.includes(k));
+      setSeen({ for: choices, keys: allOld ? keys : [...avoid, ...keys].slice(-120) });
     });
   };
 
@@ -128,7 +137,7 @@ export function ParlayBuilder({ defaultLeague }: { defaultLeague?: ParlayLeague 
       <p className="mt-2 text-[13px] text-ink-3">{STYLES.find((s) => s.key === style)?.hint}</p>
 
       <button type="button" onClick={build} disabled={busy} className="press mt-4 flex h-11 items-center rounded-full bg-ink px-5 text-[15px] font-medium text-bg disabled:opacity-50">
-        {busy ? "Building…" : result ? "Build another" : "Build my parlay"}
+        {busy ? "Building…" : again ? "Build another" : "Build my parlay"}
       </button>
       {error && (
         <p role="alert" className="mt-3 text-[13px] text-no">
