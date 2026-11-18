@@ -52,6 +52,8 @@ export type Candidate = {
   start: string;
   /** Which game it is, the same for both teams' players: for one pick a game. */
   game: string;
+  /** Both teams' names as the game feed has them (full name, place, nickname), to match the game on another feed. */
+  teams?: string[];
   /** What the opponent gives up to his position in this stat, and the league's average. */
   defence: { perGame: number; league: number; lately: number | null; rank: number; of: number; to: string } | null;
 };
@@ -229,6 +231,7 @@ export async function slateCandidates(league: string, stats: string[], o: { now?
           day,
           start: game?.start ?? p.closes,
           game: game?.id ?? [me.team, opp || "?"].sort().join("|"),
+          teams: game ? [game.home, game.away].flatMap((t) => [t.name, t.location, t.mascot, t.short]).filter(Boolean) : [],
           features,
           status: injury?.status ?? "",
           note: injury?.note ?? "",

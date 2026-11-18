@@ -9,7 +9,7 @@ import { propPicks, type PropPick } from "./prop-page";
 import { statLabel, type StatKey } from "./props";
 import { plusLabel } from "./alert-plan";
 import { prisma } from "@/lib/db";
-import { matcher, type SlateScope } from "./slate-scope";
+import { exactScope, matcher, type SlateScope } from "./slate-scope";
 
 /**
  * A parlay built to what someone asked for: which leagues, game lines or player props or both, how
@@ -33,6 +33,8 @@ export type ParlayRequest = {
   kind: ParlayKind;
   legs: number;
   style: Style;
+  /** Only games starting at these times (ISO, from the start times on offer); none means any time. */
+  starts?: string[];
   /**
    * Legs already shown for these choices, so "Build another" picks around them: "p:Jalen Brunson" (a
    * player), "g:<game id>" (a game), or "m:Memphis at Cleveland" (a game by its teams, from the chat).
@@ -76,11 +78,13 @@ export const cleanRequest = (r: Partial<ParlayRequest> | null | undefined): Parl
   const kind: ParlayKind = r?.kind === "props" || r?.kind === "both" ? r.kind : "games";
   const style: Style = r?.style === "safer" || r?.style === "longshot" ? r.style : "balanced";
   const legs = Math.min(6, Math.max(2, Math.round(Number(r?.legs) || 3)));
-  const avoid = (Array.isArray(r?.avoid) ? r!.avoid : []).filter((k): k is string => typeof k === "string" && /^[pgm]:.{1,80}$/.test(k)).slice(-120);
-  return { leagues: leagues.length ? [...new Set(leagues)] : ["nba"], kind, legs, style, ...(avoid.length ? { avoid: [...new Set(avoid)] } : {}) };
+  const avoid = (Array.isArray(r?.avoid) ? r!.avoid : []).filter((k): k is string => typeof k === "string" && /^[pgm]:.{1,160}$/.test(k)).slice(-120);
+  const starts = (Array.isArray(r?.starts) ? r!.starts : []).filter((s): s is string => typeof s === "string" && s.length <= 40 && Number.isFinite(Date.parse(s))).slice(0, 24);
+  return { leagues: leagues.length ? [...new Set(leagues)] : ["nba"], kind, legs, style, ...(starts.length ? { starts: [...new Set(starts)] } : {}), ...(avoid.length ? { avoid: [...new Set(avoid)] } : {}) };
 };
 const propKey = (name: string) => `p:${name}`;
-const gameKey = (id: string) => `g:${id}`;
+/** A game leg's key: its game, then the bet ("g:<game>|<pick>"), so another build can skip the game or just that bet. */
+const gameKey = (id: string, pick?: string) => `g:${id}${pick ? `|${pick}` : ""}`;
 
 /** Why a game line is in: what its price says, and how that compares with the price on offer. */
 export function gameReasons(e: BoardEvent, p: BoardPick): string[] {
@@ -165,9 +169,14 @@ export async function buildParlay(
   const propTarget = !wantProps || !propLeagues.length ? 0 : wantGames ? Math.ceil(req.legs / 2) : req.legs;
 
   const avoid = new Set(req.avoid ?? []);
+  // Start times picked in the builder are a scope like times said in the chat.
+  if (req.starts?.length && !o.scope) o = { ...o, scope: exactScope(req.starts) };
   const [lo, hi] = BANDS[req.style];
   const props: ReasonedLeg[] = [];
   const taken = new Set<string>();
+  // The games the player legs are in, so no game line is laid on top of one: a prop and a side or total
+  // in the same game move together, and most books only take that as a same-game parlay.
+  const propGames: { start: string; teams: string[] }[] = [];
   const shownPlayers = [...avoid].filter((k) => k.startsWith("p:")).map((k) => k.slice(2));
   /** Legs that were shown before, put back in only because nothing new fit. */
   let again = 0;
@@ -188,12 +197,13 @@ export async function buildParlay(
       if (o.log && picks.length) await logCalls(prisma, picks.map((p) => asCall("fam", p)));
       for (const p of picks) {
         taken.add(p.name);
+        if (p.teams?.length) propGames.push({ start: p.start, teams: p.teams.map((x) => x.toLowerCase()) });
         if (avoid.has(propKey(p.name))) again++;
         props.push({
           kind: "prop",
           league: l.name,
           title: `${p.name} ${plusLabel(p.line)} ${statLabel(p.stat as StatKey) ?? p.stat}`,
-          game: `${p.team}${p.opp ? ` ${p.home ? "vs" : "at"} ${p.opp}` : ""}`,
+          game: `${p.team}${p.opp ? ` ${p.home ? "vs" : "at"} ${p.opp}` : ""}${p.start && when(p.start) ? ` · ${when(p.start)}` : ""}`,
           chance: p.estimate,
           market: p.chance,
           price: toAmerican(p.chance),
@@ -208,6 +218,7 @@ export async function buildParlay(
   }
 
   const games: ReasonedLeg[] = [];
+  let otherLines = 0;
   const starts: string[] = [];
   let inScope = 0;
   if (wantGames || props.length < req.legs) {
@@ -223,6 +234,9 @@ export async function buildParlay(
       for (const e of mine.length ? mine : all) (boards.push(e), leagueOf.set(e.id, l.name), free.full && fullBoard.add(e.id));
     }
     starts.push(...boards.map((e) => e.start));
+    const hasProp = (e: BoardEvent) =>
+      propGames.some((g) => Math.abs(Date.parse(g.start) - Date.parse(e.start)) <= 15 * 60_000 && [e.home, e.away].some((side) => g.teams.some((t) => t.length >= 4 && side.toLowerCase().includes(t))));
+    boards.splice(0, boards.length, ...boards.filter((e) => !hasProp(e)));
     if (o.scope) {
       const wanted = matcher(o.scope, boards.map((e) => e.start), o.tz ?? undefined, now);
       boards.splice(0, boards.length, ...boards.filter((e) => wanted(e.start)));
@@ -238,18 +252,33 @@ export async function buildParlay(
     };
     // Games not shown yet first ("Build another"); only if there are too few, ones shown before.
     const shownGames = [...avoid].filter((k) => k.startsWith("m:")).map((k) => k.slice(2));
-    const shown = (e: BoardEvent) => avoid.has(gameKey(e.id)) || shownGames.some((g) => g.includes(e.away) && g.includes(e.home));
+    const gameKeys = [...avoid].filter((k) => k.startsWith("g:")).map((k) => k.slice(2));
+    const shownEvents = new Set(gameKeys.map((k) => k.split("|")[0]));
+    const shownPicks = new Set(gameKeys.map((k) => k.split("|")[1]).filter(Boolean));
+    const shown = (e: BoardEvent) => shownEvents.has(e.id) || shownGames.some((g) => g.includes(e.away) && g.includes(e.home));
+    // New games first; then another bet in a game already shown (the other side, the spread, the total);
+    // only then the very same bet again.
     const rows = choose(boards.filter((e) => !shown(e)), need);
-    if (rows.length < need && avoid.size) rows.push(...choose(boards.filter((e) => !rows.some((r) => r.event.id === e.id)), need - rows.length));
-    again += rows.filter((r) => shown(r.event)).length;
+    if (rows.length < need && avoid.size) {
+      const fresh = choose(boards.filter((e) => !rows.some((r) => r.event.id === e.id)).map((e) => ({ ...e, picks: e.picks.filter((p) => !shownPicks.has(p.id)) })), need - rows.length);
+      otherLines = fresh.filter((r) => shown(r.event)).length;
+      rows.push(...fresh);
+    }
+    if (rows.length < need && avoid.size) {
+      const same = choose(boards.filter((e) => !rows.some((r) => r.event.id === e.id)), need - rows.length);
+      again += same.length;
+      rows.push(...same);
+    }
     for (const r of rows)
-      games.push({ kind: "game", league: leagueOf.get(r.event.id) ?? "", title: legName(r.pick), game: `${r.event.away} ${fullBoard.has(r.event.id) ? "at" : "vs"} ${r.event.home} · ${when(r.event.start)}`, chance: r.pick.fair as number, market: null, price: r.pick.prices[0].price, book: r.pick.prices[0].title, why: gameReasons(r.event, r.pick), pickId: r.pick.id, key: gameKey(r.event.id), start: r.event.start });
+      games.push({ kind: "game", league: leagueOf.get(r.event.id) ?? "", title: legName(r.pick), game: `${r.event.away} ${fullBoard.has(r.event.id) ? "at" : "vs"} ${r.event.home} · ${when(r.event.start)}`, chance: r.pick.fair as number, market: null, price: r.pick.prices[0].price, book: r.pick.prices[0].title, why: gameReasons(r.event, r.pick), pickId: r.pick.id, key: gameKey(r.event.id, r.pick.id), start: r.event.start });
   }
 
   const legs = [...props, ...games].slice(0, req.legs);
   if (again && again === legs.length) notes.push("These choices have nothing new right now, so this one repeats legs shown before. Add a league, switch the kind or change the risk for different ones.");
   else if (again) notes.push(`${legs.length - again} of these ${legs.length} ${legs.length - again === 1 ? "is" : "are"} new. The rest were shown before: nothing else fits these choices right now.`);
-  if (legs.length < req.legs) notes.push(legs.length ? `Only ${legs.length} ${legs.length === 1 ? "leg fits" : "legs fit"} what you asked for right now. Add a league or change the risk for more.` : "Nothing fits what you asked for right now: no games still to start with a fair price. Add a league or change the risk.");
+  else if (otherLines) notes.push(`Only ${new Set(games.map((g) => g.key?.split("|")[0])).size} ${req.starts?.length ? "games start at the times picked" : "games fit these choices"}, so ${otherLines === 1 ? "one leg is another bet" : `${otherLines} legs are other bets`} in a game you have seen.`);
+  const more = req.starts?.length ? "Pick more start times, add a league or change the risk" : "Add a league or change the risk";
+  if (legs.length < req.legs) notes.push(legs.length ? `Only ${legs.length} ${legs.length === 1 ? "leg fits" : "legs fit"} what you asked for right now. ${more} for more.` : `Nothing fits what you asked for right now${req.starts?.length ? " at the times picked" : ": no games still to start with a fair price"}. ${more}.`);
   const chance = legs.reduce((a, l) => a * l.chance, 1);
   const books = new Set(legs.map((l) => l.book));
   const oneBook = legs.length > 0 && books.size === 1 && legs.every((l) => l.price != null);
@@ -257,6 +286,31 @@ export async function buildParlay(
   if (legs.length > 1 && !oneBook) notes.push("The legs' best prices are at different books. Your book prices the parlay itself, so check it there.");
   if (legs.length > 1) notes.push(`${legs.length === 2 ? "Both" : `All ${legs.length}`} have to hit: about ${(chance * 100).toFixed(chance < 0.1 ? 1 : 0)}% by these numbers. Most parlays lose.`);
   return { legs, chance, price: decimal ? decimalToAmericanSafe(decimal) : null, book: oneBook ? [...books][0] : null, notes, games: inScope, starts: [...new Set(starts)] };
+}
+
+/**
+ * When the coming games start, for the leagues chosen: each start time with how many games begin then
+ * and in which leagues, the next 36 hours only, games not yet under way. What the builder's "When"
+ * choices are made from.
+ */
+export async function parlayStarts(leagues: ParlayLeague[], o: { region?: string | null; books?: Set<string> | null; now?: number } = {}): Promise<{ at: string; games: number; leagues: string[] }[]> {
+  const now = o.now ?? Date.now();
+  const slots = new Map<string, { at: string; games: number; leagues: Set<string> }>();
+  for (const l of PARLAY_LEAGUES.filter((x) => leagues.includes(x.key))) {
+    const free = await freeEvents(l.path, now).catch(() => ({ events: [], full: false }));
+    const all = boardOf(localize(free.events, o.region ?? null), now);
+    const mine = onlyBooks(all, o.books ?? null);
+    for (const e of mine.length ? mine : all) {
+      const t = Date.parse(e.start);
+      if (e.live || !(t > now) || t > now + 36 * 3_600_000) continue;
+      // Two feeds can put the same tip a minute apart: those are one slot.
+      const at = new Date(Math.round(t / 300_000) * 300_000).toISOString();
+      const slot = slots.get(at) ?? slots.set(at, { at, games: 0, leagues: new Set() }).get(at)!;
+      slot.games++;
+      slot.leagues.add(l.name);
+    }
+  }
+  return [...slots.values()].sort((a, b) => a.at.localeCompare(b.at)).map((x) => ({ at: x.at, games: x.games, leagues: [...x.leagues] }));
 }
 
 /**

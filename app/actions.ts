@@ -5,7 +5,7 @@ import { LICENSED } from "@/lib/books/odds";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { booksAccessOf, booksOf, burnPasswordCheck, createSession, destroySession, getCurrentUser, hashPassword, regionOf, verifyPassword } from "@/lib/auth";
-import { buildParlay, cleanRequest, type ParlayRequest, type ReasonedParlay } from "@/lib/advisor/build-parlay";
+import { buildParlay, cleanRequest, type ParlayRequest, type ReasonedParlay, parlayStarts, PARLAY_LEAGUES, type ParlayLeague } from "@/lib/advisor/build-parlay";
 import { track } from "@/lib/analytics";
 import { safeActionError } from "@/lib/api";
 import { awardBadges } from "@/lib/badges";
@@ -765,6 +765,22 @@ export async function buildParlayAction(input: Partial<ParlayRequest>): Promise<
     return { ok: true, parlay };
   } catch {
     return { ok: false, error: "Could not build that one. Try again." };
+  }
+}
+
+/** When the coming games start for these leagues: the parlay builder's "When" choices. */
+export async function parlayStartsAction(leagues: ParlayLeague[]): Promise<{ ok: true; starts: { at: string; games: number; leagues: string[] }[] } | { ok: false; error: string }> {
+  try {
+    const user = await getCurrentUser();
+    if (!user) return { ok: false, error: "Sign in first." };
+    await assertSameOrigin();
+    if ((await booksAccessOf(user.id)) !== "yes") return { ok: false, error: "Sportsbook prices are for people 21 and over." };
+    const gate = await rateLimit(`parlay-starts:${user.id}`, 30, 60_000);
+    if (!gate.ok) return { ok: false, error: "Give it a minute." };
+    const keys = (Array.isArray(leagues) ? leagues : []).filter((k): k is ParlayLeague => PARLAY_LEAGUES.some((l) => l.key === k)).slice(0, PARLAY_LEAGUES.length);
+    return { ok: true, starts: await parlayStarts(keys.length ? keys : ["nba"], { region: await regionOf(user.id), books: await booksOf(user.id) }) };
+  } catch {
+    return { ok: false, error: "Could not read the start times." };
   }
 }
 

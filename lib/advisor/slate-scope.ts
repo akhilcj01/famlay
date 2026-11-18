@@ -17,6 +17,8 @@ export type SlateScope = {
    * games" is tonight's, not Thursday's too), or a day said outright.
    */
   day: "next" | "today" | "tomorrow" | number;
+  /** Exact start times picked from a list (the parlay builder's "When" chips), as ISO times. */
+  exact?: string[];
   /** How it is said back: "the 7:00 and 7:30 PM games". */
   said: string;
 };
@@ -158,6 +160,14 @@ const slateMinutes = (iso: string, tz: string) => {
  */
 export function matcher(scope: SlateScope | null, starts: string[], tz = "America/New_York", now = Date.now()): (start: string) => boolean {
   if (!scope) return () => true;
+  // Times picked from the list: those games, give or take the few minutes two feeds can differ by.
+  if (scope.exact?.length) {
+    const at = scope.exact.map(Date.parse).filter(Number.isFinite);
+    return (start) => {
+      const t = Date.parse(start);
+      return Number.isFinite(t) && at.some((x) => Math.abs(t - x) <= 10 * 60_000);
+    };
+  }
   const all = starts.map((s) => slateMinutes(s, tz)).filter((m): m is number => m != null);
   const first = all.length ? Math.min(...all) : null;
   const last = all.length ? Math.max(...all) : null;
@@ -194,6 +204,9 @@ function slateDay(iso: string, tz: string): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(t));
 }
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+/** A scope from start times picked off a list. */
+export const exactScope = (starts: string[], said = "the times picked"): SlateScope => ({ times: [], window: null, perGame: false, day: "next", exact: starts, said });
 
 /** Which side is asked for: "overs", "unders", "dogs", "favorites". Null means either. */
 export function sideSaid(said: string): "over" | "under" | "dog" | "favourite" | null {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { marketsSaid, matcher, sideSaid, scopeSaid, startsSaid, withoutTimes } from "@/lib/advisor/slate-scope";
+import { exactScope, marketsSaid, matcher, sideSaid, scopeSaid, startsSaid, withoutTimes } from "@/lib/advisor/slate-scope";
 
 // Wednesday 18 November 2026, Eastern (UTC−5): 7:00 PM is 00:00Z the next day.
 const ET = (hhmm: string) => {
@@ -76,6 +76,13 @@ describe("which games a request means", () => {
     expect(sideSaid("any dogs tonight")).toBe("dog");
     expect(sideSaid("safest favorites")).toBe("favourite");
     expect(sideSaid("over 220.5 in the knicks game")).toBeNull();
+  });
+
+  it("matches start times picked from a list, a few minutes either side, on any day", () => {
+    const ok = matcher(exactScope([ET("19:30"), ET("22:00")]), SLATE, undefined, NOON);
+    expect(SLATE.filter(ok).map((iso) => new Date(iso).toISOString().slice(11, 16))).toEqual(["00:30", "00:30", "03:00"]);
+    expect(ok(new Date(Date.parse(ET("19:30")) + 8 * 60_000).toISOString())).toBe(true);
+    expect(ok(new Date(Date.parse(ET("19:30")) + 15 * 60_000).toISOString())).toBe(false);
   });
 
   it("reads the time on the asker's own clock", () => {

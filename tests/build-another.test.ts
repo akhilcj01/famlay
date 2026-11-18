@@ -31,7 +31,7 @@ vi.mock("@/lib/books/feed", async () => {
   return { freeEvents: async () => ({ events: parseOdds(events as never), full: true }) };
 });
 
-import { buildParlay, cleanRequest } from "@/lib/advisor/build-parlay";
+import { buildParlay, cleanRequest, parlayStarts } from "@/lib/advisor/build-parlay";
 import { clip, shownParlayLegs } from "@/lib/advisor/ask";
 import { scopeSaid } from "@/lib/advisor/slate-scope";
 
@@ -49,7 +49,51 @@ describe("a parlay from certain games", () => {
     const scope = scopeSaid("a leg from each of the 7 o'clock and 7:30 games");
     const p = await buildParlay(cleanRequest({ leagues: ["nba"], kind: "games", legs: 6, style: "balanced" }), { now: NOW, scope });
     expect(p.games).toBe(3);
-    expect(p.legs.map((l) => l.key).sort()).toEqual(["g:a", "g:b", "g:c"]);
+    expect(p.legs.map((l) => l.key?.split("|")[0]).sort()).toEqual(["g:a", "g:b", "g:c"]);
+  });
+  it("keeps to the start times picked in the builder, a feed's minute or two either side included", async () => {
+    events = slate();
+    const off = (iso: string, min: number) => new Date(Date.parse(iso) + min * 60_000).toISOString();
+    const p = await buildParlay(cleanRequest({ leagues: ["nba"], kind: "games", legs: 4, style: "balanced", starts: [off(at("19:00"), 2), at("22:00")] }), { now: NOW });
+    expect(p.legs.map((l) => l.key?.split("|")[0]).sort()).toEqual(["g:a", "g:b", "g:e"]);
+    expect(p.notes.join(" ")).toMatch(/Only 3 legs fit what you asked for right now\. Pick more start times/);
+  });
+  it("once every game picked has been shown, gives another bet in those games before repeating one", async () => {
+    events = [game("a", "Cleveland Cavaliers", "Memphis Grizzlies", -110, -110, at("19:30")), game("b", "Miami Heat", "Milwaukee Bucks", -110, -110, at("19:30"))];
+    const req = cleanRequest({ leagues: ["nba"], kind: "games", legs: 2, style: "balanced", starts: [at("19:30")] });
+    const first = await buildParlay(req, { now: NOW });
+    const second = await buildParlay({ ...req, avoid: first.legs.map((l) => l.key!) }, { now: NOW });
+    expect(second.legs).toHaveLength(2);
+    expect(second.legs.map((l) => l.title)).not.toEqual(first.legs.map((l) => l.title));
+    expect(second.legs.every((l) => !first.legs.some((f) => f.title === l.title))).toBe(true);
+    expect(second.notes.join(" ")).toMatch(/Only 2 games start at the times picked, so 2 legs are other bets in a game you have seen/);
+    // Both sides of both games shown: now it says it is repeating.
+    const third = await buildParlay({ ...req, avoid: [...first.legs, ...second.legs].map((l) => l.key!) }, { now: NOW });
+    expect(third.notes.join(" ")).toMatch(/nothing new right now/);
+  });
+  it("with both kinds, lays no game line on a game that already has a player leg", async () => {
+    events = slate();
+    propPicks.mockImplementationOnce(async () => ({ league: "nba", picks: [{ ...player(0), start: at("19:00"), teams: ["Cleveland Cavaliers", "Cleveland", "Cavaliers", "CLE", "Memphis Grizzlies", "Memphis", "Grizzlies", "MEM"] }], about: [], weighed: [] }));
+    const p = await buildParlay(cleanRequest({ leagues: ["nba"], kind: "both", legs: 6, style: "balanced" }), { now: NOW });
+    expect(p.legs.filter((l) => l.kind === "prop")).toHaveLength(1);
+    expect(p.legs.some((l) => l.kind === "game" && /Cleveland|Memphis/.test(l.game))).toBe(false);
+    expect(p.legs.filter((l) => l.kind === "game").length).toBeGreaterThan(0);
+  });
+  it("passes the times picked on to the player props, so props keep to those games too", async () => {
+    events = slate();
+    await buildParlay(cleanRequest({ leagues: ["nba"], kind: "props", legs: 2, style: "balanced", starts: [at("19:30")] }), { now: NOW });
+    expect((propPicks.mock.calls.at(-1)?.[0] as { scope?: { exact?: string[] } }).scope?.exact).toEqual([at("19:30")]);
+  });
+  it("lists the start times on offer, games counted, not yet started, rounded so near-equal tips are one", async () => {
+    events = [...slate(), game("z", "Utah Jazz", "Phoenix Suns", -110, -110, new Date(Date.parse(at("19:00")) + 60_000).toISOString()), game("old", "Toronto Raptors", "New York Knicks", -110, -110, "2026-11-18T16:00:00Z")];
+    const s = await parlayStarts(["nba"], { now: NOW });
+    expect(s.map((x) => [x.at, x.games])).toEqual([
+      [at("19:00"), 3],
+      [at("19:30"), 1],
+      [at("20:00"), 1],
+      [at("22:00"), 1],
+    ]);
+    expect(s[0].leagues).toEqual(["NBA"]);
   });
   it("finds nothing at a time with no games, and says what the starts are", async () => {
     events = slate();
@@ -126,6 +170,11 @@ describe("Build another, with the same choices", () => {
     expect(p.legs.map((l) => l.title)).not.toContain("Player 0 20+ points");
   });
 
+  it("reads only real start times, and only so many", () => {
+    expect(cleanRequest({ starts: ["2026-11-19T00:30:00.000Z", "tonight", 7 as never, "2026-11-19T00:30:00.000Z"] }).starts).toEqual(["2026-11-19T00:30:00.000Z"]);
+    expect(cleanRequest({ starts: Array.from({ length: 40 }, (_, k) => new Date(NOW + k * 60_000).toISOString()) }).starts).toHaveLength(24);
+    expect(cleanRequest({}).starts).toBeUndefined();
+  });
   it("reads only well-formed legs to avoid", () => {
     expect(cleanRequest({ avoid: ["p:Jalen Brunson", "g:abc", "m:Memphis at Cleveland", "x:nope", 5 as never, "p:" + "a".repeat(200)] }).avoid).toEqual(["p:Jalen Brunson", "g:abc", "m:Memphis at Cleveland"]);
     expect(cleanRequest({}).avoid).toBeUndefined();

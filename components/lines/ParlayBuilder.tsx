@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { buildParlayAction } from "@/app/actions";
+import { buildParlayAction, parlayStartsAction } from "@/app/actions";
 import type { ParlayKind, ParlayLeague, ReasonedParlay } from "@/lib/advisor/build-parlay";
 import { american } from "@/lib/books/odds";
 import type { Style } from "@/lib/books/parlay-builder";
@@ -31,6 +31,21 @@ const STYLES: { key: Style; name: string; hint: string }[] = [
   { key: "longshot", name: "Longshot", hint: "underdogs, bigger payout" },
 ];
 const STORE = "famlay:parlay-choices";
+type Slot = { at: string; games: number; leagues: string[] };
+const timeOf = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+/** The start times grouped by day on this device's clock: "Tonight", "Thursday". Games after midnight still belong to the night before. */
+const byDay = (slots: Slot[]): [string, Slot[]][] => {
+  const day = (x: Date) => new Date(x.getTime() - 4 * 3_600_000);
+  const today = day(new Date()).toDateString();
+  const tomorrow = new Date(day(new Date()).getTime() + 86_400_000).toDateString();
+  const groups = new Map<string, Slot[]>();
+  for (const s of slots) {
+    const d = day(new Date(s.at));
+    const name = d.toDateString() === today ? (new Date().getHours() >= 16 ? "Tonight" : "Today") : d.toDateString() === tomorrow ? `Tomorrow, ${d.toLocaleDateString(undefined, { weekday: "long" })}` : d.toLocaleDateString(undefined, { weekday: "long" });
+    (groups.get(name) ?? groups.set(name, []).get(name)!).push(s);
+  }
+  return [...groups.entries()];
+};
 const pct = (p: number) => `${Math.min(99, Math.max(1, Math.round(p * 100)))}%`;
 
 export function ParlayBuilder({ defaultLeague }: { defaultLeague?: ParlayLeague | null }) {
@@ -41,9 +56,13 @@ export function ParlayBuilder({ defaultLeague }: { defaultLeague?: ParlayLeague 
   const [result, setResult] = useState<ReasonedParlay | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, start] = useTransition();
+  // When: the start times on offer for the leagues chosen, and which of them are picked (none is any time).
+  const [slots, setSlots] = useState<Slot[] | null>(null);
+  const [times, setTimes] = useState<string[]>([]);
+  const [reading, setReading] = useState(false);
   // Legs already shown for the current choices, so "Build another" gives a different parlay.
   const [seen, setSeen] = useState<{ for: string; keys: string[] }>({ for: "", keys: [] });
-  const choices = JSON.stringify({ leagues: [...leagues].sort(), kind, legs, style });
+  const choices = JSON.stringify({ leagues: [...leagues].sort(), kind, legs, style, times: [...times].sort() });
   const again = result != null && seen.for === choices;
 
   // The last choices on this device, unless the page is one sport's board (then that sport).
@@ -60,6 +79,27 @@ export function ParlayBuilder({ defaultLeague }: { defaultLeague?: ParlayLeague 
     }
   }, [defaultLeague]);
 
+  // The start times follow the leagues: read again when they change, keeping picked times that still have games.
+  const leagueKey = [...leagues].sort().join(",");
+  useEffect(() => {
+    let live = true;
+    // The old times stay up, dimmed, until the new ones are in, so the box does not jump.
+    setReading(true);
+    const t = setTimeout(async () => {
+      const r = await parlayStartsAction(leagueKey.split(",") as ParlayLeague[]).catch(() => null);
+      if (!live) return;
+      const got = r?.ok ? r.starts : [];
+      setSlots(got);
+      setReading(false);
+      setTimes((cur) => cur.filter((x) => got.some((s) => s.at === x)));
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [leagueKey]);
+  const toggleTime = (at: string) => setTimes((cur) => (cur.includes(at) ? cur.filter((x) => x !== at) : [...cur, at]));
+
   const toggleLeague = (k: ParlayLeague) => setLeagues((cur) => (cur.includes(k) ? (cur.length > 1 ? cur.filter((x) => x !== k) : cur) : [...cur, k]));
 
   const build = () => {
@@ -71,7 +111,7 @@ export function ParlayBuilder({ defaultLeague }: { defaultLeague?: ParlayLeague 
     }
     const avoid = seen.for === choices ? seen.keys : [];
     start(async () => {
-      const r = await buildParlayAction({ leagues, kind, legs, style, avoid }).catch(() => null);
+      const r = await buildParlayAction({ leagues, kind, legs, style, avoid, starts: times }).catch(() => null);
       if (!r) return setError("Could not build that one. Try again.");
       if (!r.ok) return setError(r.error);
       setResult(r.parlay);
@@ -110,6 +150,46 @@ export function ParlayBuilder({ defaultLeague }: { defaultLeague?: ParlayLeague 
           ))}
         </div>
         {propsOnlyLeagues && <p className="mt-2 text-[13px] text-ink-3">Player props are NBA and NFL only for now. Add one of those, or switch to game lines.</p>}
+      </fieldset>
+
+      <fieldset className="mt-4">
+        <legend className="text-[13px] text-ink-3">When</legend>
+        {slots === null ? (
+          <p className="mt-2 flex min-h-11 items-center text-[13px] text-ink-3">Reading start times…</p>
+        ) : slots.length === 0 ? (
+          <p className="mt-2 text-[13px] text-ink-3">No games still to start in the next day and a half for {leagues.length > 1 ? "these leagues" : "this league"}.</p>
+        ) : (
+          <div className={cn("mt-2 space-y-3 transition-opacity duration-150", reading && "pointer-events-none opacity-50")} aria-busy={reading}>
+            <button type="button" aria-pressed={times.length === 0} onClick={() => setTimes([])} className={cn("chip", times.length === 0 ? "bg-ink text-bg" : "text-ink-2")}>
+              Any time
+            </button>
+            {byDay(slots).map(([day, list]) => (
+              <div key={day}>
+                <p className="mb-1.5 text-[12px] text-ink-3">{day}</p>
+                <div className="flex flex-wrap gap-2">
+                  {list.map((s) => {
+                    const on = times.includes(s.at);
+                    return (
+                      <button
+                        key={s.at}
+                        type="button"
+                        aria-pressed={on}
+                        aria-label={`${day} ${timeOf(s.at)}, ${s.games} ${s.games === 1 ? "game" : "games"}${leagues.length > 1 ? `: ${s.leagues.join(", ")}` : ""}`}
+                        onClick={() => toggleTime(s.at)}
+                        className={cn("chip gap-1.5", on ? "bg-ink text-bg" : "text-ink-2")}
+                      >
+                        {timeOf(s.at)}
+                        <span aria-hidden className={cn("tabular-nums", on ? "text-bg/70" : "text-ink-3")}>
+                          {s.games}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </fieldset>
 
       <div className="mt-4 flex flex-wrap gap-x-8 gap-y-4">
