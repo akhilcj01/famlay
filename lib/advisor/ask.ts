@@ -9,14 +9,14 @@ import { buildParlays, legName, parlayAsk } from "../books/parlay-builder";
 import { SPORT_KEYS, american, boardOf, onlyBooks, valuePicks, type BoardEvent, type BoardPick, type BookEvent } from "../books/odds";
 import { TODAY_LEAGUES, currentSports, freeEvents } from "../books/feed";
 import { booksOf } from "../auth";
-import { liveLine, matchupFacts, playerExtras, propParlay, tonightBoard, type ParlayLeg } from "./prop-page";
+import { liveLine, matchupFacts, playerExtras, propParlay, propPicks, seasonStored, tonightBoard, type ParlayLeg } from "./prop-page";
 import { restFrom, valueOf } from "../sports/box-read";
 import { fetchGameDetail, gamesFor, nextGameFor } from "../sports/feed";
 import { bookKeyOf, decodeRef, kalshiKeyOf, leagueOf, matchGame, matchup, scoreLine, whenSaid, type Game, type GameMatch } from "../sports/game";
 import { compute, readOf, type Computed } from "./compute";
 import { angleLines } from "./nfl-angles";
 import { driveChance, tendencyLines } from "./nfl-tendencies";
-import { fullName, parseLog, propAsk, propLabel, propLegs, readProp, statLabel, type PropAsk, type StatKey } from "./props";
+import { fullName, parseLog, picksAsk, propAsk, propLabel, propLegs, readProp, statLabel, type PicksAsk, type PropAsk, type StatKey } from "./props";
 import { findPlayer, playerLog } from "../sports/players";
 import { backgroundLines, situationLines, situationOf, type Situation } from "./situation";
 
@@ -488,6 +488,62 @@ async function propParlayAdvice(question: string, userId?: string | null, given?
   return { ...base, answer: plainAnswer, source: "facts" };
 }
 
+const WHAT_IS_A_PROP = /\b(?:what(?:'s| is| are)|whats) (?:a |an )?(?:player )?props?(?: bets?)?\s*\??$|\bhow do(?:es)? (?:a |an )?(?:player )?props? (?:bets? )?work\b|\bwhat do(?:es)? (?:a |an )?(?:player )?props? mean\b/i;
+const PROP_EXPLAINED = "A player prop is a bet on one player's number instead of who wins: Dame to score 20 or more, Jokic over 11.5 rebounds, Mahomes over 250 passing yards. It pays on that stat alone, whatever the final score. Ask me for some (\"give me 3 NBA props\"), or name a player and a number and I will tell you how often it has hit and what the market makes of it.";
+const LEAGUE_SAID: Record<string, string> = { nba: "NBA", nfl: "NFL" };
+/**
+ * "Give me 4 NBA player props to bet on": no player named, so the app picks from the next slate's
+ * priced lines, and says how often each has hit and what the market makes of it.
+ */
+async function propPicksAdvice(question: string, want: PicksAsk, history: Turn[], userId?: string | null): Promise<Advice> {
+  // "Give me different ones": not the players already suggested in this conversation.
+  const skip = want.fresh ? history.filter((t) => /player props/.test(t.game ?? "")).flatMap((t) => t.facts.map((f) => /^([^(:]{3,40}) \(/.exec(f)?.[1] ?? "").filter(Boolean)) : [];
+  const elsewhere = /\b(wnba|nhl|hockey|mlb|baseball|soccer|premier league|champions league|mls|college|ncaa[a-z]?|cfb|cbb|ufc|mma|tennis|golf)\b/i.exec(question);
+  if (elsewhere && !want.league) return { game: "Player props", live: false, answer: `I can only pick props myself for the NBA and NFL right now: those are the leagues where I have every game stored and a price for each line. For ${elsewhere[1].toUpperCase().length <= 4 ? elsewhere[1].toUpperCase() : elsewhere[1].toLowerCase()}, name a player and a number and I will go through the game log.`, chance: null, read: null, facts: [], source: "facts" };
+  const found = await propPicks({ ...want, skip, said: question }).catch(() => null);
+  const where = want.league ? LEAGUE_SAID[want.league] : "NBA or NFL";
+  const what = want.stat ? `${statLabel(want.stat)} ` : "";
+  if (!found?.picks.length && !(await seasonStored(want.league ?? "nba").catch(() => ({ complete: true }))).complete) return { game: "Player props", live: false, answer: `I am still loading this season's games, so I cannot rank props against each other yet. Give it a few minutes and ask again. In the meantime name a player and a number, like "Dame 20 plus points", and I will go through his game log.`, chance: null, read: null, facts: [], source: "facts" };
+  if (!found?.picks.length) return { game: "Player props", live: false, answer: `I do not have priced ${what}player props for the next ${where} games right now, so there is nothing to pick from honestly. Prices usually show up the day of the game. Name a player and a number, like "Dame 20 plus points", and I will go through his game log either way.`, chance: null, read: null, facts: [], source: "facts" };
+  const { league, picks, about } = found;
+  const stored = await seasonStored(league).catch(() => ({ complete: false }));
+  const said = (p: (typeof picks)[number]) => `${p.name} ${Math.ceil(p.line)}+ ${statLabel(p.stat as StatKey)}`;
+  const together = picks.reduce((x, p) => x * p.chance, 1);
+  const short = picks.length < want.count && !about.length;
+  const facts = [
+    ...(skip.length && !about.length ? [`These ${picks.length} are new players, different from the ones given earlier in this conversation`] : []),
+    ...picks.map((p) => `${p.name} (${p.team}) ${Math.ceil(p.line)}+ ${statLabel(p.stat as StatKey)}: he got there in ${p.hit} of his last ${p.of} games${stored.complete ? ` and ${p.seasonHit} of ${p.seasonOf} this season` : ""}, averaging ${p.average}. Market chance ${Math.round(p.chance * 100)}%, a fair price of ${oddsOf(p.chance)}`),
+    ...(short ? [`Only ${picks.length} priced ${what}lines fit right now, not the ${want.count} asked for`] : []),
+    ...(picks.length > 1 ? [`All ${picks.length} together as one parlay, from the market's prices: about ${(together * 100).toFixed(together < 0.1 ? 1 : 0)}%, a fair price of ${oddsOf(together)}`] : []),
+    ...(new Set(picks.map((p) => p.name)).size < picks.length ? ["These are lines on the same player, so they rise and fall together: a big night hits them all and a quiet one misses them all"] : new Set(picks.map((p) => p.team)).size < picks.length ? ["Two of these are on the same team: they are not independent, and a book prices that in"] : []),
+    about.length ? `These are ${about.join(" and ")}'s priced lines for the next game, the one for each stat where his last ten games run furthest ahead of the market's chance. The market knows the game log too, so that is a reason to look, not an edge` : "How these were chosen: from the next games' priced lines, the ones where the player's last ten games run furthest ahead of the market's chance. The market knows the game log too, so that is a reason to look, not an edge",
+  ];
+  const title = about.length ? `${about.join(", ")} player props` : `${picks.length} ${LEAGUE_SAID[league] ?? league.toUpperCase()} player props`;
+  const base = { game: title, live: false, chance: want.parlay && picks.length > 1 ? together : null, read: null, facts };
+  const plainAnswer = `${short ? `I only have ${picks.length} that fit right now. ` : ""}${picks.map((p) => `${said(p)}: got there in ${p.hit} of his last ${p.of} games, and the market has it at ${Math.round(p.chance * 100)}%`).join(". ")}.${want.parlay && picks.length > 1 ? ` All ${picks.length} together come to about ${(together * 100).toFixed(together < 0.1 ? 1 : 0)}%, a fair price of ${oddsOf(together)}.` : ""} These are the lines where recent games run ahead of the price, not sure things. Ask me about any one of them and I will go deeper.`;
+  const r = await aiJsonOutcome({
+    kind: "advisor",
+    instructions: `${INSTRUCTIONS}\n- The asker wants player props suggested and named no player. The FACTS are the lines the app picked from the next games. Give every one of them, each on its own line: the player and the exact line, how often he has got there lately said in full ("got 20 or more points in 8 of his last 10 games"), and the market's chance.${picks.length > 1 ? " Then say which one you like most and which is the shakiest, with the reason from the numbers." : " Then say in a sentence how much you like it and why."}${want.fresh && !about.length ? " They asked for different ones from the last set: these are new players, so just give them." : ""}${want.parlay ? " They asked for a parlay: give the chance of all of them together and its fair price." : " Only mention the all-together number if it helps; they did not ask for a parlay."} If the FACTS say fewer lines fit than were asked for, say so. Never add a player or a line that is not in the FACTS, and do not call any of them a lock. Set "chance", "lean" and "read" to null.`,
+    input: `FACTS:\n${facts.map((f) => `- ${f}`).join("\n")}\n\nQUESTION: ${question}`,
+    schemaName: "advice",
+    schema: SCHEMA,
+    parse: (raw) => {
+      const p = zOut.safeParse(raw);
+      return p.success ? p.data : null;
+    },
+    webSearch: false,
+    noCache: true,
+    model: advisorModel(),
+    deadline: Date.now() + 20_000,
+    maxOutputTokens: 4000,
+    userId,
+  });
+  // The write-up has to carry every pick; one that drops or invents a line is replaced by the plain list.
+  const lastNames = picks.map((p) => p.name.split(" ").slice(-1)[0].toLowerCase());
+  if (r.ok && !inventedRecords(r.value.answer, facts).length && lastNames.every((n) => r.value.answer.toLowerCase().includes(n))) return { ...base, answer: r.value.answer.replace(/\\n|<br\s*\/?>/g, "\n").replace(DASH, ", ").trim(), source: "ai" };
+  return { ...base, answer: plainAnswer, source: "facts" };
+}
+
 /** Words that point back at what was just said rather than asking something new. */
 const FOLLOW_UP = /\b(you said|you say|u said|you mean|wdym|what do you mean|what does (?:that|this|it) mean|whats that mean|meaning|explain|elaborate|break (?:it|that|this) down|tell me more|more (?:info|detail|details)|go deeper|how come|why(?: is| do| did| would| not|s)?\b|so should i|should i (?:still|drop|swap|keep|take it|bet it)|which (?:one|leg)|that leg|weak link|what if i|instead|then what|and (?:what|how) about|is that (?:good|bad)|how did you get|where (?:did|does) that come from)\b/i;
 const DROP = /\b(drop|remove|without|take out|take off|lose|cut|ditch|get rid of|minus)\b/i;
@@ -506,6 +562,13 @@ function withoutLeg(question: string, legs: PropAsk[]): PropAsk[] | null {
   return out.length && out.length < legs.length ? out : null;
 }
 
+/** The player lines a turn was about: the ones the asker named, or the ones Fam picked for them. */
+function legsOf(t: Turn): PropAsk[] {
+  const said = propLegs(t.q);
+  if (said.length >= 2 || !/player props/.test(t.game ?? "")) return said;
+  return propLegs(t.facts.map((f) => /^(.{3,40}?) \([A-Z]{2,4}\) (\d+\+ [a-z+ ]+):/.exec(f)).filter((m): m is RegExpExecArray => !!m).map((m) => `${m[1]} ${m[2]}`).join(", "));
+}
+
 /**
  * A question about the answer just given ("you said Wemby hit 0 of 5, what do you mean"): answered
  * from that answer's own facts, in plain words, instead of being read as a new question about a game.
@@ -515,9 +578,9 @@ async function followUp(question: string, history: Turn[], userId?: string | nul
   const prior = [...history].reverse().find((t) => t.facts.length) ?? history[history.length - 1];
   // "What if I drop Wemby": the parlay from earlier in the conversation again without that leg, worked
   // out afresh. Legs dropped in earlier follow-ups stay dropped.
-  const from = history.map((t) => propLegs(t.q).length >= 2).lastIndexOf(true);
+  const from = history.map((t) => legsOf(t).length >= 2).lastIndexOf(true);
   if (from >= 0) {
-    let legs = propLegs(history[from].q);
+    let legs = legsOf(history[from]);
     for (const t of history.slice(from + 1)) legs = withoutLeg(t.q, legs) ?? legs;
     const fewer = withoutLeg(question, legs);
     if (fewer) {
@@ -528,7 +591,7 @@ async function followUp(question: string, history: Turn[], userId?: string | nul
   }
   // What the follow-up needs beyond the earlier answer: the parlay as it now stands with its other
   // lines, and the matchup for any player it names (or, asked about a matchup in general, the weakest leg).
-  const legsNow = from >= 0 ? history.slice(from + 1).reduce((legs, t) => withoutLeg(t.q, legs) ?? legs, propLegs(history[from].q)) : [];
+  const legsNow = from >= 0 ? history.slice(from + 1).reduce((legs, t) => withoutLeg(t.q, legs) ?? legs, legsOf(history[from])) : [];
   const more: string[] = [];
   if (legsNow.length) {
     const named = legsNow.filter((l) => mentions(question, l));
@@ -603,9 +666,25 @@ export async function ask(i: AskInput): Promise<Advice> {
   const prior = i.history?.length ? i.history[i.history.length - 1] : null;
   // And a conversation about player lines stays about them: "what should the parlay be" there means
   // that parlay, not a new one built from game lines.
-  const onPlayers = (i.history ?? []).some((t) => propLegs(t.q).length >= 1 || /player parlay/.test(t.game ?? ""));
+  const onPlayers = (i.history ?? []).some((t) => propLegs(t.q).length >= 1 || /player (?:parlay|props)/.test(t.game ?? ""));
+  // Props asked for with no player named: the app picks them. A question about the ones just given is a follow-up instead.
+  // "Player picks" there means props, not interceptions.
+  const words = question.replace(/\bplayer (?:picks?|plays?|bets?|lines?)\b/gi, "player props");
+  const open = i.gameRef || propLegs(words).length || propAsk(words) ? null : picksAsk(words);
+  if (open && !(prior && FOLLOW_UP.test(question) && !open.fresh)) return propPicksAdvice(question, open, i.history ?? [], i.userId);
+  // "Give me different ones" after a set of picks is the same request again, for other players.
+  const asked = [...(i.history ?? [])].reverse().find((t) => /player props/.test(t.game ?? "") && picksAsk(t.q));
+  if (asked && !i.gameRef && !propLegs(question).length && /\b(more|different|another|else|new ones?|other (?:ones|props|players|picks|options)|others|swap (?:them|those)|again)\b/i.test(question) && !/\b(info|detail|details|about|explain|why|how|against|versus|vs|matchup)\b/i.test(question)) {
+    const before = picksAsk(asked.q)!;
+    const n = picksAsk(`${question} props`);
+    return propPicksAdvice(question, { ...before, count: /\b(?:\d|one|two|three|four|five|six|seven|eight|couple|few)\b/i.test(question) && n ? n.count : before.count, fresh: true }, i.history ?? [], i.userId);
+  }
   const gameLines = /\b(spread|moneyline|game parlay|team parlay|wins?|beats?|loses?|cover|game lines?)\b/i.test(question);
-  if (prior && !i.gameRef && !propLegs(question).length && !propAsk(question) && (FOLLOW_UP.test(question) || (onPlayers && !gameLines))) return followUp(question, i.history!, i.userId);
+  if (!i.gameRef && WHAT_IS_A_PROP.test(question)) return plainly(PROP_EXPLAINED);
+  // A team named with nothing pointing back at the conversation ("should I take the Chiefs") is a new question about that game.
+  const pointsBack = /\b(parlay|legs?|props?|players?|he|him|his|they|them|those|these|that|it|centers?|guards?|forwards?|bigs?|wings?|safer|instead)\b/i.test(question);
+  const newGame = prior && onPlayers && !FOLLOW_UP.test(question) && !pointsBack ? await nextGame(question).catch(() => null) : null;
+  if (prior && !newGame && !i.gameRef && !propLegs(question).length && !propAsk(question) && (FOLLOW_UP.test(question) || (onPlayers && !gameLines))) return followUp(question, i.history!, i.userId);
   // Players named with their lines is a parlay already chosen: it is judged, not replaced.
   const picked = i.gameRef ? null : await propParlayAdvice(question, i.userId).catch(() => null);
   if (picked) return picked;
@@ -637,7 +716,7 @@ export async function ask(i: AskInput): Promise<Advice> {
     if (LOCK.test(question)) return plainly(LOCK_ANSWER);
     // Mid-conversation, a question that names no game is about what was just said.
     if (prior) return followUp(question, i.history!, i.userId);
-    return { game: null, live: false, answer: "I could not find a game still to be played that the question is about. Name the teams or players, or ask from a bet that follows a game.", chance: null, read: null, facts: [], source: "facts" };
+    return { game: null, live: false, answer: "I could not find a game still to be played that the question is about. Name the teams or a player, or ask for some player props, a parlay or the best bets tonight.", chance: null, read: null, facts: [], source: "facts" };
   }
   const { game, json, event } = found;
   // The numbers come from the app, not the model: the model explains them.

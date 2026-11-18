@@ -184,7 +184,7 @@ export async function seasonStored(league: string): Promise<{ days: number; of: 
   return BOX_LEAGUES[league] ? storeCoverage(prisma, league) : { days: 0, of: 0, complete: true };
 }
 
-export async function tonightBoard(league: string, stat: string, now = Date.now()): Promise<TonightRow[]> {
+export async function tonightBoard(league: string, stat: string, now = Date.now(), /** The market chances a line may have to be listed. */ range: [number, number] = [0.2, 0.85]): Promise<TonightRow[]> {
   if (!BOX_LEAGUES[league]) return [];
   const [prices, rows] = await Promise.all([propPrices(league, stat, now), seasonRows(prisma, league, now).catch(() => [] as Row[])]);
   if (!prices.size || !rows.length) return [];
@@ -205,7 +205,7 @@ export async function tonightBoard(league: string, stat: string, now = Date.now(
     const last = values.slice(0, 10);
     let best: (TonightRow & { gap: number }) | null = null;
     for (const r of p.rungs) {
-      if (r.chance < 0.2 || r.chance > 0.85) continue;
+      if (r.chance < range[0] || r.chance > range[1]) continue;
       const hit = last.filter((v) => v > r.line).length;
       const gap = hit / last.length - r.chance;
       if (!best || gap > best.gap) best = { name: games[0].name, team: games[0].team, line: r.line, chance: r.chance, hit, of: last.length, seasonHit: values.filter((v) => v > r.line).length, seasonOf: values.length, average: Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 10) / 10, gap };
@@ -213,6 +213,55 @@ export async function tonightBoard(league: string, stat: string, now = Date.now(
     if (best) out.push(best);
   }
   return out.sort((a, b) => b.gap - a.gap).slice(0, 40);
+}
+
+export type PropPick = TonightRow & { stat: string; league: string };
+const PICK_STATS: Record<string, string[]> = { nba: ["points", "rebounds", "assists", "threes"], nfl: ["passYards", "rushYards", "recYards", "receptions"] };
+const PICK_RANGE: Record<string, [number, number]> = { safer: [0.62, 0.9], balanced: [0.45, 0.8], longshot: [0.12, 0.45] };
+
+/**
+ * Props chosen by the app when someone asks for some without naming a player: from the next
+ * slate's priced lines, the ones whose last ten games most outrun what the market is charging, one
+ * line a player, no more than two players from a team, and spread across stats when none was named.
+ * The league is the one asked for, or else the first with enough priced lines.
+ */
+/** Words in a request for props that are never a player being named, though some are surnames. */
+const NOT_A_NAME = new Set("best good great safe safer smart more long strong love sure player players pick picks prop props parlay parlays leg legs bet bets line lines play plays day night tonight today tomorrow give some any want need build make find show tell what which with from that this those these them have they their about over under plus points rebounds assists threes yards point game games team teams most likely risky spicy different other another else again week sunday monday thursday saturday friday tuesday wednesday top free money value worth take back look looking think should could would".split(" "));
+
+export async function propPicks(o: { league: string | null; stat: string | null; count: number; style: string; skip?: string[]; /** The request, to notice a player named in it ("Luka props"). */ said?: string }, now = Date.now()): Promise<{ league: string; picks: PropPick[]; /** The request named these players, so the picks are theirs alone. */ about: string[] } | null> {
+  const words = (o.said ?? "").toLowerCase().replace(/[^a-z' ]/g, " ").split(/\s+/).filter(Boolean);
+  // A nickname ("dame", "greek freak") counts as the name it stands for.
+  const nick = [...words, ...words.slice(1).map((w, k) => `${words[k]} ${w}`)].map((w) => fullName(w)).filter((n, k, all) => n.includes(" ") && all.indexOf(n) === k && n !== n.toLowerCase()).map(nameKey);
+  const lastNames = new Set(words.filter((w) => w.length >= 4 && !NOT_A_NAME.has(w)));
+  const named = (name: string) => nick.includes(nameKey(name)) || lastNames.has(name.toLowerCase().replace(/[^a-z' ]/g, "").replace(/ (?:jr|sr|ii|iii|iv)$/, "").split(" ").slice(-1)[0]);
+  const leagues = (o.league ? [o.league] : TONIGHT_LEAGUES).filter((l) => BOX_LEAGUES[l] && (!o.stat || PROP_SERIES[l]?.[o.stat]));
+  const skip = new Set((o.skip ?? []).map(nameKey));
+  let best: { league: string; picks: PropPick[]; about: string[] } | null = null;
+  for (const league of leagues) {
+    const stats = o.stat ? [o.stat] : (PICK_STATS[league] ?? tonightStats(league).slice(0, 4));
+    const boards = await Promise.all(stats.map((stat) => tonightBoard(league, stat, now, PICK_RANGE[o.style] ?? PICK_RANGE.balanced).then((rows) => rows.map((r) => ({ ...r, stat, league }))).catch(() => [] as PropPick[])));
+    const gap = (r: PropPick) => r.hit / r.of - r.chance;
+    const all = boards.flat().filter((r) => !skip.has(nameKey(r.name))).sort((a, b) => gap(b) - gap(a));
+    // A player named in the request: his lines only, one a stat.
+    const theirs = all.filter((r) => named(r.name));
+    if (theirs.length) return { league, picks: theirs.slice(0, Math.max(o.count, Math.min(3, theirs.length))), about: [...new Set(theirs.map((r) => r.name))] };
+    const picks: PropPick[] = [];
+    const take = (ok: (r: PropPick) => boolean) => {
+      for (const r of all) {
+        if (picks.length >= o.count) return;
+        if (picks.some((p) => p.name === r.name) || picks.filter((p) => p.team === r.team).length >= 2 || !ok(r)) continue;
+        picks.push(r);
+      }
+    };
+    // First the lines his recent games back up, no stat more than its share; then whatever is left.
+    const share = Math.ceil(o.count / stats.length);
+    take((r) => gap(r) >= 0 && picks.filter((p) => p.stat === r.stat).length < share);
+    take((r) => gap(r) >= 0);
+    take(() => true);
+    if (picks.length >= o.count) return { league, picks, about: [] };
+    if (picks.length > (best?.picks.length ?? 0)) best = { league, picks, about: [] };
+  }
+  return best;
 }
 
 export type ParlayLeg = {

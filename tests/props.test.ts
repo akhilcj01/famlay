@@ -137,3 +137,24 @@ describe("several player lines in one message", () => {
     expect(said("Dame 20 plus points")).toHaveLength(1);
   });
 });
+
+describe("props asked for with no player named", () => {
+  it("reads how many, the league, the stat and the style", async () => {
+    const { picksAsk } = await import("@/lib/advisor/props");
+    expect(picksAsk("give me 4 nba player props to bet on")).toMatchObject({ count: 4, league: "nba", stat: null, parlay: false });
+    expect(picksAsk("best props tonight")).toMatchObject({ count: 3, league: null });
+    expect(picksAsk("give me a prop")).toMatchObject({ count: 1 });
+    expect(picksAsk("build me a player prop parlay")).toMatchObject({ count: 3, parlay: true });
+    expect(picksAsk("3 leg player parlay nfl safe")).toMatchObject({ count: 3, league: "nfl", style: "safer", parlay: true });
+    expect(picksAsk("any good rebounds props?")).toMatchObject({ stat: "rebounds" });
+    expect(picksAsk("give me two points props")).toMatchObject({ count: 2, stat: "points" });
+    expect(picksAsk("longshot nba props")).toMatchObject({ style: "longshot" });
+    expect(picksAsk("give me 5 more props")).toMatchObject({ count: 5, fresh: true });
+    expect(picksAsk("who are some players to bet on tonight")).toMatchObject({ count: 3 });
+    expect(picksAsk("top 3 player props nba")).toMatchObject({ count: 3, stat: null });
+  });
+  it("leaves alone what is not a request for props", async () => {
+    const { picksAsk } = await import("@/lib/advisor/props");
+    for (const q of ["what are player props", "how do props work", "Dame 20 plus points", "should i take the chiefs", "what should i bet tonight", "lakers celtics who wins", "give me a 3 leg parlay"]) expect(picksAsk(q), q).toBeNull();
+  });
+});

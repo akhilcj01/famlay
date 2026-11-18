@@ -48,6 +48,34 @@ const DEF = new Map(STATS.map((s) => [s.key, s]));
 export const statLabel = (k: StatKey) => DEF.get(k)!.label;
 export const statNames = (k: StatKey) => DEF.get(k)!.names;
 
+export type PicksAsk = { /** How many to suggest, 1 to 8. */ count: number; league: "nba" | "nfl" | null; stat: StatKey | null; style: "safer" | "balanced" | "longshot"; /** Asked for as one parlay, so the legs are multiplied. */ parlay: boolean; /** "More", "different ones": not the ones just given. */ fresh: boolean };
+const HOW_MANY: Record<string, number> = { one: 1, two: 2, couple: 2, three: 3, few: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8 };
+/**
+ * "Give me 4 NBA player props to bet on", "best props tonight", "build me a player prop parlay":
+ * props asked for with no player named, so the app picks them. Null when the words are not that
+ * (a question about what a prop is, or anything that is not about props or players to bet).
+ */
+export function picksAsk(said: string): PicksAsk | null {
+  const t = said.toLowerCase().replace(/[’`]/g, "'");
+  if (!/\bprops?\b|\bplayer (?:bets?|picks?|lines?|plays?|parlays?|overs?|unders?|stats? (?:bets?|picks?))\b|\bplayers? (?:to|i should|should i|i can|can i|worth) (?:bet|take|play|back|parlay|betting|taking|playing)\b/.test(t)) return null;
+  if (/\b(?:what(?:'s| is| are)|whats) (?:a |an )?(?:player )?props?(?: bets?)?\s*\??$|\bhow do(?:es)? (?:a |an )?(?:player )?props? (?:bets? )?work\b|\bprops? (?:mean|means)\b/.test(t)) return null;
+  const n = /\b([1-8]|one|two|three|four|five|six|seven|eight|couple|few)\b(?!\s*(?:\+|plus\b|or more\b|%|percent\b))/.exec(t);
+  const parlay = /\bparlays?\b|\bleg(?:s|ger)?\b|\bsgp\b/.test(t);
+  const many = /\bprops\b|\bplayers\b|\bpicks\b|\bbets\b|\blines\b|\bplays\b/.test(t) || parlay;
+  const count = n ? (HOW_MANY[n[1]] ?? Number(n[1])) : many ? 3 : 1;
+  // "Player picks" is not interceptions, and "to score" is not hockey.
+  const forStat = t.replace(/\bpicks?\b|\bto score\b/g, " ");
+  const stat = STATS.find((d) => d.words.test(forStat))?.key ?? null;
+  return {
+    count: Math.min(8, Math.max(parlay ? 2 : 1, count)),
+    league: /\b(nba|basketball|hoops)\b/.test(t) ? "nba" : /\b(nfl|football)\b/.test(t) ? "nfl" : null,
+    stat,
+    style: /\b(safe|safer|safest|likely|low risk|conservative|chalk|locks?|sure)\b/.test(t) ? "safer" : /\b(long ?shots?|big payout|risky|lottery|plus money|high risk|spicy|ladder)\b/.test(t) ? "longshot" : "balanced",
+    parlay,
+    fresh: /\b(more|different|other|others|another|else|new|again)\b/.test(t),
+  };
+}
+
 export type PropAsk = {
   /** What to look the player up by, nickname already swapped for the name. */
   name: string;
