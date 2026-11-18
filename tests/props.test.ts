@@ -158,3 +158,23 @@ describe("props asked for with no player named", () => {
     for (const q of ["what are player props", "how do props work", "Dame 20 plus points", "should i take the chiefs", "what should i bet tonight", "lakers celtics who wins", "give me a 3 leg parlay"]) expect(picksAsk(q), q).toBeNull();
   });
 });
+
+describe("a stat named with no number, and double-doubles", () => {
+  it("reads the stat a sentence names", async () => {
+    const { statSaid } = await import("@/lib/advisor/props");
+    expect(statSaid("how's luka points + reb")).toBe("pr");
+    expect(statSaid("what about rudy gobert and clingan double double")).toBe("doubleDouble");
+    expect(statSaid("jokic triple-double tonight")).toBe("tripleDouble");
+    expect(statSaid("kat rebounds")).toBe("rebounds");
+    expect(statSaid("ant points and assists")).toBe("pa");
+    expect(statSaid("how about wemby")).toBeNull();
+  });
+  it("counts a double-double as yes or no", async () => {
+    const { valueOf } = await import("@/lib/sports/box-read");
+    expect(valueOf({ points: 14, rebounds: 12, assists: 3, steals: 1, blocks: 2 }, "doubleDouble")).toBe(1);
+    expect(valueOf({ points: 22, rebounds: 9, assists: 9, steals: 0, blocks: 0 }, "doubleDouble")).toBe(0);
+    expect(valueOf({ points: 22, rebounds: 11, assists: 10, steals: 0, blocks: 0 }, "tripleDouble")).toBe(1);
+    expect(valueOf({ passYards: 250 }, "doubleDouble")).toBeNull();
+    expect(propLabel({ name: "Rudy Gobert", stat: "doubleDouble", line: 1, under: false, inclusive: true, versus: null })).toBe("a double-double");
+  });
+});

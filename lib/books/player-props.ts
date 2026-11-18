@@ -10,7 +10,7 @@ const KALSHI = "https://api.elections.kalshi.com/trade-api/v2";
 const TTL = 3 * 60_000;
 
 export const PROP_SERIES: Record<string, Record<string, string>> = {
-  nba: { points: "KXNBAPTS", rebounds: "KXNBAREB", assists: "KXNBAAST", threes: "KXNBA3PT", pra: "KXNBAPRA", pr: "KXNBAPR", pa: "KXNBAPA", ra: "KXNBARA", steals: "KXNBASTL", blocks: "KXNBABLK" },
+  nba: { points: "KXNBAPTS", rebounds: "KXNBAREB", assists: "KXNBAAST", threes: "KXNBA3PT", pra: "KXNBAPRA", pr: "KXNBAPR", pa: "KXNBAPA", ra: "KXNBARA", steals: "KXNBASTL", blocks: "KXNBABLK", doubleDouble: "KXNBA2D", tripleDouble: "KXNBA3D" },
   nfl: { passYards: "KXNFLPASSYDS", passTds: "KXNFLPASSTDS", completions: "KXNFLPASSCOMP", interceptions: "KXNFLPASSINT", rushYards: "KXNFLRSHYDS", rushAttempts: "KXNFLRSHATT", recYards: "KXNFLRECYDS", receptions: "KXNFLREC", touchdowns: "KXNFLANYTD" },
   nhl: { goals: "KXNHLGOAL", assists: "KXNHLAST", points: "KXNHLPTS" },
 };

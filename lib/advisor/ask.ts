@@ -9,14 +9,14 @@ import { buildParlays, legName, parlayAsk } from "../books/parlay-builder";
 import { SPORT_KEYS, american, boardOf, onlyBooks, valuePicks, type BoardEvent, type BoardPick, type BookEvent } from "../books/odds";
 import { TODAY_LEAGUES, currentSports, freeEvents } from "../books/feed";
 import { booksOf } from "../auth";
-import { liveLine, matchupFacts, playerExtras, propParlay, propPicks, seasonStored, tonightBoard, type ParlayLeg } from "./prop-page";
-import { restFrom, valueOf } from "../sports/box-read";
+import { lineFor, liveLine, matchupFacts, playerExtras, playersNamed, propParlay, propPicks, seasonStored, tonightBoard, type ParlayLeg } from "./prop-page";
+import { nameKey, restFrom, valueOf } from "../sports/box-read";
 import { fetchGameDetail, gamesFor, nextGameFor } from "../sports/feed";
 import { bookKeyOf, decodeRef, kalshiKeyOf, leagueOf, matchGame, matchup, scoreLine, whenSaid, type Game, type GameMatch } from "../sports/game";
 import { compute, readOf, type Computed } from "./compute";
 import { angleLines } from "./nfl-angles";
 import { driveChance, tendencyLines } from "./nfl-tendencies";
-import { fullName, parseLog, picksAsk, propAsk, propLabel, propLegs, readProp, statLabel, type PicksAsk, type PropAsk, type StatKey } from "./props";
+import { fullName, parseLog, picksAsk, propAsk, propLabel, propLegs, readProp, statLabel, statSaid, type PicksAsk, type PropAsk, type StatKey } from "./props";
 import { findPlayer, playerLog } from "../sports/players";
 import { backgroundLines, situationLines, situationOf, type Situation } from "./situation";
 
@@ -342,8 +342,8 @@ const LOCK_ANSWER = "There is no such thing as a lock. The heaviest favourite on
  * log, with where and who they play next. Null when the words are not one, or the player or the stat
  * cannot be found, and the caller says what it does not have.
  */
-async function propAdvice(question: string, userId?: string | null): Promise<Advice | null> {
-  const want = propAsk(question);
+async function propAdvice(question: string, userId?: string | null, given?: PropAsk, note?: string): Promise<Advice | null> {
+  const want = given ?? propAsk(question);
   if (!want) return null;
   const player = await findPlayer(want.name);
   if (!player) return null;
@@ -358,12 +358,14 @@ async function propAdvice(question: string, userId?: string | null): Promise<Adv
   const other = g ? (atHome ? g.away : g.home) : null;
   const next = g && other ? { opponent: other.name, opponentAbbr: other.abbr, home: atHome, day: Date.parse(g.start) > Date.now() - 86_400_000 ? dayOf(g.start) : "a day not set yet" } : null;
   const read = readProp(player.name, want, log, next);
-  const facts = [`${player.name}${player.position ? ` (${player.position})` : ""}${player.team ? `, ${player.team}` : ""}`, ...read.facts];
+  const facts = [`${player.name}${player.position ? ` (${player.position})` : ""}${player.team ? `, ${player.team}` : ""}`, ...read.facts, ...(note ? [note] : [])];
   // What the stored quarters and the game page add: how he splits a game, who is out, and, while
   // his game is on, where he stands and how often he has got the rest from that point.
   const follow = g ? { path: g.league, id: g.id } : null;
   const extra = await playerExtras(player, [{ key: want.stat, label: statLabel(want.stat), games: log }], next, follow).catch(() => null);
-  const quarters = extra?.quarters[want.stat] ?? [];
+  // A double-double is yes or no for a whole game: quarters, and what a defence "allows" of them, say nothing.
+  const yesNo = want.stat === "doubleDouble" || want.stat === "tripleDouble";
+  const quarters = yesNo ? [] : (extra?.quarters[want.stat] ?? []);
   if (quarters.length >= 3) {
     const per = [0, 1, 2, 3].map((i) => Math.round((quarters.reduce((a, q) => a + q[i], 0) / quarters.length) * 10) / 10);
     facts.push(`By quarter this season (${quarters.length} games): Q1 ${per[0]}, Q2 ${per[1]}, Q3 ${per[2]}, Q4 ${per[3]}. First half ${Math.round((per[0] + per[1]) * 10) / 10}, second half ${Math.round((per[2] + per[3]) * 10) / 10}`);
@@ -372,13 +374,14 @@ async function propAdvice(question: string, userId?: string | null): Promise<Adv
   const ladder = extra?.prices[want.stat] ?? [];
   // With an exchange price in hand, the line about having no price at all would contradict it.
   if (ladder.length) for (let k = facts.length - 1; k >= 0; k--) if (facts[k].startsWith("No sportsbook price")) facts.splice(k, 1);
-  if (ladder.length) facts.push(`Exchange (Kalshi) prices for his next game, the market's chance of each: ${ladder.map((r) => `${Math.ceil(r.line)}+ ${Math.round(r.chance * 100)}%`).join(", ")}`);
-  const allowed = extra?.defence[want.stat];
+  if (ladder.length && yesNo) facts.push(`Exchange (Kalshi) price for ${propLabel(want)} in his next game: the market's chance is ${Math.round(ladder[0].chance * 100)}%`);
+  else if (ladder.length) facts.push(`Exchange (Kalshi) prices for his next game, the market's chance of each: ${ladder.map((r) => `${Math.ceil(r.line)}+ ${Math.round(r.chance * 100)}%`).join(", ")}`);
+  const allowed = yesNo ? undefined : extra?.defence[want.stat];
   if (allowed && extra?.defenceOf) {
     const most = allowed.of - allowed.rank + 1;
     facts.push(`${extra.defenceOf.to} average ${allowed.perGame} ${statLabel(want.stat)} a game against ${extra.defenceOf.team}. That is number ${most} of ${allowed.of} teams for most allowed (1 would be the softest defence, ${allowed.of} the stingiest)`);
   }
-  const like = extra?.comps[want.stat];
+  const like = yesNo ? undefined : extra?.comps[want.stat];
   if (like && extra?.defenceOf) facts.push(`Similar players (${extra.defenceOf.to} averaging ${like.from} to ${like.to} ${statLabel(want.stat)}) against ${extra.defenceOf.team} this season: they averaged ${like.got} in those ${like.of} games against ${like.usual} usually, and ${like.beat} of ${like.of} beat their own average. For example ${like.games.slice(0, 4).map((c) => `${c.name} ${c.value} (usually ${c.usual})`).join(", ")}`);
   const now = follow && g?.state === "in" ? await liveLine(follow.path, follow.id, player.id).catch(() => null) : null;
   if (now && now.state === "in") {
@@ -440,7 +443,7 @@ const oddsOf = (p: number) => (p >= 0.5 ? `\u2212${Math.round((p / (1 - p)) * 10
  * think": a parlay the asker has already picked, made of player lines. Each leg is looked up and
  * priced, and the legs are multiplied together; nothing is swapped for a parlay of the app's own.
  */
-async function propParlayAdvice(question: string, userId?: string | null, given?: PropAsk[]): Promise<Advice | null> {
+async function propParlayAdvice(question: string, userId?: string | null, given?: PropAsk[], note?: string): Promise<Advice | null> {
   const wanted = given ?? propLegs(question);
   if (wanted.length < (given ? 1 : 2)) return null;
   const legs = await propParlay(wanted.slice(0, 8));
@@ -452,6 +455,7 @@ async function propParlayAdvice(question: string, userId?: string | null, given?
   const market = all ? priced.reduce((p, l) => p * (l.chance as number), 1) : null;
   const form = known.length === legs.length ? known.reduce((p, l) => p * (l.hit / l.of), 1) : null;
   const facts = [
+    ...(note ? [note] : []),
     ...legs.map((l) =>
       l.of
         ? `${l.name} (${l.team}) ${l.label}: he got there in ${l.hit} of his last ${l.of} games (${l.recent.join(", ")}, newest first) and ${l.seasonHit} of ${l.seasonOf} this season, averaging ${l.average}.${l.chance != null ? ` Market chance ${l.between ? "about " : ""}${Math.round(l.chance * 100)}%` : " No market price for this line"}`
@@ -681,6 +685,23 @@ export async function ask(i: AskInput): Promise<Advice> {
   }
   const gameLines = /\b(spread|moneyline|game parlay|team parlay|wins?|beats?|loses?|cover|game lines?)\b/i.test(question);
   if (!i.gameRef && WHAT_IS_A_PROP.test(question)) return plainly(PROP_EXPLAINED);
+  // A player named with no number ("how's Luka points + reb", "what about Gobert and Clingan double
+  // double"): looked up at the line the market has closest to even, rather than answered from
+  // whatever the conversation already had in hand. A player already in it, with no stat named, is a follow-up.
+  if (!i.gameRef && !propLegs(question).length && !propAsk(question) && !DROP.test(question) && !gameLines && !parlayAsk(question)) {
+    const players = await playersNamed(question).catch(() => []);
+    const stat = statSaid(question);
+    const known = new Set((i.history ?? []).flatMap(legsOf).map((l) => nameKey(fullName(l.name))));
+    if (players.length && (stat || !prior || players.some((p) => !known.has(nameKey(p.name))))) {
+      const lines = (await Promise.all(players.map((p) => lineFor(p, stat).catch(() => null)))).filter((l): l is PropAsk => !!l);
+      const yesNo = stat === "doubleDouble" || stat === "tripleDouble";
+      const note = yesNo ? "" : `No number was named in the question, so ${lines.length > 1 ? "these are" : "this is"} at ${lines.map((l) => `${l.line}+ ${statLabel(l.stat)}`).join(" and ")}: the posted line the market has closest to even, or about his average where there is no price. Say that this is the line you used`;
+      const one = lines.length === 1 ? await propAdvice(question, i.userId, lines[0], note || undefined).catch(() => null) : null;
+      if (one) return one;
+      const several = lines.length ? await propParlayAdvice(question, i.userId, lines, `${note ? `${note}. ` : ""}The asker is asking how ${lines.length > 1 ? "these lines look" : "this line looks"}, not necessarily for a parlay: go through each one on its own first`).catch(() => null) : null;
+      if (several) return several;
+    }
+  }
   // A team named with nothing pointing back at the conversation ("should I take the Chiefs") is a new question about that game.
   const pointsBack = /\b(parlay|legs?|props?|players?|he|him|his|they|them|those|these|that|it|centers?|guards?|forwards?|bigs?|wings?|safer|instead)\b/i.test(question);
   const newGame = prior && onPlayers && !FOLLOW_UP.test(question) && !pointsBack ? await nextGame(question).catch(() => null) : null;

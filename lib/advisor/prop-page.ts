@@ -172,7 +172,7 @@ export async function playerExtras(player: Player, stats: StatLog[], next: NextG
 export type TonightRow = { name: string; team: string; line: number; chance: number; hit: number; of: number; seasonHit: number; seasonOf: number; average: number };
 
 export const TONIGHT_LEAGUES = Object.keys(BOX_LEAGUES);
-export const tonightStats = (league: string) => Object.keys(PROP_SERIES[league] ?? {});
+export const tonightStats = (league: string) => Object.keys(PROP_SERIES[league] ?? {}).filter((s) => s !== "doubleDouble" && s !== "tripleDouble");
 
 /**
  * The next slate's props for one stat, with a price: for each player the line where the last ten
@@ -213,6 +213,79 @@ export async function tonightBoard(league: string, stat: string, now = Date.now(
     if (best) out.push(best);
   }
   return out.sort((a, b) => b.gap - a.gap).slice(0, 40);
+}
+
+/** Words in a question that are never a player, though some are first names or surnames. */
+const NOT_A_PLAYER = new Set("the and for his him her who how are was not can get got out any all one two now day leg bet hit put let see say way run big low top too did has had its but you yes why new old per reb ast pts vs nba nfl odd lot few may win won sgp mvp max ace will chance grant mark cash duke price royal justice christian double triple against about hows whats does tonight today tomorrow best good great safe safer smart more long strong love sure player players pick picks prop props parlay parlays legs bets line lines play plays night give some want need build make find show tell what which with from that this those these them have they their over under plus points rebounds assists threes yards point game games team teams most likely risky different other another else again week take back look looking think should could would ball house wall rose green white brown young black king hart banks hunter miles also still just like going gonna tho though really much many well even than then when where there here hard easy sharp dunk shot shots block blocks steal steals drop keep swap lose cut each both same next last first second third".split(" "));
+
+/**
+ * The players a sentence names, from the stored games: a nickname, a full name, a surname, or the
+ * first name of someone who plays real minutes. Where a name fits several, the one who plays most.
+ */
+export async function playersNamed(said: string, now = Date.now()): Promise<{ name: string; league: string; team: string }[]> {
+  const words = said.toLowerCase().replace(/[’']/g, "").replace(/[^a-z ]/g, " ").split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  type P = { name: string; league: string; team: string; minutes: number; games: number; first: string; last: string };
+  const all = new Map<string, P>();
+  for (const league of Object.keys(BOX_LEAGUES)) {
+    for (const r of await seasonRows(prisma, league, now).catch(() => [] as Row[])) {
+      const k = nameKey(r.name);
+      const have = all.get(k);
+      if (have) (have.minutes += r.minutes ?? 0), have.games++;
+      else {
+        const parts = r.name.toLowerCase().replace(/[’']/g, "").replace(/[^a-z ]/g, " ").replace(/ (?:jr|sr|ii|iii|iv)$/, "").split(/\s+/).filter(Boolean);
+        all.set(k, { name: r.name, league, team: r.team, minutes: r.minutes ?? 0, games: 1, first: parts[0] ?? "", last: parts[parts.length - 1] ?? "" });
+      }
+    }
+  }
+  const out: P[] = [];
+  const used = new Set<number>();
+  const add = (p: P | undefined, at: number[]) => {
+    if (!p) return false;
+    if (!out.includes(p)) out.push(p);
+    at.forEach((i) => used.add(i));
+    return true;
+  };
+  // Two words first: a nickname said in two ("greek freak") or a full name ("rudy gobert").
+  for (let i = 0; i + 1 < words.length; i++) {
+    const pair = `${words[i]} ${words[i + 1]}`;
+    const nick = fullName(pair);
+    add(all.get(nameKey(nick !== pair ? nick : pair)), [i, i + 1]);
+  }
+  const most = (ps: P[]) => ps.sort((a, b) => b.minutes - a.minutes)[0];
+  for (const [i, w] of words.entries()) {
+    if (used.has(i)) continue;
+    const nick = fullName(w);
+    if (nick !== w && add(all.get(nameKey(nick)), [i])) continue;
+    if (w.length < 3 || NOT_A_PLAYER.has(w)) continue;
+    const players = [...all.values()];
+    if (add(most(players.filter((p) => p.last === w)), [i])) continue;
+    // A first name alone only for someone who plays a lot: "Luka", not every Josh.
+    if (w.length >= 4) add(most(players.filter((p) => p.first === w && p.league === "nba" && p.games >= 3 && p.minutes / p.games >= 26)), [i]);
+  }
+  return out.slice(0, 4).map(({ name, league, team }) => ({ name, league, team }));
+}
+
+/**
+ * A line for a player asked about with no number ("how's Luka points + reb"): the posted line the
+ * market has closest to even, or with no price, about what he averages. The stat is the one said,
+ * or else his main one.
+ */
+export async function lineFor(player: { name: string; league: string }, stat: string | null, now = Date.now()): Promise<PropAsk | null> {
+  const rows = (await seasonRows(prisma, player.league, now).catch(() => [] as Row[])).filter((r) => nameKey(r.name) === nameKey(player.name));
+  const mean = (k: string) => {
+    const vs = rows.map((r) => valueOf(r.stats, k)).filter((v): v is number => v != null);
+    return vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : null;
+  };
+  // Football has no one main stat: a quarterback throws, a back runs. Whichever he has most of.
+  const key = stat ?? (player.league === "nfl" ? (["passYards", "rushYards", "recYards"].map((k) => [k, mean(k) ?? 0] as const).sort((a, b) => b[1] - a[1])[0][0]) : "points");
+  const yesNo = key === "doubleDouble" || key === "tripleDouble";
+  const rungs = (await propPrices(player.league, key, now).catch(() => new Map<string, { rungs: { line: number; chance: number }[] }>())).get(nameKey(player.name))?.rungs ?? [];
+  const even = [...rungs].sort((a, b) => Math.abs(a.chance - 0.5) - Math.abs(b.chance - 0.5))[0];
+  const avg = mean(key);
+  if (!yesNo && !even && avg == null) return null;
+  const line = yesNo ? 1 : even ? Math.ceil(even.line) : Math.max(1, Math.round(avg as number));
+  return { name: player.name, stat: key as PropAsk["stat"], line, under: false, inclusive: true, versus: null };
 }
 
 export type PropPick = TonightRow & { stat: string; league: string };

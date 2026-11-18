@@ -4,12 +4,15 @@
  * game log. Pure: the words in, and a game log in, the facts out. No prices here; this is how often
  * it has happened, which is not the same as a fair price.
  */
-export type StatKey = "points" | "rebounds" | "assists" | "threes" | "steals" | "blocks" | "turnovers" | "pra" | "pr" | "pa" | "ra" | "passYards" | "passTds" | "completions" | "interceptions" | "rushYards" | "rushAttempts" | "recYards" | "receptions" | "touchdowns" | "goals" | "shots" | "shotsOnTarget" | "saves" | "hits" | "homeRuns" | "rbis" | "runs" | "strikeouts" | "stolenBases" | "walks" | "earnedRuns";
+export type StatKey = "points" | "rebounds" | "assists" | "threes" | "steals" | "blocks" | "turnovers" | "pra" | "pr" | "pa" | "ra" | "passYards" | "passTds" | "completions" | "interceptions" | "rushYards" | "rushAttempts" | "recYards" | "receptions" | "touchdowns" | "goals" | "shots" | "shotsOnTarget" | "saves" | "hits" | "homeRuns" | "rbis" | "runs" | "strikeouts" | "stolenBases" | "walks" | "earnedRuns" | "doubleDouble" | "tripleDouble";
 
 type StatDef = { key: StatKey; /** How it is said in a sentence. */ label: string; /** The game log's stat names, added together. */ names: string[]; /** The same stat under another sport's names (soccer goals are "totalGoals"). */ alt?: string[]; words: RegExp };
 
 /** Longer, more specific phrases first: "passing yards" before "yards", "points rebounds assists" before "points". */
 const STATS: StatDef[] = [
+  // Yes or no rather than a count: the game log's five counting stats, and how many reached ten.
+  { key: "tripleDouble", label: "triple-doubles", names: ["points", "totalRebounds", "assists", "steals", "blocks"], words: /\b(triple[- ]?doubles?)\b/ },
+  { key: "doubleDouble", label: "double-doubles", names: ["points", "totalRebounds", "assists", "steals", "blocks"], words: /\b(double[- ]?doubles?|dub dub)\b/ },
   { key: "pra", label: "points + rebounds + assists", names: ["points", "totalRebounds", "assists"], words: /\b(pra|pts? ?\+ ?rebs? ?\+ ?asts?|points,? rebounds,? (?:and )?assists)\b/ },
   { key: "pr", label: "points + rebounds", names: ["points", "totalRebounds"], words: /\b(pts? ?\+ ?rebs?|points (?:and|\+) rebounds)\b/ },
   { key: "pa", label: "points + assists", names: ["points", "assists"], words: /\b(pts? ?\+ ?asts?|points (?:and|\+) assists)\b/ },
@@ -47,6 +50,12 @@ const STATS: StatDef[] = [
 const DEF = new Map(STATS.map((s) => [s.key, s]));
 export const statLabel = (k: StatKey) => DEF.get(k)!.label;
 export const statNames = (k: StatKey) => DEF.get(k)!.names;
+
+/** The stat a sentence names, if any: "how's Luka points + reb" is points + rebounds. */
+export function statSaid(said: string): StatKey | null {
+  const t = said.toLowerCase().replace(/[’']/g, "").replace(/\b(?:points?|pts) ?(?:\+|and|plus) ?(?:rebounds?|rebs?|boards) ?(?:\+|and|plus) ?(?:assists?|asts?)\b/g, "pra").replace(/\b(?:points?|pts) ?(?:\+|and|plus) ?(?:rebounds?|rebs?|boards)\b/g, "pts+reb").replace(/\b(?:points?|pts) ?(?:\+|and|plus) ?(?:assists?|asts?)\b/g, "pts+ast").replace(/\b(?:rebounds?|rebs?|boards) ?(?:\+|and|plus) ?(?:assists?|asts?)\b/g, "reb+ast").replace(/\bpicks?\b|\bto score\b/g, " ");
+  return STATS.find((d) => d.words.test(t))?.key ?? null;
+}
 
 export type PicksAsk = { /** How many to suggest, 1 to 8. */ count: number; league: "nba" | "nfl" | null; stat: StatKey | null; style: "safer" | "balanced" | "longshot"; /** Asked for as one parlay, so the legs are multiplied. */ parlay: boolean; /** "More", "different ones": not the ones just given. */ fresh: boolean };
 const HOW_MANY: Record<string, number> = { one: 1, two: 2, couple: 2, three: 3, few: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8 };
@@ -271,7 +280,9 @@ export function parseLog(json: unknown, stat: StatKey): LogGame[] | null {
         const e = obj(events[str(row.eventId)]);
         const stats = arr(row.stats).map(str);
         // "2-8" is made-attempted: the first number is the one counted.
-        const value = at.reduce((sum, i) => sum + (Number.parseFloat(stats[i] ?? "") || 0), 0);
+        const each = at.map((i) => Number.parseFloat(stats[i] ?? "") || 0);
+        const need = stat === "doubleDouble" ? 2 : stat === "tripleDouble" ? 3 : 0;
+        const value = need ? (each.filter((v) => v >= 10).length >= need ? 1 : 0) : each.reduce((sum, v) => sum + v, 0);
         const opp = obj(e.opponent);
         const date = str(e.gameDate);
         if (!date || !stats.length) continue;
@@ -289,6 +300,7 @@ const one = (n: number) => (Math.round(n * 10) / 10).toString();
 
 /** How the line is said back: "20+ points", "over 11.5 rebounds", "under 6.5 assists". */
 export function propLabel(a: PropAsk): string {
+  if (a.stat === "doubleDouble" || a.stat === "tripleDouble") return `${a.under ? "no" : "a"} ${a.stat === "doubleDouble" ? "double-double" : "triple-double"}`;
   return a.under ? `under ${a.line} ${statLabel(a.stat)}` : a.inclusive ? `${a.line}+ ${statLabel(a.stat)}` : `over ${a.line} ${statLabel(a.stat)}`;
 }
 

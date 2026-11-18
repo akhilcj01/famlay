@@ -15,8 +15,12 @@ export const PARTS: Record<string, string[]> = {
   ra: ["rebounds", "assists"],
 };
 const partsOf = (stat: string) => PARTS[stat] ?? [stat];
+/** How many of the five counting stats reached ten: two is a double-double, three a triple-double. */
+export const tens = (t: Record<string, number>) => ["points", "rebounds", "assists", "steals", "blocks"].filter((k) => (t[k] ?? 0) >= 10).length;
 export const valueOf = (t: Totals | undefined, stat: string): number | null => {
   if (!t) return null;
+  // Yes or no, as 1 or 0, so it counts like any other line.
+  if (stat === "doubleDouble" || stat === "tripleDouble") return "points" in t ? (tens(t) >= (stat === "doubleDouble" ? 2 : 3) ? 1 : 0) : null;
   let sum = 0;
   for (const k of partsOf(stat)) {
     if (!(k in t)) return null;
