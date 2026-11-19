@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { BooksGate } from "@/components/lines/BooksGate";
-import { propReport, tipsterReport } from "@/lib/advisor/calls";
+import { propReport, tipsterReport, type Waiting } from "@/lib/advisor/calls";
 import type { SourceRecord } from "@/lib/advisor/learn";
 import { currentWeights } from "@/lib/advisor/prop-model";
 import { statLabel, type StatKey } from "@/lib/advisor/props";
@@ -28,6 +28,44 @@ function Line({ label, value, tone }: { label: string; value: string; tone?: "ye
     <li className="flex justify-between gap-3 py-3 text-[15px]">
       <span className="text-ink-2">{label}</span>
       <span className={tone === "yes" ? "text-yes" : tone === "no" ? "text-no" : "text-ink"}>{value}</span>
+    </li>
+  );
+}
+/**
+ * The "Waiting on games" row, opening to the lines it counts: each one, its day, and the chance it was
+ * picked at (and for a price gap, what the price paid was worth against the fair chance).
+ */
+function WaitingRow({ rows, count, gaps }: { rows: Waiting[]; count: number; gaps?: boolean }) {
+  return (
+    <li>
+      <details open={count <= 12} className="group">
+        <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-3 py-3 text-[15px] [&::-webkit-details-marker]:hidden">
+          <span className="text-ink-2">Waiting on games</span>
+          <span className="flex items-center gap-2 text-ink">
+            {count}
+            <span aria-hidden className="text-ink-3 transition-transform duration-200 group-open:rotate-180">
+              ▾
+            </span>
+          </span>
+        </summary>
+        <ul className="mb-3 divide-y divide-line rounded-xl border border-line px-3">
+          {rows.map((r, i) => {
+            // A gap is written down with the over's numbers; an under reads them the other way round.
+            const fair = r.estimate == null ? null : r.under && gaps ? 1 - r.estimate : r.estimate;
+            const paid = r.market == null ? null : r.under ? 1 - r.market : r.market;
+            return (
+              <li key={i} className="min-h-[44px] py-2 text-[15px]">
+                <span className="block text-ink">{lineOf(r)}</span>
+                <span className="block text-[13px] text-ink-3">
+                  {dayOf(r.day)}
+                  {gaps ? (fair != null && paid != null ? ` · worth ${pct(fair)}, paid ${pct(paid)}` : "") : fair != null ? ` · Fam ${pct(fair)}` : ""}
+                </span>
+              </li>
+            );
+          })}
+          {count > rows.length && <li className="py-2 text-[13px] text-ink-3">And {count - rows.length} more.</li>}
+        </ul>
+      </details>
     </li>
   );
 }
@@ -63,13 +101,20 @@ export default async function PickRecord({ searchParams }: { searchParams: Promi
       <section className="mt-6" aria-label="Fam's picks">
         <h2 className="text-[17px] font-medium text-ink">Fam's picks</h2>
         {fam.graded === 0 ? (
-          <p className="mt-1 max-w-[62ch] text-[15px] leading-[1.5] text-ink-2">{fam.open ? `${fam.open} picks are waiting on their games.` : "No picks graded yet."} Ask Fam for player props and they land here once the games are played.</p>
+          <>
+            <p className="mt-1 max-w-[62ch] text-[15px] leading-[1.5] text-ink-2">{fam.open ? "None graded yet." : "No picks graded yet."} Ask Fam for player props and they land here once the games are played.</p>
+            {fam.open > 0 && (
+              <ul className="mt-1 border-y border-line">
+                <WaitingRow rows={report.waiting} count={fam.open} />
+              </ul>
+            )}
+          </>
         ) : (
           <ul className="mt-1 divide-y divide-line border-y border-line">
             <Line label="Picks graded" value={`${fam.won} of ${fam.graded} hit (${pct(fam.won / fam.graded)})`} />
             {money(fam) && <Line label="Return at the market's price" value={money(fam)!} tone={fam.perBet! >= 0 ? "yes" : "no"} />}
             {fam.void > 0 && <Line label="Voided (player sat)" value={String(fam.void)} />}
-            {fam.open > 0 && <Line label="Waiting on games" value={String(fam.open)} />}
+            {fam.open > 0 && <WaitingRow rows={report.waiting} count={fam.open} />}
           </ul>
         )}
         {report.recent.length > 0 && (
@@ -77,7 +122,7 @@ export default async function PickRecord({ searchParams }: { searchParams: Promi
             {report.recent.map((r, i) => (
               <li key={i} className="flex min-h-[48px] items-center justify-between gap-3 py-2 text-[15px]">
                 <span className="min-w-0">
-                  <span className="block truncate text-ink">{lineOf({ ...r, under: false })}</span>
+                  <span className="block truncate text-ink">{lineOf(r)}</span>
                   <span className="block text-[13px] text-ink-3">
                     {dayOf(r.day)}
                     {r.actual != null ? ` · got ${r.actual}` : ""}
@@ -95,12 +140,18 @@ export default async function PickRecord({ searchParams }: { searchParams: Promi
         <h2 className="text-[17px] font-medium text-ink">Price gaps</h2>
         <p className="mt-1 max-w-[62ch] text-[13px] leading-[1.45] text-ink-2">Lines where one book paid more than the sharpest books said the line was worth. Graded at the price that book paid, so this is the honest test of whether shopping prices makes money.</p>
         {report.edge.graded === 0 ? (
-          <p className="mt-2 max-w-[62ch] text-[15px] leading-[1.5] text-ink-2">{report.edge.open ? `${report.edge.open} waiting on their games.` : "None graded yet. Ask Fam for tonight's best bets."}</p>
+          report.edge.open ? (
+            <ul className="mt-2 border-y border-line">
+              <WaitingRow rows={report.edgeWaiting} count={report.edge.open} gaps />
+            </ul>
+          ) : (
+            <p className="mt-2 max-w-[62ch] text-[15px] leading-[1.5] text-ink-2">None graded yet. Ask Fam for tonight's best bets.</p>
+          )
         ) : (
           <ul className="mt-1 divide-y divide-line border-y border-line">
             <Line label="Graded" value={`${report.edge.won} of ${report.edge.graded} hit (${pct(report.edge.won / report.edge.graded)})`} />
             {money(report.edge) && <Line label="Return at the price paid" value={money(report.edge)!} tone={report.edge.perBet! >= 0 ? "yes" : "no"} />}
-            {report.edge.open > 0 && <Line label="Waiting on games" value={String(report.edge.open)} />}
+            {report.edge.open > 0 && <WaitingRow rows={report.edgeWaiting} count={report.edge.open} gaps />}
           </ul>
         )}
       </section>

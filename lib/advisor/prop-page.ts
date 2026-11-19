@@ -329,12 +329,12 @@ export async function lineFor(player: { name: string; league: string }, stat: st
 }
 
 export type PropPick = Candidate;
-const PICK_STATS: Record<string, string[]> = { nba: ["points", "rebounds", "assists", "threes"], nfl: ["passYards", "rushYards", "recYards", "receptions"] };
+export const PICK_STATS: Record<string, string[]> = { nba: ["points", "rebounds", "assists", "threes"], nfl: ["passYards", "rushYards", "recYards", "receptions"] };
 const PICK_RANGE: Record<string, [number, number]> = { safer: [0.58, 0.88], balanced: [0.42, 0.75], longshot: [0.15, 0.42] };
 /** A pick is on someone with a real role: 24 minutes a game in basketball, so one bad rotation night does not sink it. */
-const ROLE = (c: Candidate) => c.minutes == null || c.minutes >= 24;
+export const ROLE = (c: Candidate) => c.minutes == null || c.minutes >= 24;
 /** How a line is ranked for each style: the safest by the app's own chance, the rest by how far that chance is above the market's. */
-const SCORE: Record<string, (c: Candidate) => number> = {
+export const SCORE: Record<string, (c: Candidate) => number> = {
   safer: (c) => c.estimate + 0.5 * (c.estimate - c.chance),
   balanced: (c) => c.estimate - c.chance + 0.1 * c.estimate,
   longshot: (c) => c.estimate / c.chance,

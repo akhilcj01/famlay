@@ -30,6 +30,7 @@ export function LegList({ legs, className }: { legs: ReasonedLeg[]; className?: 
               )}
             </div>
           </div>
+          {l.pick && <p className="mt-2 text-[13px] leading-[1.45] text-ink">{l.pick}</p>}
           <ul className="mt-2 space-y-1 text-[13px] leading-[1.45] text-ink-2">
             {l.why.map((w) => (
               <li key={w} className="flex gap-2">

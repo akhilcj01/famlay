@@ -19,11 +19,18 @@ const player = (k: number) => ({
   chance: 0.5, estimate: 0.6 - k * 0.005, hit: 6, of: 10, seasonHit: 9, seasonOf: 15, average: 21, minutes: 32, day: "20261118",
   features: { m: 0.5, hit: 6, of: 10, seasonHit: 9, seasonOf: 15, def: 0, mates: 0, sit: 0 }, status: "", note: "", pos: "G", starter: true, defence: null, without: [],
 });
-const propPicks = vi.fn(async (o: { count: number; skip?: string[] }) => {
-  const skip = new Set(o.skip ?? []);
-  return { league: "nba", picks: [...Array(8).keys()].map(player).filter((p) => !skip.has(p.name)).slice(0, o.count), about: [], weighed: [] };
-});
-vi.mock("@/lib/advisor/prop-page", () => ({ propPicks: (o: { count: number; skip?: string[] }) => propPicks(o) }));
+// Every priced line on the slate; the builder chooses among them itself.
+const slateLines = vi.fn(async (): Promise<object[]> => [...Array(8).keys()].map(player));
+vi.mock("@/lib/advisor/prop-model", () => ({ slateCandidates: () => slateLines() }));
+vi.mock("@/lib/advisor/prop-page", () => ({
+  PICK_STATS: { nba: ["points"], nfl: ["recYards"] },
+  ROLE: () => true,
+  SCORE: {
+    safer: (c: { estimate: number; chance: number }) => c.estimate + 0.5 * (c.estimate - c.chance),
+    balanced: (c: { estimate: number; chance: number }) => c.estimate - c.chance + 0.1 * c.estimate,
+    longshot: (c: { estimate: number; chance: number }) => c.estimate / c.chance,
+  },
+}));
 
 let events: unknown[] = [];
 vi.mock("@/lib/books/feed", async () => {
@@ -56,7 +63,7 @@ describe("a parlay from certain games", () => {
     const off = (iso: string, min: number) => new Date(Date.parse(iso) + min * 60_000).toISOString();
     const p = await buildParlay(cleanRequest({ leagues: ["nba"], kind: "games", legs: 4, style: "balanced", starts: [off(at("19:00"), 2), at("22:00")] }), { now: NOW });
     expect(p.legs.map((l) => l.key?.split("|")[0]).sort()).toEqual(["g:a", "g:b", "g:e"]);
-    expect(p.notes.join(" ")).toMatch(/Only 3 legs fit what you asked for right now\. Pick more start times/);
+    expect(p.notes.join(" ")).toMatch(/Only 3 legs are on offer for what you asked, even counting near misses\. Pick more start times/);
   });
   it("once every game picked has been shown, gives another bet in those games before repeating one", async () => {
     events = [game("a", "Cleveland Cavaliers", "Memphis Grizzlies", -110, -110, at("19:30")), game("b", "Miami Heat", "Milwaukee Bucks", -110, -110, at("19:30"))];
@@ -71,18 +78,29 @@ describe("a parlay from certain games", () => {
     const third = await buildParlay({ ...req, avoid: [...first.legs, ...second.legs].map((l) => l.key!) }, { now: NOW });
     expect(third.notes.join(" ")).toMatch(/nothing new right now/);
   });
-  it("with both kinds, lays no game line on a game that already has a player leg", async () => {
+  it("with both kinds, lays no game line on a game that already has a player leg, unless that is the only way to the count", async () => {
     events = slate();
-    propPicks.mockImplementationOnce(async () => ({ league: "nba", picks: [{ ...player(0), start: at("19:00"), teams: ["Cleveland Cavaliers", "Cleveland", "Cavaliers", "CLE", "Memphis Grizzlies", "Memphis", "Grizzlies", "MEM"] }], about: [], weighed: [] }));
-    const p = await buildParlay(cleanRequest({ leagues: ["nba"], kind: "both", legs: 6, style: "balanced" }), { now: NOW });
+    const cle = { ...player(0), start: at("19:00"), teams: ["Cleveland Cavaliers", "Cleveland", "Cavaliers", "CLE", "Memphis Grizzlies", "Memphis", "Grizzlies", "MEM"] };
+    slateLines.mockImplementationOnce(async () => [cle]);
+    const p = await buildParlay(cleanRequest({ leagues: ["nba"], kind: "both", legs: 5, style: "balanced" }), { now: NOW });
     expect(p.legs.filter((l) => l.kind === "prop")).toHaveLength(1);
     expect(p.legs.some((l) => l.kind === "game" && /Cleveland|Memphis/.test(l.game))).toBe(false);
-    expect(p.legs.filter((l) => l.kind === "game").length).toBeGreaterThan(0);
+    expect(p.legs).toHaveLength(5);
+    // Six legs from five games: the sixth shares the player's game, and says so.
+    slateLines.mockImplementationOnce(async () => [cle]);
+    const six = await buildParlay(cleanRequest({ leagues: ["nba"], kind: "both", legs: 6, style: "balanced" }), { now: NOW });
+    expect(six.legs).toHaveLength(6);
+    const shared = six.legs.find((l) => l.kind === "game" && /Cleveland|Memphis/.test(l.game));
+    expect(shared?.pick).toMatch(/shares a game with another leg/);
   });
-  it("passes the times picked on to the player props, so props keep to those games too", async () => {
+  it("keeps the player props to the times picked too", async () => {
     events = slate();
-    await buildParlay(cleanRequest({ leagues: ["nba"], kind: "props", legs: 2, style: "balanced", starts: [at("19:30")] }), { now: NOW });
-    expect((propPicks.mock.calls.at(-1)?.[0] as { scope?: { exact?: string[] } }).scope?.exact).toEqual([at("19:30")]);
+    slateLines.mockImplementationOnce(async () => [
+      { ...player(0), start: at("19:00"), teams: ["Cleveland Cavaliers"] },
+      { ...player(1), start: at("19:30"), teams: ["Orlando Magic"] },
+    ]);
+    const p = await buildParlay(cleanRequest({ leagues: ["nba"], kind: "props", legs: 2, style: "balanced", starts: [at("19:30")] }), { now: NOW });
+    expect(p.legs.filter((l) => l.kind === "prop").map((l) => l.title)).toEqual(["Player 1 20+ points"]);
   });
   it("lists the start times on offer, games counted, not yet started, rounded so near-equal tips are one", async () => {
     events = [...slate(), game("z", "Utah Jazz", "Phoenix Suns", -110, -110, new Date(Date.parse(at("19:00")) + 60_000).toISOString()), game("old", "Toronto Raptors", "New York Knicks", -110, -110, "2026-11-18T16:00:00Z")];
@@ -115,7 +133,7 @@ describe("a long answer from Fam", () => {
 });
 
 beforeEach(() => {
-  propPicks.mockClear();
+  slateLines.mockClear();
   events = [
     game("a", "Cleveland Cavaliers", "Memphis Grizzlies", -130, 115),
     game("b", "Miami Heat", "Milwaukee Bucks", 105, -115),
@@ -164,7 +182,7 @@ describe("Build another, with the same choices", () => {
   });
 
   it("keeps each player leg inside the risk asked for, by Fam's own chance", async () => {
-    propPicks.mockImplementationOnce(async () => ({ league: "nba", picks: [{ ...player(0), chance: 0.73, estimate: 0.78 }, player(1), player(2), player(3)], about: [], weighed: [] }));
+    slateLines.mockImplementationOnce(async () => [{ ...player(0), chance: 0.73, estimate: 0.78 }, player(1), player(2), player(3)]);
     const p = await buildParlay(cleanRequest({ leagues: ["nba"], kind: "props", legs: 3, style: "balanced" }), { now: NOW });
     expect(p.legs.every((l) => l.chance >= 0.42 && l.chance <= 0.68)).toBe(true);
     expect(p.legs.map((l) => l.title)).not.toContain("Player 0 20+ points");

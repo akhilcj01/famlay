@@ -78,3 +78,51 @@ describe("a parlay read back on the next turn", () => {
     expect(out.chance).toBeCloseTo(0.63 * 0.61, 6);
   });
 });
+
+import { fillProps, propPickSaid } from "@/lib/advisor/build-parlay";
+
+describe("a parlay fills the legs asked for", () => {
+  // One game, two teams: the slate a Thursday night football game leaves.
+  const line = (name: string, team: string, stat: string, chance: number, estimate: number, extra: object = {}) =>
+    ({ name, team, stat, chance, estimate, line: 9.5, game: "g1", opp: team === "HOU" ? "IND" : "HOU", hit: 5, of: 7, seasonHit: 6, seasonOf: 9, average: 11, without: [], defence: null, features: { sit: 0 }, start: "2026-11-20T01:15:00Z", ...extra }) as never;
+  const slate = [
+    line("A", "HOU", "receptions", 0.6, 0.64),
+    line("B", "HOU", "recYards", 0.55, 0.58),
+    line("C", "HOU", "rushYards", 0.5, 0.52),
+    line("D", "IND", "receptions", 0.62, 0.61),
+    line("E", "IND", "recYards", 0.7, 0.74),
+    line("A", "HOU", "recYards", 0.5, 0.53),
+    line("F", "IND", "passYards", 0.9, 0.95),
+  ];
+
+  it("reaches five from one game, best first, saying which legs were stretched for", () => {
+    const got = fillProps(slate, 5, { style: "balanced" });
+    expect(got).toHaveLength(5);
+    expect(got.slice(0, 2).every((g) => g.stage === 0)).toBe(true);
+    // C is a third HOU player: in only once the two-a-team limit is lifted.
+    expect(got.find((g) => (g.pick as { name: string }).name === "C")?.stage).toBe(1);
+    // D is a point under the market; E sits just above the balanced range.
+    expect(got.find((g) => (g.pick as { name: string }).name === "D")?.stage).toBe(2);
+    expect(got.find((g) => (g.pick as { name: string }).name === "E")?.stage).toBe(3);
+    // Never a line far outside the risk asked for.
+    expect(got.some((g) => (g.pick as { name: string }).name === "F")).toBe(false);
+  });
+
+  it("puts a second line on a player only as the last resort", () => {
+    const got = fillProps(slate, 6, { style: "balanced" });
+    expect(got).toHaveLength(6);
+    expect(got.at(-1)).toMatchObject({ stage: 4, pick: { name: "A", stat: "recYards" } });
+    expect(fillProps(slate, 6, { style: "balanced", upTo: 1 })).toHaveLength(3);
+  });
+
+  it("keeps to one a game when asked, and skips players shown before", () => {
+    expect(fillProps(slate, 5, { style: "balanced", perGame: true })).toHaveLength(1);
+    expect(fillProps(slate, 5, { style: "balanced", skip: new Set(["A", "B"]) }).map((g) => (g.pick as { name: string }).name)).not.toContain("A");
+  });
+
+  it("says why each one is in, plainly", () => {
+    const said = propPickSaid(slate[0], "balanced", 0, 5);
+    expect(said).toMatch(/^Fam has it at 64%, 4 points above the market's 60%, and he got there in 5 of his last 7\. It fits balanced \(42–68% a leg\)\.$/);
+    expect(propPickSaid(slate[4], "balanced", 3, 5)).toMatch(/^Added to reach the 5 legs you asked for\. .* a little safer than balanced usually takes/);
+  });
+});
