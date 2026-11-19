@@ -4,3 +4,6 @@ dev.log
 team/shots
 team/research/refs
 *.mac-backup
+.env
+.env.*
+!.env.example
