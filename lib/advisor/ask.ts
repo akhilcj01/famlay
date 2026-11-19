@@ -12,6 +12,7 @@ import { legName, parlayAsk } from "../books/parlay-builder";
 import { SPORT_KEYS, american, boardOf, onlyBooks, valuePicks, type BoardEvent, type BoardPick, type BookEvent } from "../books/odds";
 import { TODAY_LEAGUES, currentSports, freeEvents } from "../books/feed";
 import { booksOf, regionOf } from "../auth";
+import { edgeLeg, edgeTitle, tonightEdges } from "./edges";
 import { buildParlay, cleanRequest, isPropTitle, legFact, legsFromFacts, parlayText, playerOfTitle, propLeg, type ParlayLeague, type ReasonedLeg } from "./build-parlay";
 import { marketsSaid, scopeSaid, sideSaid, startsSaid, withoutTimes, type SlateScope } from "./slate-scope";
 import { lineFor, liveLine, matchupFacts, playerExtras, playersNamed, propParlay, propPicks, resolvePlayer, seasonStored, tonightBoard, type ParlayLeg } from "./prop-page";
@@ -315,10 +316,45 @@ async function boardFor(question: string, mine: Set<string> | null = null): Prom
 }
 const OTHER_DAYS = "I have no prices in hand for games then, so this is from the games coming up. ";
 
-const BEST_BETS = /\b(best bets?|good bets?|what (?:should|do|can) i (?:bet|take|play)|who (?:should|do) i (?:bet|take)|what(?:s| is|'s) the (?:move|play)|any (?:good )?(?:value|bets|plays)|plays? (?:for|of the) (?:tonight|today|day)|worth (?:a bet|betting))\b/i;
+/** "Beat the books", "any +EV": a price at some book or the exchange that pays more than the sharp books' fair chance. Null when there is none. */
+const EDGE_ASK = /\b(?:(?:books?|lines?) (?:are|is) soft|soft(?:est)? books?|beat (?:the )?(?:books?|bookies|sportsbooks?|market)|make (?:some )?money|(?:price|line) (?:gaps?|shop\w*)|edges?|positive ev|value (?:bets?|plays?|props?)|mispriced|soft lines?|stale lines?)\b|\+ ?ev\b/i;
+async function edgeAdvice(mine: Set<string> | null, question = ""): Promise<Advice | null> {
+  // Player lines first: the books disagree most there, and one book is often slow to move.
+  const gaps = await tonightEdges({ books: mine }).catch(() => null);
+  // A player named ("an edge on Lillard's threes"): only his lines, or plainly none.
+  const said = ` ${question.toLowerCase().replace(/[^a-z ]+/g, " ")} `;
+  const named = (gaps?.players ?? []).filter((n) => n.toLowerCase().split(" ").filter((w) => w.length > 3 && !/^(jr|sr|iii)$/.test(w)).some((w) => said.includes(` ${w} `)));
+  if (gaps && named.length) {
+    const his = gaps.edges.filter((e) => named.includes(e.name));
+    if (!his.length) return { game: "Price gaps tonight", live: false, chance: null, read: null, source: "facts", answer: `No book is paying more than the fair price on ${named.slice(0, 2).join(" or ")}'s lines right now: every price I have for ${named.length > 1 ? "them" : "him"} is at or under what the sharp books say it is worth. Ask about his line itself and I will work through it.`, facts: [] };
+    gaps.edges = his;
+  } else if (gaps) {
+    // Someone named who has no priced line tonight ("an edge on Jokic"): say so, not the whole slate.
+    const left = said.replace(EDGE_ASK, " ").replace(/\b(?:any|anything|is|there|an|a|the|on|for|in|of|what|whats|where|which|who|tonight|today|bets?|plays?|props?|lines?|player|good|best|me|find|show|give|got|do|you|see|his|their|threes|points|rebounds|assists|over|under|value|ev|books?|soft|we|can|how|to|it|at)\b/g, " ").trim();
+    if (/[a-z]{4,}/.test(left)) {
+      const p = await resolvePlayer(left).catch(() => null);
+      const words = new Set(left.split(/\s+/));
+      if (p && p.name.toLowerCase().replace(/[^a-z ]/g, "").split(" ").some((w) => w.length > 2 && words.has(w))) return { game: "Price gaps tonight", live: false, chance: null, read: null, source: "facts", answer: `${p.name} has no game with posted player lines in the next day, so there is no price to compare. ${gaps.edges.length ? `Tonight's gaps are on other players: ask for the best bets tonight to see them.` : ""}`.trim(), facts: [] };
+    }
+  }
+  if (gaps?.edges.length) {
+    const top = gaps.edges.slice(0, 6);
+    const legs = top.map((e) => edgeLeg(e));
+    const at = gaps.at ? ` Prices as of ${new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" }).format(gaps.at)} ET; a gap can close fast, so check the price before you bet.` : "";
+    const pick = gaps.pickem.slice(0, 3);
+    const pickSaid = pick.length ? ` On pick'em apps, the likeliest by the books' numbers: ${pick.map((p) => `${edgeTitle(p)} on ${p.app} (${Math.round(p.fair * 100)}%)`).join(", ")}.` : "";
+    const brief = `I compared ${gaps.games} game${gaps.games === 1 ? "" : "s"}' player lines across every book against the sharpest prices. ${top.length === 1 ? "One price is" : `${top.length} prices are`} paying more than the line is worth.${at}${pickSaid} These are price gaps, not locks: they win over many bets, and any one of them can lose. Keep stakes small and even.`;
+    return { game: "Price gaps tonight", live: false, chance: null, read: null, source: "facts", answer: brief, facts: legs.map((l, k) => legFact(l, k)), legs };
+  }
+  return null;
+}
+
+const BEST_BETS = /\b(best bets?|good bets?|what (?:should|do|can) i (?:bet|take|play)|who (?:should|do) i (?:bet|take)|what(?:s| is|'s) the (?:move|play)|any (?:good )?(?:value|bets|plays)|plays? (?:for|of the) (?:tonight|today|day)|worth (?:a bet|betting)|beat (?:the )?(?:books?|bookies|sportsbooks?|market)|make (?:some )?money|(?:price|line) (?:gaps?|shop\w*)|edges?|\+ ?ev|positive ev|value (?:bets?|plays?|props?)|mispriced|soft lines?|stale lines?)\b/i;
 /** "What should I bet tonight?" with no game named: where a book is paying more than the fair chance. */
 async function valueAdvice(question: string, mine: Set<string> | null = null): Promise<Advice | null> {
   if (!BEST_BETS.test(question)) return null;
+  const gaps = await edgeAdvice(mine, question);
+  if (gaps) return gaps;
   const { board, otherDays } = await boardFor(question, mine);
   const picks = valuePicks(board, { take: 3 });
   const base = { game: "Best prices", live: false, chance: null, read: null, source: "facts" as const };
@@ -344,7 +380,7 @@ async function valueAdvice(question: string, mine: Set<string> | null = null): P
   return { ...base, answer: `${otherDays ? OTHER_DAYS : ""}Here is where one book is paying more than the rest think it should. ${facts.map((f) => `${f}.`).join(" ")} These are price gaps, not predictions: each one still loses as often as its chance says.`, facts };
 }
 
-const CHASING = /\b(?:win|get|make|earn)\s+(?:it|that|this|everything|my money|the money)\s+(?:all\s+)?back\b|\bchas(?:e|ing) (?:my |the )?loss|\bdown bad\b|\b(?:need|have) to (?:win|hit)\b.*\b(?:rent|bills|loan|debt)\b|\b(?:rent|loan|tuition) money\b/i;
+const CHASING = /\b(?:win|get|make|earn)\s+(?:it|that|this|everything|my money|the money|(?:some |my |the )?money|what i lost)\s+(?:all\s+)?back\b|\bchas(?:e|ing) (?:my |the )?loss|\bdown bad\b|\b(?:need|have|got) to (?:win|hit|make)\b.*\b(?:rent|bills|loan|debt|back)\b|\b(?:rent|loan|tuition|bill) money\b|\b(?:lost|blew|lose|losing|blown) (?:a lot|so much|everything|it all|my (?:paycheck|savings|rent|money|check)|\$\d[\d,]*|\d[\d,]* (?:dollars|bucks))\b|\bdown \$?\d[\d,]* (?:dollars|bucks|today|tonight|this week)\b|\b(?:pay|for|make) (?:my |the )?(?:rent|bills)\b.*\b(?:bet|win|money|make)\b|\b(?:bet|win|money|make)\b.*\b(?:pay|for|make) (?:my |the )?(?:rent|bills)\b/i;
 const CHASING_ANSWER = "I am not going to point you at a bet to win it back. Chasing a loss is how a bad day turns into a worse one, and no price gets better because you are down. The best play tonight is to stop. If it has stopped being fun or it is hard to stop, call or text 1-800-GAMBLER, any time, free and private.";
 const PROP_STAT = /\b\d+(?:\.\d+)?\+?\s*(?:passing |rushing |receiving |total )?(?:yards|yds|rebounds|boards|assists|threes|three pointers|strikeouts|touchdowns|tds|receptions|catches|saves|hits|home runs|homers|sacks|interceptions)\b|\banytime (?:td|touchdown|scorer|goal ?scorer)\b|\b(?:triple|double) double\b/i;
 /** "Will Luka score 40", "Curry drops 30", "Tatum 28 points": someone's number, said without a game total's words. */
@@ -1212,9 +1248,14 @@ async function answer(i: AskInput): Promise<Advice> {
   const question = who ? said.replace(/\b(?:he's|hes|his|him|he)\b/gi, (w) => (/^his$/i.test(w) ? who : w.toLowerCase().startsWith("he'") || /^hes$/i.test(w) ? `${who} is` : who)) : said;
   const plainly = (answer: string): Advice => ({ game: null, live: false, answer, chance: null, read: null, facts: [], source: "facts" });
   // Someone trying to win back what they lost gets told to stop, not a pick.
-  if (CHASING.test(question)) return plainly(CHASING_ANSWER);
+  if (CHASING.test(question) || CHASING.test(typed)) return plainly(CHASING_ANSWER);
   // "How are your picks doing": the graded record, never a guess.
   if (!i.gameRef && RECORD_ASK.test(question) && !/\b(tonight|today|tomorrow|this week|nba|nfl|next)\b/i.test(question)) return recordAdvice();
+  // "Any +EV props", "how do we beat the books": the price gaps, before any picks of Fam's own.
+  if (!i.gameRef && EDGE_ASK.test(question) && !propAsk(question) && !propLegs(question).length) {
+    const gaps = await edgeAdvice(await booksOf(i.userId).catch(() => null), question);
+    if (gaps) return gaps;
+  }
   // "Any live bets", "games going on right now": what is under way, and who is ahead of his usual pace.
   // Said outright ("live", "in-game", "going on now"), it is always about live games; otherwise only on
   // a fresh question that names a game being played, so a follow-up like "would you still play it right now" stays a follow-up.

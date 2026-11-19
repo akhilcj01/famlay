@@ -91,6 +91,20 @@ export default async function PickRecord({ searchParams }: { searchParams: Promi
         )}
       </section>
 
+      <section className="mt-8" aria-label="Price gaps">
+        <h2 className="text-[17px] font-medium text-ink">Price gaps</h2>
+        <p className="mt-1 max-w-[62ch] text-[13px] leading-[1.45] text-ink-2">Lines where one book paid more than the sharpest books said the line was worth. Graded at the price that book paid, so this is the honest test of whether shopping prices makes money.</p>
+        {report.edge.graded === 0 ? (
+          <p className="mt-2 max-w-[62ch] text-[15px] leading-[1.5] text-ink-2">{report.edge.open ? `${report.edge.open} waiting on their games.` : "None graded yet. Ask Fam for tonight's best bets."}</p>
+        ) : (
+          <ul className="mt-1 divide-y divide-line border-y border-line">
+            <Line label="Graded" value={`${report.edge.won} of ${report.edge.graded} hit (${pct(report.edge.won / report.edge.graded)})`} />
+            {money(report.edge) && <Line label="Return at the price paid" value={money(report.edge)!} tone={report.edge.perBet! >= 0 ? "yes" : "no"} />}
+            {report.edge.open > 0 && <Line label="Waiting on games" value={String(report.edge.open)} />}
+          </ul>
+        )}
+      </section>
+
       <section className="mt-8" aria-label="Are Fam's chances right">
         <h2 className="text-[17px] font-medium text-ink">Are Fam's chances right?</h2>
         {report.board.graded < 50 ? (

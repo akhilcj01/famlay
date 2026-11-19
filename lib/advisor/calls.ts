@@ -174,7 +174,7 @@ export async function learnNow(db: PrismaClient, now = Date.now()) {
   return { grade, tuned, logged };
 }
 
-export type Report = { fam: SourceRecord; board: SourceRecord; /** When Fam said 60 to 70%, how often did it happen; and the same for the market. */ buckets: ReturnType<typeof calibration>; marketBuckets: ReturnType<typeof calibration>; recent: { name: string; stat: string; line: number; status: string; actual: number | null; day: string; estimate: number | null }[] };
+export type Report = { fam: SourceRecord; board: SourceRecord; /** The price gaps Fam pointed at (lib/advisor/edges.ts), graded the same way. */ edge: SourceRecord; /** When Fam said 60 to 70%, how often did it happen; and the same for the market. */ buckets: ReturnType<typeof calibration>; marketBuckets: ReturnType<typeof calibration>; recent: { name: string; stat: string; line: number; status: string; actual: number | null; day: string; estimate: number | null }[] };
 
 /** How Fam's lines have done: its picks, the whole board, and whether its chances match what happened. */
 let reported: { at: number; report: Report } | null = null;
@@ -187,14 +187,16 @@ export async function propReport(db: PrismaClient): Promise<Report> {
 }
 
 async function readReport(db: PrismaClient): Promise<Report> {
-  const [fam, board] = await Promise.all([
+  const [fam, board, edge] = await Promise.all([
     db.propCall.findMany({ where: { source: "fam" }, orderBy: { day: "desc" }, take: 2000, select: { name: true, stat: true, line: true, status: true, actual: true, day: true, estimate: true, market: true, under: true } }).catch(() => []),
     db.propCall.findMany({ where: { source: "board", status: { in: ["WON", "LOST"] } }, orderBy: { day: "desc" }, take: 20_000, select: { status: true, estimate: true, market: true, under: true } }).catch(() => []),
+    db.propCall.findMany({ where: { source: "edge" }, orderBy: { day: "desc" }, take: 5000, select: { status: true, market: true, under: true } }).catch(() => []),
   ]);
   const graded = board.filter((r) => r.estimate != null && r.market != null).map((r) => ({ won: r.status === "WON", p: r.under ? 1 - r.estimate! : r.estimate!, m: r.under ? 1 - r.market! : r.market! }));
   return {
     fam: recordOf(fam),
     board: recordOf(board.map((r) => ({ ...r, status: r.status }))),
+    edge: recordOf(edge),
     buckets: calibration(graded.map((g) => ({ p: g.p, won: g.won }))),
     marketBuckets: calibration(graded.map((g) => ({ p: g.m, won: g.won }))),
     recent: fam.filter((r) => r.status !== "OPEN").slice(0, 12),

@@ -4,6 +4,7 @@ import { bookKeyOf, kalshiKeyOf, type Game } from "../sports/game";
 import { SPORT_KEYS, matchEvent, parseOdds, withBooks, type BookEvent } from "./odds";
 import { curvesFor, kalshiGameOf, kalshiLadderSeries, kalshiOutcome, kalshiQuote, kalshiSeries, kalshiSeriesFor, kalshiSeriesInfo, parseKalshi, parseLadders, sameSide, withKalshi, type KalshiEvent, type KalshiQuote } from "./kalshi";
 import { gameOf, parseSports, sportsFor, type BookSport } from "./sports";
+import { PROP_MARKETS, parsePropEvent, type PropEvent } from "./prop-edges";
 
 /**
  * Sportsbook prices, the network half. One paid request returns every game of a sport across all
@@ -36,7 +37,7 @@ export const pricesOn = () => booksOn() || kalshiOn();
  * One provider answer, from the shared cache or a fresh request. `paid` requests also stop when the
  * credits run low. A failed request falls back to the last answer, however old. Never throws.
  */
-async function cached(id: string, path: string, ttl: number, paid: boolean, now: number): Promise<string | null> {
+async function cached(id: string, path: string, ttl: number, paid: boolean | "props", now: number): Promise<string | null> {
   const k = key();
   if (!k) return null;
   return read(id, `${BASE}${path}${path.includes("?") ? "&" : "?"}apiKey=${encodeURIComponent(k)}`, ttl, paid, now);
@@ -47,11 +48,12 @@ async function cached(id: string, path: string, ttl: number, paid: boolean, now:
  * of credits left (from the most recent paid read, whichever sport it was for) and a daily number of
  * reads, so no one person opening sport after sport can spend the month. ODDS_DAILY_READS sets it.
  */
-async function mayBuy(now: number): Promise<boolean> {
+async function mayBuy(now: number, budget: "lines" | "props" = "lines"): Promise<boolean> {
   const last = await prisma.bookOdds.findFirst({ where: { remaining: { not: null } }, orderBy: { fetchedAt: "desc" }, select: { remaining: true } });
   if (last?.remaining != null && last.remaining < RESERVE) return false;
-  const cap = Math.max(0, Math.floor(Number(process.env.ODDS_DAILY_READS) || 8));
-  const key = "odds:paid:day";
+  // Player lines are bought one game at a time, so they have their own count: a slate is one read a game.
+  const cap = budget === "props" ? Math.max(0, Math.floor(Number(process.env.ODDS_PROP_READS) || 24)) : Math.max(0, Math.floor(Number(process.env.ODDS_DAILY_READS) || 8));
+  const key = budget === "props" ? "odds:props:day" : "odds:paid:day";
   const mine = await prisma.rateHit.create({ data: { key }, select: { id: true } });
   const used = await prisma.rateHit.count({ where: { key, createdAt: { gte: new Date(now - 86_400_000) } } });
   if (used <= cap) return true;
@@ -63,14 +65,14 @@ async function mayBuy(now: number): Promise<boolean> {
 /** Pauses are kept per host, so one provider refusing does not silence the other. */
 const paused = new Map<string, number>();
 
-async function read(id: string, url: string, ttl: number, paid: boolean, now: number): Promise<string | null> {
+async function read(id: string, url: string, ttl: number, paid: boolean | "props", now: number): Promise<string | null> {
   const host = new URL(url).host;
   try {
     const row = await prisma.bookOdds.findUnique({ where: { sport: id } });
     const old = row?.payload ?? null;
     if (row && now - row.fetchedAt.getTime() < ttl) return old;
     if (now - (paused.get(host) ?? 0) < BACKOFF) return old;
-    if (paid && !(await mayBuy(now))) return old;
+    if (paid && !(await mayBuy(now, paid === "props" ? "props" : "lines"))) return old;
     const r = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT), cache: "no-store", headers: { accept: "application/json" } });
     if (!r.ok) {
       // 401 bad key, 422 bad request, 429 out of credits or too fast: leave it alone for a while.
@@ -106,6 +108,43 @@ export async function bookEvents(league: string, now = Date.now()): Promise<Book
   if (!sport) return [];
   return parseOdds(json(await cached(sport, `/${sport}/odds?regions=${regions()}&markets=h2h,spreads,totals&oddsFormat=american&includeLinks=true`, oddsTtl(), true, now)));
 }
+
+/** How long one game's player lines are kept before they are bought again. */
+const PROP_TTL = () => Math.max(10, Number(process.env.ODDS_PROP_TTL_MINUTES) || 45) * 60_000;
+/** Regions for player lines: the big books, the pick'em apps, and eu for Pinnacle's sharp number. */
+const PROP_REGIONS = "us,us_dfs,eu";
+
+/**
+ * Every book's player lines for the games starting in the next `hours` that have not started, one
+ * paid read a game (markets x regions credits), kept PROP_TTL and capped by the props budget. The
+ * schedule is free. Never throws.
+ */
+export async function propEvents(league: string, now = Date.now(), hours = 20): Promise<PropEvent[]> {
+  const sport = SPORT_KEYS[league];
+  const markets = PROP_MARKETS[league];
+  if (!sport || !markets) return [];
+  const list = arr(json(await cached(`events:${sport}`, `/${sport}/events`, SCHEDULE_TTL, false, now)));
+  const soon = list
+    .map((x) => x as { id?: string; commence_time?: string })
+    .filter((x) => x.id && x.commence_time && Date.parse(x.commence_time) > now && Date.parse(x.commence_time) - now < hours * 3_600_000)
+    .slice(0, 15);
+  const out: PropEvent[] = [];
+  for (const x of soon) {
+    const raw = await cached(`props:${x.id}`, `/${sport}/events/${x.id}/odds?regions=${PROP_REGIONS}&markets=${Object.keys(markets).join(",")}&oddsFormat=american&includeLinks=true`, PROP_TTL(), "props", now);
+    const e = parsePropEvent(json(raw), league);
+    if (e?.quotes.length) out.push(e);
+  }
+  return out;
+}
+
+/** When a game's player lines were last bought, the oldest of the slate's, for "prices as of". */
+export async function propEventsAt(events: PropEvent[]): Promise<Date | null> {
+  if (!events.length) return null;
+  const rows = await prisma.bookOdds.findMany({ where: { sport: { in: events.map((e) => `props:${e.id}`) } }, select: { fetchedAt: true } }).catch(() => []);
+  return rows.length ? new Date(Math.min(...rows.map((r) => r.fetchedAt.getTime()))) : null;
+}
+
+const arr = (x: unknown): unknown[] => (Array.isArray(x) ? x : []);
 
 /** A sportsbook read older than this is not shown as the board: the free exchange's prices are read instead. */
 export const BOARD_STALE = 2 * 3_600_000;
