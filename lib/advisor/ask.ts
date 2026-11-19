@@ -13,7 +13,7 @@ import { SPORT_KEYS, american, boardOf, onlyBooks, valuePicks, type BoardEvent, 
 import { TODAY_LEAGUES, currentSports, freeEvents } from "../books/feed";
 import { booksOf, regionOf } from "../auth";
 import { edgeLeg, edgeTitle, tonightEdges } from "./edges";
-import { buildParlay, cleanRequest, isPropTitle, legFact, legsFromFacts, parlayText, playerOfTitle, propLeg, type ParlayLeague, type ReasonedLeg } from "./build-parlay";
+import { PARLAY_LEAGUES, buildParlay, cleanRequest, isPropTitle, legFact, legsFromFacts, parlayText, playerOfTitle, propLeg, type ParlayLeague, type ReasonedLeg } from "./build-parlay";
 import { marketsSaid, scopeSaid, sideSaid, startsSaid, withoutTimes, type SlateScope } from "./slate-scope";
 import { lineFor, liveLine, matchupFacts, playerExtras, playersNamed, propParlay, propPicks, resolvePlayer, seasonStored, tonightBoard, type ParlayLeg } from "./prop-page";
 import { injuriesOf } from "../sports/roster-store";
@@ -320,13 +320,17 @@ const OTHER_DAYS = "I have no prices in hand for games then, so this is from the
 const EDGE_ASK = /\b(?:(?:books?|lines?) (?:are|is) soft|soft(?:est)? books?|beat (?:the )?(?:books?|bookies|sportsbooks?|market)|make (?:some )?money|(?:price|line) (?:gaps?|shop\w*)|edges?|positive ev|value (?:bets?|plays?|props?)|mispriced|soft lines?|stale lines?)\b|\+ ?ev\b/i;
 async function edgeAdvice(mine: Set<string> | null, question = ""): Promise<Advice | null> {
   // Player lines first: the books disagree most there, and one book is often slow to move.
-  const gaps = await tonightEdges({ books: mine }).catch(() => null);
+  // "NFL price gaps": only that league's lines. Player price gaps are NBA and NFL only.
+  const named = leaguesSaid(question);
+  const leagues = named.filter((l) => l === "nba" || l === "nfl");
+  if (named.length && !leagues.length) return { game: "Price gaps tonight", live: false, chance: null, read: null, source: "facts", answer: `Price gaps are on NBA and NFL player lines only for now, so I have none for ${named.map((l) => PARLAY_LEAGUES.find((x) => x.key === l)?.name ?? l).join(" or ")}. Ask for an NBA or NFL one, or a ${PARLAY_LEAGUES.find((x) => x.key === named[0])?.name ?? named[0]} parlay of game lines.`, facts: [] };
+  const gaps = await tonightEdges({ books: mine, ...(leagues.length ? { leagues } : {}) }).catch(() => null);
   // A player named ("an edge on Lillard's threes"): only his lines, or plainly none.
   const said = ` ${question.toLowerCase().replace(/[^a-z ]+/g, " ")} `;
-  const named = (gaps?.players ?? []).filter((n) => n.toLowerCase().split(" ").filter((w) => w.length > 3 && !/^(jr|sr|iii)$/.test(w)).some((w) => said.includes(` ${w} `)));
-  if (gaps && named.length) {
-    const his = gaps.edges.filter((e) => named.includes(e.name));
-    if (!his.length) return { game: "Price gaps tonight", live: false, chance: null, read: null, source: "facts", answer: `No book is paying more than the fair price on ${named.slice(0, 2).join(" or ")}'s lines right now: every price I have for ${named.length > 1 ? "them" : "him"} is at or under what the sharp books say it is worth. Ask about his line itself and I will work through it.`, facts: [] };
+  const players = (gaps?.players ?? []).filter((n) => n.toLowerCase().split(" ").filter((w) => w.length > 3 && !/^(jr|sr|iii)$/.test(w)).some((w) => said.includes(` ${w} `)));
+  if (gaps && players.length) {
+    const his = gaps.edges.filter((e) => players.includes(e.name));
+    if (!his.length) return { game: "Price gaps tonight", live: false, chance: null, read: null, source: "facts", answer: `No book is paying more than the fair price on ${players.slice(0, 2).join(" or ")}'s lines right now: every price I have for ${players.length > 1 ? "them" : "him"} is at or under what the sharp books say it is worth. Ask about his line itself and I will work through it.`, facts: [] };
     gaps.edges = his;
   } else if (gaps) {
     // Someone named who has no priced line tonight ("an edge on Jokic"): say so, not the whole slate.
@@ -888,6 +892,10 @@ const PARLAY_WORDS: [RegExp, ParlayLeague][] = [
   [/\b(mlb|baseball)\b/, "mlb"],
   [/\b(epl|premier league|soccer)\b/, "epl"],
 ];
+/** The leagues a message names ("nfl only", "football and hockey"), in the parlay builder's keys. */
+export const leaguesSaid = (text: string): ParlayLeague[] => PARLAY_WORDS.filter(([re]) => re.test(text.toLowerCase())).map(([, k]) => k);
+/** A league's name on a leg ("NFL") read back as its key. */
+const leagueOfLeg = (l: { league: string }) => LEAGUE_KEY[l.league] ?? (l.league.toLowerCase() as ParlayLeague);
 
 /**
  * A parlay asked for in words: the same builder as the Lines tab, for the leagues named (or tonight's
@@ -898,7 +906,8 @@ async function parlayAdvice(question: string, mine: Set<string> | null = null, u
   if (!want) return null;
   const t = question.toLowerCase();
   const leagues = PARLAY_WORDS.filter(([re]) => re.test(t)).map(([, k]) => k);
-  const kind = /\bprops?\b|\bplayers?\b/.test(t) ? (/\b(game lines?|spreads?|moneylines?|totals?|mix|both)\b/.test(t) ? "both" : "props") : "games";
+  // "With stats to back it up": player lines, whose reasons are the player's numbers; game lines only have prices.
+  const kind = /\bprops?\b|\bplayers?\b|\bstats?\b|\bstatistics\b|\bback (?:it |that |them )?up\b|\bnumbers\b/.test(t) ? (/\b(game lines?|spreads?|moneylines?|totals?|mix|both)\b/.test(t) ? "both" : "props") : "games";
   const avoid = shownParlayLegs(question, history);
   // "A parlay from the 7 o'clock games", "a leg from each game": only those games, and with "each", one leg from every one.
   const scope = scopeSaid(question);
@@ -973,8 +982,24 @@ export function shownParlayLegs(question: string, history: Turn[]): string[] {
 /** Words that ask for something to bet, as opposed to asking about what was said. */
 const ASKS_FOR_PICKS = /\b(give|show|get|find|send|tell|need|want|what(?:'s| is| are| about)?|which|who|any|anything|best|top|good|like|love|pick|picks|line|lines|bet|bets|play|plays|props?|legs?|parlay|should i|worth|overs?|unders?|spreads?|totals?|moneylines?|dogs?|underdogs?|favou?rites?|chalk|locks?)\b/i;
 
+/** Words that only narrow the last request to a league: "football only please", "just the nba", "what about nfl". */
+const NARROW_FILLER = /^(?:and|but|ok|okay|now|just|only|please|pls|plz|the|for|in|of|same|do|it|one|that|this|what|about|how|again|instead|then|ones|games?|league)$/;
+/** The last request asked again for the league this message names, when that is all the message says. */
+export function narrowedTo(typed: string, history: Turn[]): string | null {
+  const leagues = leaguesSaid(typed);
+  const last = history.at(-1);
+  if (!leagues.length || !last) return null;
+  const words = typed.toLowerCase().replace(/[^a-z ]/g, " ").split(/\s+/).filter(Boolean);
+  const leagueWords = /^(?:nfl|nba|nhl|mlb|epl|football|basketball|hockey|baseball|soccer|college|cfb|cbb|ncaaf|ncaab|premier|hoops)$/;
+  if (words.length > 7 || !words.every((w) => leagueWords.test(w) || NARROW_FILLER.test(w))) return null;
+  const names = leagues.map((l) => PARLAY_LEAGUES.find((x) => x.key === l)?.name ?? l).join(" and ");
+  // Their last request with its league words taken out, then this league put in.
+  const before = last.q.replace(/\b(?:nfl|nba|nhl|mlb|football|basketball|hockey|baseball|soccer)\b/gi, "").replace(/\s+/g, " ").trim();
+  return `${before} (${names} only)`;
+}
+
 /** "Make it a parlay", "parlay those", "put them together": the picks just given, as one parlay. */
-const COMBINE = /\b(?:make (?:it|that|them|those|these|this|em) (?:into )?(?:a |one )?parlay|parlay (?:it|them|those|these|that|em|all)|(?:put|combine|stack|throw) (?:them|those|these|em|it all|all of (?:them|those))(?: together| in(?:to)? (?:a|one) parlay)?|(?:all|both) (?:of (?:them|those) )?together|as (?:a|one) parlay|in(?:to)? (?:a|one) parlay)\b/i;
+const COMBINE = /\b(?:parlay (?:the |those |these |all (?:the )?)?(?:nfl|nba|nhl|football|basketball|hockey) (?:ones|legs|picks|props|lines)|make (?:it|that|them|those|these|this|em) (?:into )?(?:a |one )?parlay|parlay (?:it|them|those|these|that|em|all)|(?:put|combine|stack|throw) (?:them|those|these|em|it all|all of (?:them|those))(?: together| in(?:to)? (?:a|one) parlay)?|(?:all|both) (?:of (?:them|those) )?together|as (?:a|one) parlay|in(?:to)? (?:a|one) parlay)\b/i;
 /** A prop pick as written in Fam's facts: "Cedric Coward (MEM at CLE, 7:00 PM) 6+ rebounds: …". */
 const PICK_FACT = /^([^(:]{3,40}) \([^)]*\) (\d+(?:\.\d+)?)\+ ([a-z+ ]+?):/i;
 
@@ -983,16 +1008,21 @@ const PICK_FACT = /^([^(:]{3,40}) \([^)]*\) (\d+(?:\.\d+)?)\+ ([a-z+ ]+?):/i;
  * written legs; player lines are judged together as a parlay. A single pick just given is joined to
  * the ones given just before it (up to six, one a game), since "make it a parlay" means all of them.
  */
-async function combineLast(question: string, history: Turn[], userId?: string | null): Promise<Advice | null> {
+async function combineLast(question: string, history: Turn[], userId?: string | null, leagues: ParlayLeague[] = []): Promise<Advice | null> {
   const recent = history.slice(-4).reverse();
   const games: ReasonedLeg[] = [];
   for (const t of recent) {
-    const legs = legsFromFacts(t.facts);
+    // "Parlay the NFL ones": only legs from the leagues named.
+    const legs = legsFromFacts(t.facts).filter((l) => !leagues.length || leagues.includes(leagueOfLeg(l)));
     // A turn with no picks in it (a question about a defence, say) is passed over, not the end.
     if (!legs.length) continue;
     // One game line a game; player lines are told apart by the player, so two from one game both stay.
     for (const l of legs) if (!games.some((g) => (l.kind === "prop" ? g.title === l.title : g.kind === "game" && g.game.split(" · ")[0] === l.game.split(" · ")[0]))) games.push(l);
     if (games.length >= 2 && legs.length >= 2) break;
+  }
+  if (leagues.length && games.length === 1) {
+    const names = leagues.map((l) => PARLAY_LEAGUES.find((x) => x.key === l)?.name ?? l).join(" or ");
+    return { game: null, live: false, chance: null, read: null, source: "facts", facts: [legFact(games[0], 0)], legs: games, answer: `Only one of those is ${names}: ${games[0].title}. Ask for a ${names} parlay and I will build one from that league's lines, each with the player's numbers.` };
   }
   if (games.length >= 2) {
     const legs = games.slice(0, 6);
@@ -1201,7 +1231,9 @@ async function swapOut(names: string[], history: Turn[], userId?: string | null)
   if (!out.length) return null;
   const tz = await tzOf(userId);
   const skip = [...shown.map((s) => s.name).filter((n): n is string => !!n), ...names];
-  const got = await propPicks({ league: "nba", stat: null, count: out.length + 6, style: "balanced", skip, scope: scopeSaid(turn.q), tz }).catch(() => null);
+  // A replacement comes from the same league as the player taken out, never NBA by default.
+  const league = shown.map((s, k) => (out.includes(k) && s.leg ? leagueOfLeg(s.leg) : null)).find((l) => l === "nba" || l === "nfl") ?? (/\b(nfl|football)\b/i.test(turn.q) ? "nfl" : "nba");
+  const got = await propPicks({ league, stat: null, count: out.length + 6, style: "balanced", skip, scope: scopeSaid(turn.q), tz }).catch(() => null);
   const fresh = (got?.picks ?? []).slice(0, out.length);
   if (!fresh.length) return { game: turn.game, live: false, answer: `I could not find another line that fits to put in for ${andList(out.map((k) => shown[k].name!))} right now.`, chance: null, read: null, facts: turn.facts, source: "facts" };
   await logCalls(prisma, fresh.map((p) => asCall("fam", p)));
@@ -1213,7 +1245,7 @@ async function swapOut(names: string[], history: Turn[], userId?: string | null)
   shown.forEach((s, k) => {
     if (out.includes(k)) {
       const p = fresh[f++];
-      if (p) legs.push(propLeg(p, "NBA", tz));
+      if (p) legs.push(propLeg(p, LEAGUE_SAID[league], tz));
       return;
     }
     const redone = s.name ? again?.legs.find((l) => same(s.name!, playerOfTitle(l.title))) : null;
@@ -1221,7 +1253,7 @@ async function swapOut(names: string[], history: Turn[], userId?: string | null)
   });
   const chance = legs.reduce((p, l) => p * l.chance, 1);
   const gone = out.map((k) => shown[k].name!);
-  const put = fresh.map((p) => propLeg(p, "NBA", tz).title);
+  const put = fresh.map((p) => propLeg(p, LEAGUE_SAID[league], tz).title);
   const answer = `${andList(gone)} ${gone.length > 1 ? "are" : "is"} out of it. In ${gone.length > 1 ? "their" : "his"} place: ${andList(put)}${fresh.length < out.length ? ` (I only found ${fresh.length} that fit)` : ""}. The rest are as they were, checked again just now.${legs.length > 1 ? `\n\nAll ${legs.length} together: about ${(chance * 100).toFixed(chance < 0.1 ? 1 : 0)}% by my numbers. One miss and the parlay loses.` : ""}`;
   return { game: `${legs.length}-leg parlay`, live: false, answer, chance: legs.length > 1 ? chance : null, read: null, facts: legs.map(legFact), source: "facts", legs };
 }
@@ -1240,9 +1272,14 @@ async function answer(i: AskInput): Promise<Advice> {
   const meant = i.gameRef ? null : await understand(typed, i.history ?? [], i.userId).catch(() => null);
   // A message asking for new picks is never only about the last answer, whatever the reading said.
   // Nor is one that names a line of its own ("ok and Kessler double double") or asks what a team gives up.
-  const wantsNew = !!picksAsk(withoutTimes(typed)) || !!parlayAsk(withoutTimes(typed)) || /\b(?:[2-8]|two|three|four|five|six)[ -]?(?:legs?|legger)\b/i.test(typed) || !!propAsk(typed) || propLegs(typed).length > 0 || (meant?.lines ?? []).some((l) => saysName(typed, l.player)) || !!defenceAsk(typed);
+  // "Football only please", "just nba": the last request again, for that league alone.
+  const onlyLeague = narrowedTo(typed, i.history ?? []);
+  const wantsNew = !!onlyLeague || !!picksAsk(withoutTimes(typed)) || !!parlayAsk(withoutTimes(typed)) || /\b(?:[2-8]|two|three|four|five|six)[ -]?(?:legs?|legger)\b/i.test(typed) || !!propAsk(typed) || propLegs(typed).length > 0 || (meant?.lines ?? []).some((l) => saysName(typed, l.player)) || !!defenceAsk(typed) || (leaguesSaid(typed).length > 0 && ASKS_FOR_PICKS.test(typed)) || /\b(?:do|make|build) (?:one|another|it) (?:for|with|in)\b/i.test(typed);
   if (meant?.aboutLastAnswer && i.history?.length && !wantsNew) return followUp(typed, i.history, i.userId);
-  const said = meant?.standalone ? meant.standalone.replace(/\s+/g, " ").trim().slice(0, 400) : typed;
+  const read = onlyLeague ?? (meant?.standalone ? meant.standalone.replace(/\s+/g, " ").replace(/[{}\[\]]+/g, "").trim().slice(0, 400) : typed);
+  // A league they named is never lost in the rewording: "nfl only" stays NFL only whatever the reading says.
+  const leaguesTyped = leaguesSaid(typed);
+  const said = leaguesTyped.length && !leaguesSaid(read).length ? `${read} (${leaguesTyped.map((l) => PARLAY_LEAGUES.find((x) => x.key === l)?.name ?? l).join(" and ")} only)` : read;
   const who = i.gameRef ? null : pointsBackTo(said, i.history);
   // "What about his rebounds" becomes "what about Nikola Jokic rebounds": a fresh look at that line, not a rereading of the last answer.
   const question = who ? said.replace(/\b(?:he's|hes|his|him|he)\b/gi, (w) => (/^his$/i.test(w) ? who : w.toLowerCase().startsWith("he'") || /^hes$/i.test(w) ? `${who} is` : who)) : said;
@@ -1293,8 +1330,10 @@ async function answer(i: AskInput): Promise<Advice> {
     if (swapped) return swapped;
   }
   // "Make it a parlay", "parlay those": the picks just given, together.
-  if (!i.gameRef && i.history?.length && COMBINE.test(question)) {
-    const combined = await combineLast(question, i.history, i.userId).catch(() => null);
+  // Read from their own words: a rewording can turn "give me an NFL parlay" into "parlay those", and a
+  // new parlay asked for is built fresh, never the last answer's legs put together.
+  if (!i.gameRef && i.history?.length && (COMBINE.test(typed) || (COMBINE.test(question) && !wantsNew && /\b(?:those|these|them|em|that|it|all|both)\b/i.test(typed)))) {
+    const combined = await combineLast(question, i.history, i.userId, leaguesSaid(typed)).catch(() => null);
     if (combined) return combined;
   }
   // "Swap the Denver leg for a player prop", "drop leg 2": the parlay just built, changed as asked.

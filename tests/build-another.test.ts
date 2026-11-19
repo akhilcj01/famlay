@@ -241,3 +241,23 @@ describe("a plain fact about a player", () => {
     for (const q of ["give me props for the grizzlies game", "is it worth playing the over", "is the lakers game on tonight", "what team should I bet on", "jokic 25+ points", "is that line any good"]) expect(factAsk(q), q).toBeNull();
   });
 });
+
+import { leaguesSaid, narrowedTo } from "@/lib/advisor/ask";
+
+describe("Fam keeps to the league asked for", () => {
+  const last = [{ q: "how do we beat the books today", answer: "", facts: [], game: "Price gaps tonight" }];
+  it("reads the leagues a message names", () => {
+    expect(leaguesSaid("Give me an nfl only parlay")).toEqual(["nfl"]);
+    expect(leaguesSaid("football and hockey legs")).toEqual(["nfl", "nhl"]);
+    expect(leaguesSaid("a college football parlay")).toEqual(["ncaaf"]);
+    expect(leaguesSaid("give me a parlay")).toEqual([]);
+  });
+  it("asks the last request again for a league when that is all the message says", () => {
+    expect(narrowedTo("football only please", last)).toBe("how do we beat the books today (NFL only)");
+    expect(narrowedTo("just the nba", last)).toBe("how do we beat the books today (NBA only)");
+    expect(narrowedTo("what about hockey", last)).toBe("how do we beat the books today (NHL only)");
+    // Anything more is a request of its own, read as it stands.
+    expect(narrowedTo("Give me an nfl only parlay and give me some proper stats", last)).toBeNull();
+    expect(narrowedTo("nfl only", [])).toBeNull();
+  });
+});

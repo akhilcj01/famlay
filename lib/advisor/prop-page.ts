@@ -405,10 +405,10 @@ export async function propPicks(
     const theirs = weighed.filter((r) => named(r.name)).sort((a, b) => score(b) - score(a)).filter((r, i, list) => list.findIndex((x) => x.name === r.name && x.stat === r.stat) === i);
     if (theirs.length) return { league, picks: theirs.slice(0, Math.max(o.count, Math.min(3, theirs.length))), about: [...new Set(theirs.map((r) => r.name))], weighed, games, starts };
     const picks: PropPick[] = [];
-    const take = (ok: (r: PropPick) => boolean) => {
+    const take = (ok: (r: PropPick) => boolean, o: { perTeam?: number; again?: boolean } = {}) => {
       for (const r of all) {
         if (picks.length >= count) return;
-        if (picks.some((p) => p.name === r.name) || picks.filter((p) => p.team === r.team).length >= 2 || (perGame && picks.some((p) => p.game === r.game)) || !ok(r)) continue;
+        if (picks.some((p) => p.name === r.name && (!o.again || p.stat === r.stat)) || picks.filter((p) => p.team === r.team && p.name !== r.name).length >= (o.perTeam ?? 2) || (perGame && picks.some((p) => p.game === r.game)) || !ok(r)) continue;
         picks.push(r);
       }
     };
@@ -417,6 +417,10 @@ export async function propPicks(
     take((r) => r.estimate >= r.chance && picks.filter((p) => p.stat === r.stat).length < share);
     take((r) => r.estimate >= r.chance);
     take(() => true);
+    // A small slate (one football game has two teams): more than two from a team, then a second stat
+    // for a player already in, before coming up short of the count asked for.
+    take((r) => r.estimate >= r.chance - 0.03, { perTeam: 99 });
+    take((r) => r.estimate >= r.chance - 0.03, { perTeam: 99, again: true });
     if (picks.length && picks.length >= count) return { league, picks, about: [], weighed, games, starts };
     if (picks.length > (best?.picks.length ?? 0)) best = { league, picks, about: [], weighed, games, starts };
   }

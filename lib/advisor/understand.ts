@@ -37,7 +37,10 @@ Rules:
 - Keep a player's name as they said it, or his full name if the conversation makes it clear ("what about green" right after props can mean the player Green: say "Green player props"). Never say what team he is on.
 - Start times as "the 7:00 PM games", "the late games". One from each game as "one from each of the ... games". Counts as numbers: "give me 3 ...".
 - Plain facts about a player stay plain questions: "What team is P.J. Washington on?", "Is Nikola Jokic playing tonight?", "When does Luka Doncic play next?".
-- When they ask to put what Fam just gave together ("make it a parlay", "parlay those", "combine them"), return exactly: Parlay those picks.
+- When they ask to put what Fam just gave together and point at it ("make it a parlay", "parlay those", "combine them"), return exactly: Parlay those picks. A request for a parlay of its own ("give me an NFL parlay", "a 4-leg parlay", "build me one") is NOT that: write it as a new request with its league, size and risk, e.g. "Give me a 5-leg NFL player prop parlay".
+- A sport or league named in the latest message (NFL or football, NBA or basketball, NHL or hockey, college football, MLB, soccer) is the only one they want: keep it in the standalone ("NFL only") and drop any other league from earlier. "Do one for football" after a list means the same kind of answer, for that league.
+- Asking for stats, numbers, data or proof to back the picks means player props, which come with each player's numbers: say "player props".
+- TODAY below is the date the person is asking on. "Tonight", "today" and "tomorrow" are relative to it.
 - A question about Fam's previous answer itself (why it picked them, what a number means, how sure it is, explain it): return the latest message unchanged and set about_last_answer to true.
 - "lines": ONLY player lines named in the LATEST message itself (a slip they placed, a bet they are thinking of, "should I take Kessler double double"), one item per player and stat. Write each player's real full name, fixing spelling and speech-to-text mistakes when you are sure which current NBA or NFL player is meant ("Jason Tatum" is Jayson Tatum, "damonta sabonis" is Domantas Sabonis, "keonte george" is Keyonte George, "jokic" is Nikola Jokic); when a word cannot be told for sure (speech garble like "checks"), keep it exactly as said. stat is one of the listed keys ("4 threes" is threes, "six assists" is assists 6, a double-double is doubleDouble with line 1). line is the number said ("20 plus" is 20). under is true only for an under. Empty when they name no player line, and never fill it from Fam's own earlier picks.
 - "defence_team", "defence_position", "defence_stats": when they ask what a team gives up, allows, or how players do against a team ("how many rebounds do centers get against the jazz", "does phoenix allow centers a lot of points"): the team's full name, the position as one of point guards, shooting guards, small forwards, power forwards, centers, guards, forwards (when they do not say, the position of the player the conversation is about), and the stats asked about (points, rebounds, assists, threes, blocks, steals). Otherwise "", "" and [].
@@ -94,7 +97,7 @@ export async function understand(question: string, history: Turn[], userId?: str
   const r = await aiJsonOutcome({
     kind: "advisor-understand",
     instructions: INSTRUCTIONS,
-    input: `${history.length ? `CONVERSATION SO FAR:\n${conversationText(history)}\n\n` : ""}LATEST MESSAGE: ${question}`,
+    input: `TODAY: ${new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(new Date())} (US Eastern)\n\n${history.length ? `CONVERSATION SO FAR:\n${conversationText(history)}\n\n` : ""}LATEST MESSAGE: ${question}`,
     schemaName: "understood",
     schema: SCHEMA,
     parse: (raw) => {
