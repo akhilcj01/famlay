@@ -4,6 +4,7 @@ import { nextGameFor } from "@/lib/sports/feed";
 import { POSITION_NAMES } from "@/lib/sports/roster";
 import { slateContext } from "./prop-model";
 import { teamIn } from "./slate-scope";
+import { isTeamWord } from "@/lib/sports/game";
 
 /**
  * "How many rebounds do centers get against the Jazz", "does Phoenix give up a lot of points to bigs",
@@ -30,7 +31,7 @@ const STAT_WORDS: [RegExp, string][] = [
   [/\b(blocks?)\b/, "blocks"],
   [/\b(steals?)\b/, "steals"],
 ];
-const ASKS = /\b(allow|allows|allowed|give up|gives up|giving up|gave up|get against|gets against|do against|does against|against the|against|vs\.?|versus|defend|defends|defense|defence|guard)\b/;
+const ASKS = /\b(allow\w*|give up|gives up|giving up|gave up|against|vs\.?|versus|defen[cs]e|defend\w*|guard(?:s|ed|ing)?|let|lets|letting|stop\w*|contain\w*|bad at|good at|weak|soft|tough|by the|on the)\b/;
 
 /** The position words in a sentence, or none. */
 export function positionsSaid(said: string): string[] {
@@ -49,11 +50,17 @@ export function defenceAsk(said: string): DefenceAsk | null {
   if (/\b\d+(?:\.\d)?\s*\+?\s*(?:points|rebounds|assists|threes)\b/.test(t)) return null;
   const stats = STAT_WORDS.filter(([re]) => re.test(t)).map(([, s]) => s);
   // The team: after "against/vs/do/does/the", or before "allow/give up".
+  // The team: its place or nickname words as said ("the knicks", "utah", "golden state"), else the words around "against" or "allow".
+  const words = t.replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
+  let run: string[] = [];
+  for (const w of words) {
+    if (isTeamWord(w) && !/^(?:small|point|power|shooting|centers?|guards?|forwards?|bigs?)$/.test(w)) run.push(w);
+    else if (run.length) break;
+  }
   const m =
-    /\b(?:against|vs\.?|versus)\s+(?:the\s+)?([a-z0-9 ]{3,24}?)(?=\s+(?:tonight|today|this|in|at|on|so far|lately)\b|\s*[?.!,]|$)/.exec(t) ??
-    /\b(?:do|does|did|will|would|the)\s+(?:the\s+)?([a-z0-9]{3,20}(?: [a-z0-9]{3,20})?)\s+(?=allow|give|gave|giving|defend|guard|let)/.exec(t) ??
-    /\b([a-z0-9]{3,20}(?: [a-z0-9]{3,20})?)\s+(?:allow|allows|give up|gives up)\b/.exec(t);
-  const team = m?.[1]?.replace(/\b(the|a|lot|lots|alot|many|much|how|what|centers?|guards?|forwards?|bigs?)\b/g, "").trim();
+    /\b(?:against|vs\.?|versus|by)\s+(?:the\s+)?([a-z0-9 ]{3,24}?)(?=\s+(?:tonight|today|this|in|at|on|so far|lately)\b|\s*[?.!,]|$)/.exec(t) ??
+    /\b(?:do|does|did|will|would|the|is|are)\s+(?:the\s+)?([a-z0-9]{3,20}(?: [a-z0-9]{3,20})?)\s+(?=allow|give|gave|giving|defend|guard|let|bad|good)/.exec(t);
+  const team = (run.length ? run.join(" ") : m?.[1])?.replace(/\b(the|a|lot|lots|alot|many|much|how|what|centers?|guards?|forwards?|bigs?)\b/g, "").trim();
   if (!team || team.length < 3) return null;
   return { team, positions, stats: stats.length ? stats : ["points", "rebounds", "assists"] };
 }
@@ -84,7 +91,8 @@ const ord = (n: number) => (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st",
 
 /** The answer, in plain lines. Null when the team cannot be found. */
 export async function defenceFacts(ask: DefenceAsk, now = Date.now()): Promise<{ team: string; lines: string[] } | null> {
-  const match = await nextGameFor(ask.team, now).catch(() => null);
+  // A basketball team: "denver" is the Nuggets here, not the Broncos.
+  const match = (await nextGameFor(`${ask.team} nba`, now).catch(() => null)) ?? (await nextGameFor(ask.team, now).catch(() => null));
   const g = match?.game;
   if (!g || !/basketball/.test(g.league)) return null;
   const side = [g.home, g.away].find((x) => teamIn(ask.team, [x.name, x.location, x.mascot, x.short].filter(Boolean))) ?? (match.home ? g.home : g.away);

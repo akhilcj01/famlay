@@ -10,6 +10,7 @@ import { findPlayer, findPlayerLoose, playerLog, type Player } from "@/lib/sport
 import { POSITION_NAMES } from "@/lib/sports/roster";
 import { depthOf, positionOf } from "@/lib/sports/roster-store";
 import { slateCandidates, withPositions, type Candidate } from "./prop-model";
+import { nameAmong } from "./names";
 import { matcher, type SlateScope } from "./slate-scope";
 import { dayOfEvent } from "./learn";
 import { fullName, parseLog, propLabel, type LogGame, type NextGame, type PropAsk, type StatLog } from "./props";
@@ -29,7 +30,7 @@ export async function resolvePlayer(said: string): Promise<Player | null> {
   if (exact && resembles(name, exact.name)) return exact;
   const names = new Set<string>();
   for (const league of Object.keys(BOX_LEAGUES)) for (const r of await seasonRows(prisma, league).catch(() => [])) names.add(r.name);
-  const close = closestName([...names], said);
+  const close = nameAmong([...names], said);
   if (close) return findPlayer(close);
   const loose = await findPlayerLoose(name);
   return loose && resembles(name, loose.name) ? loose : null;
@@ -462,7 +463,7 @@ export async function propParlay(legs: PropAsk[], now = Date.now()): Promise<Par
   const out: ParlayLeg[] = [];
   for (const leg of legs) {
     const typed = fullName(leg.name);
-    const found = byName.get(nameKey(typed)) ?? byName.get(nameKey(closestName(names, typed) ?? ""));
+    const found = byName.get(nameKey(typed)) ?? byName.get(nameKey(nameAmong(names, typed) ?? ""));
     const label = propLabel(leg);
     let values = (found?.rows ?? []).map((r) => statValue(found!.league, r.stats, leg.stat)).filter((v): v is number => v != null);
     let who = found ? { name: found.rows[0].name, team: found.rows[0].team, league: found.league } : null;

@@ -3,6 +3,19 @@ import { propAsk, propLegs, regularLegs } from "@/lib/advisor/props";
 import { defenceAsk, positionsSaid } from "@/lib/advisor/defence";
 import { nameAmong } from "@/lib/advisor/review";
 import { isPropTitle, legFact, legsFromFacts, playerOfTitle } from "@/lib/advisor/build-parlay";
+import { teamIn } from "@/lib/advisor/slate-scope";
+
+describe("a team said is that team", () => {
+  it("does not take one Los Angeles team for the other", () => {
+    const clippers = ["LA Clippers", "Los Angeles", "Clippers", "LAC"];
+    const lakers = ["Los Angeles Lakers", "Los Angeles", "Lakers", "LAL"];
+    expect(teamIn("los angeles lakers", clippers)).toBe(false);
+    expect(teamIn("lakers", clippers)).toBe(false);
+    expect(teamIn("los angeles lakers", lakers)).toBe(true);
+    expect(teamIn("memphis", ["Memphis Grizzlies", "Memphis", "Grizzlies"])).toBe(true);
+    expect(teamIn("utah jazz", ["Utah Jazz", "Utah", "Jazz"])).toBe(true);
+  });
+});
 
 describe("a slip read as people say it", () => {
   it("reads every leg of a spoken slip, double-doubles and spelt-out numbers included", () => {
@@ -45,6 +58,7 @@ describe("names matched among tonight's players", () => {
     expect(nameAmong(names, "keonte george")).toBe("Keyonte George");
     expect(nameAmong(names, "walker kessler ticket")).toBe("Walker Kessler");
     expect(nameAmong(names, "sabonis")).toBe("Domantas Sabonis");
+    expect(nameAmong(names, "thoughts on zach lavine")).toBe("Zach LaVine");
   });
   it("does not guess between two or at nothing", () => {
     expect(nameAmong(names, "george")).toBeNull();
@@ -58,6 +72,12 @@ describe("questions about what a team gives up", () => {
     expect(defenceAsk("does phoenix allow centers to get alot of points? and rebounds?")).toEqual({ team: "phoenix", positions: ["C"], stats: ["points", "rebounds"] });
     expect(defenceAsk("what do guards score against the lakers")).toMatchObject({ team: "lakers", positions: ["PG", "SG"] });
     expect(defenceAsk("how do bigs do aginst the suns")).toMatchObject({ team: "suns", positions: ["C"] });
+    expect(defenceAsk("do the knicks let centers grab a lot of boards")).toMatchObject({ team: "knicks", positions: ["C"], stats: ["rebounds"] });
+    expect(defenceAsk("how bad is utah defending bigs")).toMatchObject({ team: "utah", positions: ["C"] });
+    expect(defenceAsk("rebounds allowed to centers by the jazz")).toMatchObject({ team: "jazz", stats: ["rebounds"] });
+    expect(defenceAsk("are the suns bad at guarding centers")).toMatchObject({ team: "suns", positions: ["C"] });
+    expect(defenceAsk("how many points do small forwards score against denver")).toMatchObject({ team: "denver", positions: ["SF"], stats: ["points"] });
+    expect(defenceAsk("is okc tough on guards")).toMatchObject({ team: "okc", positions: ["PG", "SG"] });
   });
   it("is not a player's own line or talk without a position", () => {
     expect(defenceAsk("kessler 10 rebounds against the jazz")).toBeNull();

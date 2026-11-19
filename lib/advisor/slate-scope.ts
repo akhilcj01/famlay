@@ -218,9 +218,14 @@ const slateMinutes = (iso: string, tz: string) => {
 export type SlateGame = { start: string; /** The teams' names as the feed has them ("Memphis", "Memphis Grizzlies", "Grizzlies"). */ names?: string[] };
 
 /** Whether a team named in a request ("memphis grizzlies", "grizzlies", "memphis") is one of these names. */
+/** Words of a place, never a nickname on their own. */
+const PLACE_ONLY = /^(?:los|angeles|la|new|york|san|antonio|golden|state|oklahoma|city|okc|bay|green|tampa|kansas|las|vegas|st|saint|louis|salt|lake)$/;
 export function teamIn(said: string, names: string[]): boolean {
   const words = (x: string) => ` ${x.toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim()} `;
   const s = words(said);
+  // A nickname said has to be this team's: "los angeles lakers" is not the Clippers, though both are "Los Angeles".
+  const theirs = new Set(names.flatMap((n) => words(n).trim().split(" ")));
+  if (s.trim().split(" ").some((w) => w.length >= 3 && isTeamWord(w) && !PLACE_ONLY.test(w) && !theirs.has(w))) return false;
   return names.some((n) => {
     const w = words(n);
     // Either holds the other whole: "memphis" in "memphis grizzlies", "grizzlies" in "Memphis Grizzlies".
@@ -236,7 +241,7 @@ export function matcher(scope: SlateScope | null, games: (string | SlateGame)[],
   const teams = (scope.teams ?? []).filter((t) => universe.some((g) => g.names?.length && teamIn(t, g.names)));
   // A real team asked for whose game is not among these (already under way, or no prices): nothing
   // matches, so the answer says so rather than handing over picks from other games.
-  if (!teams.length && (scope.teams ?? []).some((t) => t.split(/\s+/).every(isTeamWord)) && universe.some((g) => g.names?.length)) return () => false;
+  if (!teams.length && (scope.teams ?? []).some((t) => t.split(/\s+/).some((w) => isTeamWord(w) && !PLACE_ONLY.test(w))) && universe.some((g) => g.names?.length)) return () => false;
   const byTeam = (names?: string[]) => !teams.length || (!!names?.length && teams.some((t) => teamIn(t, names)));
   // Times picked from the list: those games, give or take the few minutes two feeds can differ by.
   if (scope.exact?.length) {

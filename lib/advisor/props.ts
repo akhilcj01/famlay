@@ -202,7 +202,7 @@ export function propAsk(said: string): PropAsk | null {
 }
 
 /** Words around a list of legs that are never part of a name ("im trying to create this player prop parlay right now i got"). */
-const CHATTER = new Set("im ive id trying try create creating build building make making want wanna gonna thinking about player players proper prop props parlay parlays leg legs legger right now here also then him them guys all whole and with plus put together these those picks pick ticket slip same game sgp please give tell bucks dollars units unit bet placed place placing played playing took taking locked tailed riding ride rolling went gone threw throw".split(" "));
+const CHATTER = new Set("im ive id trying try create creating build building make making want wanna gonna thinking about player players proper prop props parlay parlays leg legs legger right now here also then him them guys all whole and with plus put together these those picks pick ticket slip same game sgp please give tell bucks dollars units unit bet placed place placing played playing took taking locked tailed riding ride rolling went gone threw throw thoughts thought rate rating hows worth".split(" "));
 
 const NUMBER_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50 };
 /**
