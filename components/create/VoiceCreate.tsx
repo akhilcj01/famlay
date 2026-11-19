@@ -18,6 +18,7 @@ import { IOU_DISCLAIMER, STAKES, STAKE_TYPES, isCustomStake, type StakeType } fr
 import { StakeLabelField, stakeLabelOk } from "./StakeLabelField";
 import { SPEECH_ERROR_COPY, useSpeech } from "@/lib/use-speech";
 import { cn } from "@/lib/util";
+import { namedActivity } from "@/lib/voice/bet";
 import { parseVoiceBet } from "@/lib/voice/fallback";
 import { parlayChance, round6 } from "@/lib/voice/odds";
 import { withSuggestions } from "@/lib/voice/suggest";
@@ -81,6 +82,23 @@ function withChance(p: VoiceBetParse, chance: number): VoiceBetParse {
 }
 
 /** A team's given name ("Team RN") as opposed to its roster spelled out ("Rohan + Nihal"). */
+/** "Pickup basketball · 1v1": the game as a person would write it, or null. */
+function gameMeta(activity: string | null | undefined, game: string | null | undefined, sides: string[] = []): string | null {
+  const named = namedActivity(activity, sides.map((label) => ({ label })));
+  const g = game?.trim() || null;
+  const parts = [named || null, g && !(named && named.toLowerCase().includes(g.toLowerCase())) ? g : null].filter(Boolean) as string[];
+  if (!parts.length) return null;
+  const text = parts.join(" · ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+/** True when the read-back only repeats the sides and the game ("Chocolate vs Vanilla 1v1"), so it adds nothing. */
+function onlyRestates(understanding: string, sides: string[], activity: string | null | undefined, game: string | null | undefined): boolean {
+  let t = ` ${understanding.toLowerCase()} `;
+  for (const w of [...sides, activity ?? "", game ?? ""].filter(Boolean).sort((a, b) => b.length - a.length)) t = t.split(w.toLowerCase()).join(" ");
+  t = t.replace(/\b(?:vs|versus|v|and|against|a|an|the|in|on|at|of|bet|game|match|matchup|who|wins?|between|head to head|1v1|one on one)\b/g, " ").replace(/[^a-z0-9]+/g, " ");
+  return t.trim().length === 0;
+}
+
 const isNamedTeam = (s: VoiceSide) => !!s.members?.length && s.label !== s.members.join(" + ") && !/ \+ \d+ more$/.test(s.label);
 
 /** A line side as the row prints it: "Over" and "Under" drop the number the row already shows. */
@@ -484,29 +502,34 @@ export function VoiceCreate({ me, friends, groups, initialText, autoParse, trans
           {/* Who */}
           <section aria-label="Who" className="border-t border-line py-5">
             {parse.sides.length ? (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              // The matchup reads as one line of big type. Only people get a face: "Chocolate" is not a person.
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[24px] leading-[1.2] tracking-[-0.02em] text-ink">
                 {parse.sides.map((s, i) => {
                   const team = parse.teams?.find((t) => sameSide(s, t.side))?.label;
                   const people = s.members?.length ? s.members : [s.label];
                   const shown = people.length > 5 ? people.slice(0, 4) : people;
+                  const known = new Set([me, ...friends].map((n) => n.trim().toLowerCase()));
+                  const faces = people.every((n) => known.has(n.trim().toLowerCase()) || /^(?:me|you|i)$/i.test(n.trim()));
                   return (
                     // "vs" travels with the side it introduces, so a wrapped row never ends on it.
                     <div key={s.label} className="inline-flex min-w-0 items-center gap-3">
-                      {i > 0 && <span className="text-[12px] text-ink-3">vs</span>}
+                      {i > 0 && <span className="text-[15px] text-ink-3">vs</span>}
                       <span className="inline-flex min-w-0 items-center gap-2">
-                        <span className="flex shrink-0 items-center -space-x-2">
-                          {shown.map((n) => (
-                            <Monogram key={n} id={n} name={n} size={32} ring />
-                          ))}
-                          {people.length > shown.length && <span className="num pl-3 text-[12px] text-ink-3">+{people.length - shown.length}</span>}
-                        </span>
+                        {faces && (
+                          <span className="flex shrink-0 items-center -space-x-2">
+                            {shown.map((n) => (
+                              <Monogram key={n} id={n} name={n} size={32} ring={shown.length > 1} />
+                            ))}
+                            {people.length > shown.length && <span className="num pl-3 text-[12px] text-ink-3">+{people.length - shown.length}</span>}
+                          </span>
+                        )}
                         <span className="min-w-0">
-                          <span className="block text-[15px] text-ink">
+                          <span className="block">
                             {s.label}
-                            {team && <span className="ml-1.5 text-ink-3">{team}</span>}
+                            {team && <span className="ml-1.5 text-[15px] text-ink-3">{team}</span>}
                           </span>
                           {/* A named team lists who is on it; a roster label already does. */}
-                          {(isNamedTeam(s) || people.length > shown.length) && <span className="block text-[12px] leading-[1.4] text-ink-3">{people.join(", ")}</span>}
+                          {(isNamedTeam(s) || people.length > shown.length) && <span className="block text-[12px] leading-[1.4] tracking-normal text-ink-3">{people.join(", ")}</span>}
                         </span>
                       </span>
                     </div>
@@ -516,9 +539,9 @@ export function VoiceCreate({ me, friends, groups, initialText, autoParse, trans
             ) : (
               <p className="text-[15px] text-ink-3">No sides yet</p>
             )}
-            {(parse.activity || parse.game) && <p className="mt-2.5 text-[13px] text-ink-3">{[parse.activity, parse.game].filter(Boolean).join(" · ")}</p>}
-            {/* How the game was understood, so a wrong read is visible at a glance. */}
-            {parse.understanding && <p className="mt-1 max-w-[60ch] text-[13px] leading-[1.45] text-ink-2">{parse.understanding}</p>}
+            {gameMeta(parse.activity, parse.game, parse.sides.map((x) => x.label)) && <p className="mt-2 text-[13px] text-ink-3">{gameMeta(parse.activity, parse.game, parse.sides.map((x) => x.label))}</p>}
+            {/* How the game was understood, so a wrong read is visible at a glance; not when it only repeats the matchup. */}
+            {parse.understanding && !onlyRestates(parse.understanding, parse.sides.map((x) => x.label), parse.activity, parse.game) && <p className="mt-1 max-w-[60ch] text-[13px] leading-[1.45] text-ink-2">{parse.understanding}</p>}
             {parse.event && (
               <p className="mt-1 text-[13px] leading-[1.45] text-ink-3">
                 {parse.event.books ? `Priced from ${parse.event.books === 1 ? "1 exchange" : `${parse.event.books} sportsbooks`}${parse.event.live ? ", live" : ""}. ` : parse.event.live ? "Priced from the live score. " : "Priced from the posted line. "}It keeps following the game.{" "}

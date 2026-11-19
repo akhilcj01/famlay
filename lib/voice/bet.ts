@@ -106,9 +106,20 @@ export function voiceBetCategory(parse: Pick<VoiceBetParse, "activity">, transcr
   return ACTIVITY_CATEGORY[a] ?? detectCategory(`${a} ${transcript}`);
 }
 
+/**
+ * The game's name when the parse really names one ("fifa", "pickup basketball"), else "". A
+ * placeholder ("custom", "other") or the matchup said back ("chocolate vs vanilla 1v1") names none.
+ */
+export function namedActivity(activity: string | null | undefined, sides: { label: string }[] = []): string {
+  const a = activity?.trim() ?? "";
+  const low = a.toLowerCase();
+  if (!a || /^(?:custom|other|bet|game|unknown|none|misc)$/.test(low) || /\b(?:vs|versus)\b/.test(low)) return "";
+  return sides.some((s) => s.label.trim() && low.includes(s.label.trim().toLowerCase())) ? "" : a;
+}
+
 /** "Akhil vs Rohan, fifa", "Akhil, AJ, Rishi, TJ: poker", or the first line's label for a yes/no. */
 export function voiceBetTitle(parse: Pick<VoiceBetParse, "sides" | "activity" | "lines" | "game">): string {
-  const what = parse.activity && parse.activity !== "custom" ? parse.activity : "";
+  const what = namedActivity(parse.activity, parse.sides);
   const first = parse.lines.find((l) => l.sides.length >= 2);
   const yesNoFirst = first && (first.market_type === "yes_no" || first.market_type === "prop") && parse.sides.length < 2;
   let title: string;

@@ -56,7 +56,7 @@ export function LiveUpdates({ betId, updates, canPost, open, left, meId }: { bet
   return (
     <div>
       {updates.length === 0 ? (
-        <p className="mt-2 text-[15px] leading-[1.5] text-ink-2">{open ? (canPost ? "Post the score as it happens and the odds move with it." : "No updates yet.") : "No updates were posted."}</p>
+        !(open && canPost) && <p className="mt-2 text-[15px] leading-[1.5] text-ink-2">{open ? "No updates yet." : "No updates were posted."}</p>
       ) : (
         <ol className="mt-1 divide-y divide-line">
           {updates.map((u) => (
@@ -122,7 +122,7 @@ export function LiveUpdates({ betId, updates, canPost, open, left, meId }: { bet
                 {note}
               </p>
             ) : (
-              <p className="text-ink-3">Locked picks keep their odds. New picks get the new price.</p>
+              <p className="text-ink-3">{updates.length === 0 ? "Post the score as it happens and the odds move. Locked picks keep theirs." : "Locked picks keep their odds. New picks get the new price."}</p>
             )}
           </div>
         </form>

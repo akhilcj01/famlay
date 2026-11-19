@@ -411,6 +411,11 @@ body:has([data-invite-landing]) [data-header-join] {
   }
 }
 
+/* The Fam tab is a chat: no site footer under it (the disclaimer is in its header). */
+body:has([data-fam-chat]) footer {
+  display: none;
+}
+
 /* With something pinned above the bottom bar (the slip, the Fam message box), a jump has to clear that too. */
 html:has([data-slip]) {
   scroll-padding-bottom: calc(176px + env(safe-area-inset-bottom));

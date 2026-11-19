@@ -79,11 +79,10 @@ export function PriceLadder({
           </ul>
         </>
       )}
-      {nobody && <p className="text-[13px] text-ink-3">No one&apos;s on this yet.</p>}
       <div className="flex items-center justify-between gap-3">
         {onMake ? (
           <button type="button" onClick={onMake} className={link}>
-            {hasExtraLines ? "Make a line" : "Think the line's wrong? Make one."}
+            {hasExtraLines ? "Make a line" : "Offer a different price"}
           </button>
         ) : makeHref ? (
           <Link href={makeHref} className={link}>

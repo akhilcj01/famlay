@@ -1075,7 +1075,8 @@ function extractFacts(raw: string, n: Names, opts: { lenient?: boolean; answered
   f.minutes = minutes ? Number(minutes[1]) : null;
   f.race = Boolean(race && !/^(the|a|this|that|to|foot) race$/i.test(race[1]));
   const toNumber = toN ? Number(toN[2]) : null;
-  if (!f.activity && ((toNumber != null && [7, 11, 15, 21].includes(toNumber)) || nvn === "1v1")) f.activity = "pickup basketball";
+  // "Game to 11" is hoops, and so is a 1v1 played for points; "1v1" alone is any game (chocolate vs vanilla, chess).
+  if (!f.activity && ((toNumber != null && [7, 11, 15, 21].includes(toNumber)) || (nvn === "1v1" && /\b(?:points?|buckets?|threes?)\b/i.test(text)))) f.activity = "pickup basketball";
   const hoops = f.activity === "pickup basketball";
   if (toNumber != null) f.game = hoops ? `game to ${toNumber}` : `first to ${toNumber}`;
   else if (bestOf) f.game = `best of ${toNum(bestOf[1])}`;

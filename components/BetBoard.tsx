@@ -14,7 +14,6 @@ import { MarketTile } from "./market/MarketTile";
 import { ParlaySheet } from "./market/ParlaySheet";
 import { PickSlip, SlipRail, type SlipLeg } from "./market/PickSlip";
 import { PriceLadder, type OfferedLine } from "./market/PriceLadder";
-import { SettleRule } from "./market/SettleRule";
 import type { MarketView } from "./market/types";
 import { ShareActions, useShareLink } from "./ShareBar";
 
@@ -40,7 +39,6 @@ export function BetBoard({
   stakeType,
   stakeAmount,
   vig = 0,
-  stakeSummaryLine,
   stakeText,
   shareUrl,
   title,
@@ -72,7 +70,6 @@ export function BetBoard({
   stakeAmount: number | null;
   /** the bet's margin, so the parlay slip prices a combination exactly as the server will */
   vig?: number;
-  stakeSummaryLine: string;
   /** a custom stake's text, sent only to viewers who may see amounts (null otherwise) */
   stakeText?: string | null;
   shareUrl: string;
@@ -273,13 +270,8 @@ export function BetBoard({
               <p className="text-[17px] leading-6 tracking-[-0.01em] text-ink">{open ? "Pick a side" : status === "VOID" ? "Voided" : "Final"}</p>
               <p className="mt-1 text-[13px] leading-[1.45] text-ink-3">{open ? "Tap a price to fill your slip. Odds lock at the price you see." : "This bet is closed."}</p>
               {railIdle}
-              <p className="mt-5 border-t border-line pt-4 text-[13px] text-ink-2">{stakeSummaryLine}</p>
-              {markets[0] && (
-                <div className="mt-2">
-                  <SettleRule text={markets[0].rule} />
-                </div>
-              )}
-              <div className="mt-4">
+              {/* The stake and the settle rule are on the page beside this; the rail keeps to picking and sharing. */}
+              <div className="mt-5 border-t border-line pt-4">
                 <ShareActions url={shareUrl} title={title} imageUrl={imageUrl} />
               </div>
             </div>

@@ -14,7 +14,9 @@ export type SideRoster = { id: string; label: string; prob: number; people: { id
 export function SlipIdle({ market, sides, roster, moves }: { market: string | null; sides: LineSide[]; roster: SideRoster[]; moves: (LineMove & { when: string })[] }) {
   return (
     <div className="mt-5">
-      <section aria-labelledby="idle-sides" className="border-t border-line pt-4">
+      {/* Who's on each side, once anyone is: before that, the empty roster only repeats the line. */}
+      {roster.some((s) => s.people.length > 0) && (
+      <section aria-labelledby="idle-sides" className="mb-5 border-t border-line pt-4">
         <h3 id="idle-sides" className="text-[13px] font-normal text-ink-3">
           Who&apos;s on each side
         </h3>
@@ -44,8 +46,9 @@ export function SlipIdle({ market, sides, roster, moves }: { market: string | nu
           ))}
         </ul>
       </section>
+      )}
 
-      <section aria-labelledby="idle-line" className="mt-5 border-t border-line pt-4">
+      <section aria-labelledby="idle-line" className="border-t border-line pt-4">
         <h3 id="idle-line" className="text-[13px] font-normal text-ink-3">
           Line history
         </h3>

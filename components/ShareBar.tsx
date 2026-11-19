@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckIcon, CopyIcon, ExportIcon, QrCodeIcon, UsersThreeIcon } from "@phosphor-icons/react";
+import { CheckIcon, CopyIcon, ExportIcon, QrCodeIcon, UsersThreeIcon, XIcon } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
@@ -212,40 +212,13 @@ export function ShareBar({ url, title, imageUrl, highlight = false }: { url: str
   );
 }
 
-/**
- * Bet page share: an icon button in the header that opens a sheet with the card preview,
- * Copy link and native Share. `defaultOpen` right after a bet is posted from the composer.
- */
-export function ShareButton({
-  url: initialUrl,
-  title,
-  imageUrl,
-  defaultOpen = false,
-  betId,
-  canReset = false,
-  offerGroup = false,
-  defaultGroupName = "",
-}: {
-  url: string;
-  title: string;
-  imageUrl?: string;
-  defaultOpen?: boolean;
-  betId?: string;
-  /** creator: "Reset link" rotates the invite token (old links close, held picks clear) */
-  canReset?: boolean;
-  /** creator with no group yet: "Create group and send" (§4.12 B), one confirm, default name */
-  offerGroup?: boolean;
-  defaultGroupName?: string;
-}) {
-  const [open, setOpen] = useState(defaultOpen);
-  const [url, setUrl] = useState(initialUrl);
-  useEffect(() => setUrl(initialUrl), [initialUrl]);
+/** Creates a group for a bet and sends it there (§4.12 B): one tap, default name. */
+function useSendToGroup(betId?: string) {
   const router = useRouter();
   const [busy, start] = useTransition();
   const [sentTo, setSentTo] = useState<string | null>(null);
-  const [confirmReset, setConfirmReset] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const sendToGroup = () =>
+  const send = () =>
     betId &&
     start(async () => {
       const r = await createGroupAndSendAction(betId);
@@ -255,6 +228,105 @@ export function ShareButton({
         router.refresh();
       }
     });
+  return { send, busy, sentTo, note };
+}
+
+/**
+ * Right after a bet is posted: one quiet strip at the top of the page with the share actions. It
+ * sits in the page flow and never dims or blocks it, so a badge toast landing at the same moment
+ * leaves nothing behind. Dismissible; the header's Share button opens the full sheet any time.
+ */
+export function JustPosted({ url, title, imageUrl, betId, offerGroup = false, defaultGroupName = "" }: { url: string; title: string; imageUrl?: string; betId?: string; offerGroup?: boolean; defaultGroupName?: string }) {
+  const [shown, setShown] = useState(true);
+  const group = useSendToGroup(betId);
+  useEffect(() => {
+    // Drop ?new=1 so a reload doesn't show it again.
+    const u = new URL(window.location.href);
+    if (u.searchParams.has("new")) {
+      u.searchParams.delete("new");
+      window.history.replaceState(window.history.state, "", u.pathname + (u.search ? u.search : "") + u.hash);
+    }
+  }, []);
+  return (
+    <AnimatePresence initial={false}>
+      {shown && (
+        <motion.section
+          key="posted"
+          aria-label="Your line is up"
+          initial={{ opacity: 0, y: -6 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, transition: { duration: DUR[2] } }}
+          transition={{ duration: DUR[3], ease: EASE_OUT }}
+          className="mt-3 rounded-[14px] border border-line bg-surface-1 p-4"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="flex items-center gap-2 text-[15px] font-medium text-ink">
+                <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-ink text-bg">
+                  <CheckIcon size={12} aria-hidden />
+                </span>
+                Your line is up
+              </p>
+              <p className="mt-1 text-[13px] leading-[1.45] text-ink-3">Send it to the group. Friends pick a side from the link.</p>
+            </div>
+            <button type="button" onClick={() => setShown(false)} className="press -mr-2 -mt-2 grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-3 hover:text-ink" aria-label="Dismiss">
+              <XIcon size={18} aria-hidden />
+            </button>
+          </div>
+          {offerGroup && betId && (
+            <div className="mt-3" aria-live="polite">
+              {group.sentTo ? (
+                <p className="flex items-center gap-2 text-[13px] text-ink">
+                  <CheckIcon size={16} aria-hidden />
+                  Sent to {group.sentTo}. Add friends with the link.
+                </p>
+              ) : (
+                <button type="button" onClick={group.send} disabled={group.busy} className="press flex h-11 w-full items-center justify-center gap-2 rounded-full bg-ink text-[13px] font-medium text-bg disabled:opacity-60">
+                  <UsersThreeIcon size={16} aria-hidden />
+                  {group.busy ? "Creating…" : `Create “${defaultGroupName}” and send`}
+                </button>
+              )}
+              {group.note && <p className="mt-2 text-[13px] text-no">{group.note}</p>}
+            </div>
+          )}
+          <div className="mt-3">
+            <ShareActions url={url} title={title} imageUrl={imageUrl} quiet={offerGroup && !group.sentTo && !!betId} />
+          </div>
+        </motion.section>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/** Bet page share: a button in the header that opens a sheet with the card preview, Copy link and native Share. */
+export function ShareButton({
+  url: initialUrl,
+  title,
+  imageUrl,
+  betId,
+  canReset = false,
+  offerGroup = false,
+  defaultGroupName = "",
+}: {
+  url: string;
+  title: string;
+  imageUrl?: string;
+  betId?: string;
+  /** creator: "Reset link" rotates the invite token (old links close, held picks clear) */
+  canReset?: boolean;
+  /** creator with no group yet: "Create group and send" (§4.12 B), one confirm, default name */
+  offerGroup?: boolean;
+  defaultGroupName?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [url, setUrl] = useState(initialUrl);
+  useEffect(() => setUrl(initialUrl), [initialUrl]);
+  const [busy, start] = useTransition();
+  const group = useSendToGroup(betId);
+  const sentTo = group.sentTo;
+  const sendToGroup = group.send;
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
   const reset = () =>
     betId &&
     start(async () => {
@@ -266,15 +338,6 @@ export function ShareButton({
         setNote("New link ready. Old links now show “This link is closed.”");
       }
     });
-  useEffect(() => {
-    // Drop ?new=1 so a reload doesn't reopen the sheet.
-    if (!defaultOpen) return;
-    const u = new URL(window.location.href);
-    if (u.searchParams.has("new")) {
-      u.searchParams.delete("new");
-      window.history.replaceState(window.history.state, "", u.pathname + (u.search ? u.search : "") + u.hash);
-    }
-  }, [defaultOpen]);
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} className="press mr-2 flex h-11 items-center" aria-label="Share this bet">
@@ -283,8 +346,8 @@ export function ShareButton({
           Share
         </span>
       </button>
-      <Sheet open={open} onClose={() => setOpen(false)} title={defaultOpen ? "Your line is up" : "Share this bet"}>
-        <p className="text-[13px] leading-[1.45] text-ink-3">{defaultOpen ? "Get it in front of the group. Friends pick a side from the link." : "Friends pick a side from the link."}</p>
+      <Sheet open={open} onClose={() => setOpen(false)} title="Share this bet">
+        <p className="text-[13px] leading-[1.45] text-ink-3">Friends pick a side from the link.</p>
         {imageUrl && (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={imageUrl} alt={`Share card: ${title}`} className="mt-4 aspect-[1200/630] w-full rounded-[14px] border border-line bg-surface-2 object-cover" />
@@ -300,11 +363,11 @@ export function ShareButton({
               <button
                 type="button"
                 onClick={sendToGroup}
-                disabled={busy}
+                disabled={group.busy}
                 className="press flex h-12 w-full items-center justify-center gap-2 rounded-full bg-ink text-[15px] font-medium text-bg disabled:opacity-60"
               >
                 <UsersThreeIcon size={18} aria-hidden />
-                {busy ? "Creating…" : "Create group and send"}
+                {group.busy ? "Creating…" : "Create group and send"}
               </button>
             )}
             {!sentTo && <p className="mt-2 text-[13px] text-ink-3">Starts “{defaultGroupName}”. Rename it any time.</p>}
@@ -332,9 +395,9 @@ export function ShareButton({
             )}
           </div>
         )}
-        {note && (
+        {(note ?? group.note) && (
           <p className="mt-2 text-[13px] text-ink-2" role="status">
-            {note}
+            {note ?? group.note}
           </p>
         )}
       </Sheet>

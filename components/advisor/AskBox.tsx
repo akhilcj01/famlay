@@ -202,7 +202,12 @@ export function AskBox({ gameRef, examples, pinned = false }: { gameRef?: string
       <form
         data-slip={pinned ? "" : undefined}
         style={pinned && lift ? { bottom: lift } : undefined}
-        className={cn("flex items-center gap-2", pinned ? "fixed inset-x-0 bottom-[calc(80px+env(safe-area-inset-bottom))] z-30 mx-auto max-w-md border-t border-line bg-bg px-4 py-2 lg:sticky lg:bottom-0 lg:mt-6 lg:max-w-none lg:px-0 lg:py-3" : "mt-4")}
+        className={cn(
+          "flex items-center gap-2",
+          // Pinned (the Fam tab): a chat's message bar, always at the bottom of the screen. Phones: above the
+          // bottom bar. Desktop: the bottom of the window, lined up with the page column beside the rail.
+          pinned ? "fixed inset-x-0 bottom-[calc(80px+env(safe-area-inset-bottom))] z-30 mx-auto max-w-md bg-bg px-4 py-2 lg:bottom-0 lg:left-[var(--rail-w)] lg:max-w-[688px] lg:px-6 lg:pb-6 lg:pt-3" : "mt-4",
+        )}
         onSubmit={(e) => {
           e.preventDefault();
           void send(q);

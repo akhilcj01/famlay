@@ -16,10 +16,9 @@ import { LiveUpdates } from "@/components/market/LiveUpdates";
 import { LeadMomentGate } from "@/components/lead/LeadMoment";
 import { Monogram } from "@/components/market/Monogram";
 import { SlipIdle } from "@/components/market/SlipIdle";
-import { SourceTag } from "@/components/market/SourceTag";
 import type { MarketView } from "@/components/market/types";
 import { SettlePanel, type ProposalView } from "@/components/SettlePanel";
-import { ShareButton } from "@/components/ShareBar";
+import { JustPosted, ShareButton } from "@/components/ShareBar";
 import { booksAccessOf, getCurrentUser, regionOf } from "@/lib/auth";
 import { APP } from "@/lib/config";
 import { betAmounts, loadBetPage } from "@/lib/bet-share-data";
@@ -31,7 +30,7 @@ import { prisma } from "@/lib/db";
 import { readHoldNonceHash } from "@/lib/hold-cookie";
 import { lineHistory, stamp } from "@/lib/line-history";
 import { ensureShareToken, holdStateFor, resolveInviter, tokenMatches } from "@/lib/invite";
-import { betSideNames, canSeeAmounts, categoryText, fmtOdds, fmtSideLabel, minus, settleRuleText, shortDate, sourceTagLabel, stakeSummary, streakText, whySourceLabel } from "@/lib/market-view";
+import { betSideNames, canSeeAmounts, categoryText, fmtOdds, fmtSideLabel, minus, settleRuleText, shortDate, sourceTagLabel, stakeSummary, streakText } from "@/lib/market-view";
 import { MAX_LINE_UPDATES } from "@/lib/live-math";
 import { sparkPoints } from "@/lib/odds/live";
 import { storedOddsSource } from "@/lib/odds/source";
@@ -360,8 +359,9 @@ export default async function BetPage({ params, searchParams }: { params: Promis
         <Link href="/" className="press grid h-11 w-11 place-items-center rounded-full text-ink-2 hover:bg-surface-2 hover:text-ink" aria-label="Back">
           <CaretLeftIcon size={20} />
         </Link>
-        <ShareButton url={shareUrl} title={bet.title} imageUrl={imageUrl} defaultOpen={isNew === "1"} betId={bet.id} canReset={isCreator} offerGroup={offerGroup} defaultGroupName={me ? `${me.username.slice(0, 31)}'s group` : ""} />
+        <ShareButton url={shareUrl} title={bet.title} imageUrl={imageUrl} betId={bet.id} canReset={isCreator} offerGroup={offerGroup} defaultGroupName={me ? `${me.username.slice(0, 31)}'s group` : ""} />
       </div>
+      {isNew === "1" && isCreator && <JustPosted url={shareUrl} title={bet.title} imageUrl={imageUrl} betId={bet.id} offerGroup={offerGroup} defaultGroupName={me ? `${me.username.slice(0, 31)}'s group` : ""} />}
 
       {/* Status is a dot plus a word. "Open" in sentence case so it never collides with the "Live" odds-source tag. */}
       <p className="mt-3 flex flex-wrap items-center gap-x-1.5 text-[13px] leading-5 text-ink-3">
@@ -457,6 +457,7 @@ export default async function BetPage({ params, searchParams }: { params: Promis
   const bookRows: { rows: BookPriceRow[]; asOf: string } | null = books21 ? await bookPriceRows(bet.gameRef as string, await regionOf(me?.id)) : null;
 
   const sectionLabel = "text-[13px] leading-5 text-ink-3";
+  const handSet = why.some((w) => /\bby hand\b/i.test(w)) || !!markets[0]?.sourceTag?.startsWith("Set by");
   const after = (
     <>
       {open && !!me && !!bet.gameRef && <GameSync betId={bet.id} />}
@@ -483,9 +484,10 @@ export default async function BetPage({ params, searchParams }: { params: Promis
         </section>
       )}
 
-      {why.length > 0 && (
+      {/* A line the creator set by hand needs no explaining; one Famlay priced says what it went on. */}
+      {why.length > 0 && !handSet && (
         <section className="mt-6 border-t border-line pt-5">
-          <h2 className={sectionLabel}>Why this line</h2>
+          <h2 className={sectionLabel}>How Famlay priced it</h2>
           <details className="group mt-2">
             <summary className="flex cursor-pointer list-none items-start gap-3 text-[15px] leading-[1.5] text-ink-2 [&::-webkit-details-marker]:hidden">
               <span className="min-w-0 flex-1 group-open:text-ink">{why[0]}</span>
@@ -510,17 +512,16 @@ export default async function BetPage({ params, searchParams }: { params: Promis
               </ul>
             ) : null}
           </details>
-          <SourceTag label={whySourceLabel(bet.source)} className="mt-2 block" />
         </section>
       )}
 
+      {/* Empty, the faces on each side of the line already say nobody's in. */}
+      {people.size > 0 && (
       <section className="mt-6 border-t border-line pt-5">
         <h2 className={sectionLabel}>
-          Who&apos;s in <span className="num">{people.size || ""}</span>
+          Who&apos;s in <span className="num">{people.size}</span>
         </h2>
-        {people.size === 0 ? (
-          <p className="mt-2 text-[15px] text-ink-2">{open ? "No picks yet. Be first." : "Nobody picked a side."}</p>
-        ) : (
+        {(
           <ul className="mt-1 divide-y divide-line">
             {[...people.entries()]
               // Outsiders get pick order: sorting by net would leak who came out ahead.
@@ -553,6 +554,7 @@ export default async function BetPage({ params, searchParams }: { params: Promis
           </ul>
         )}
       </section>
+      )}
 
       {amounts && debts.length > 0 && (
         <section className="mt-6 border-t border-line pt-5">
@@ -604,7 +606,6 @@ export default async function BetPage({ params, searchParams }: { params: Promis
         // Amounts reach the client only for viewers who may see them (§4.6); the slip shows "Stakes private" otherwise.
         stakeAmount={amounts?.stakeAmount ?? null}
         vig={bet.vig}
-        stakeSummaryLine={stakeLabel}
         stakeText={amounts?.stakeLabel ?? null}
         shareUrl={shareUrl}
         title={bet.title}

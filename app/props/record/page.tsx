@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { AdvisorRecord } from "@/components/advisor/Record";
 import { BooksGate } from "@/components/lines/BooksGate";
 import { propReport, tipsterReport, type Waiting } from "@/lib/advisor/calls";
 import type { SourceRecord } from "@/lib/advisor/learn";
@@ -246,6 +247,8 @@ export default async function PickRecord({ searchParams }: { searchParams: Promi
           </ul>
         )}
       </section>
+      {/* Fam's calls on games (good price / poor price), next to its player lines: the whole record in one place. */}
+      <AdvisorRecord />
       <p className="mt-6 text-[13px] text-ink-3">{GAMBLING_HELP}</p>
     </div>
   );
