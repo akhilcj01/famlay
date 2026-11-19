@@ -3,6 +3,7 @@ import type { PrismaClient } from "@prisma/client";
 import { BOX_LEAGUES } from "@/lib/sports/box";
 import { nameKey, statValue } from "@/lib/sports/box-read";
 import { calibration, hitLine, recordOf, tune, type Features, type Sample, type SourceRecord, type Tuned } from "./learn";
+import { gradeFamPicks } from "./fam-picks";
 import { saveWeights, slateCandidates, slateContext, type Candidate } from "./prop-model";
 
 /**
@@ -171,7 +172,9 @@ export async function learnNow(db: PrismaClient, now = Date.now()) {
     return { n: t.n, weights: t.weights, loss: t.loss, marketLoss: t.marketLoss };
   });
   const logged = await step("snapshot", () => snapshotBoard(db, now));
-  return { grade, tuned, logged };
+  // Each user's own Fam picks (lib/advisor/fam-picks.ts), from the same box scores. Fam's record above is untouched by it.
+  const users = await step("user picks", () => gradeFamPicks(db, now, 10_000));
+  return { grade, tuned, logged, users };
 }
 
 export type Report = { fam: SourceRecord; board: SourceRecord; /** The price gaps Fam pointed at (lib/advisor/edges.ts), graded the same way. */ edge: SourceRecord; /** When Fam said 60 to 70%, how often did it happen; and the same for the market. */ buckets: ReturnType<typeof calibration>; marketBuckets: ReturnType<typeof calibration>; recent: { name: string; stat: string; line: number; status: string; actual: number | null; day: string; estimate: number | null }[] };

@@ -2,6 +2,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { BooksGate } from "@/components/lines/BooksGate";
 import { propReport, tipsterReport } from "@/lib/advisor/calls";
+import { userFamRecord, type Tally } from "@/lib/advisor/fam-picks";
+import { american } from "@/lib/books/odds";
 import type { SourceRecord } from "@/lib/advisor/learn";
 import { currentWeights } from "@/lib/advisor/prop-model";
 import { statLabel, type StatKey } from "@/lib/advisor/props";
@@ -31,6 +33,75 @@ function Line({ label, value, tone }: { label: string; value: string; tone?: "ye
     </li>
   );
 }
+const signed = (n: number) => `${n >= 0 ? "+" : "−"}${Math.abs(Math.round(n * 100))}%`;
+const units = (n: number) => `${n >= 0 ? "+" : "−"}${Math.abs(n).toFixed(1)} ${Math.abs(n) === 1 ? "unit" : "units"}`;
+const dollars = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+const hitSaid = (t: Tally) => `${t.won} of ${t.graded} hit (${pct(t.won / t.graded)})`;
+const whenOf = (d: Date | null) => (d ? new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "America/New_York" }).format(d) : "");
+
+/** The signed-in user's own record with Fam: the picks they placed, at their prices, and the ones they passed on. */
+function YourPicks({ r }: { r: Awaited<ReturnType<typeof userFamRecord>> }) {
+  const any = r.shown.graded + r.shown.open + r.shown.void > 0;
+  const placed = r.took.graded + r.took.open + r.took.void;
+  return (
+    <section id="yours" className="mt-6 scroll-mt-20" aria-label="Your picks">
+      <h2 className="text-[17px] font-medium text-ink">Your picks</h2>
+      <p className="mt-1 max-w-[62ch] text-[13px] leading-[1.45] text-ink-2">Only the Fam picks shown to you, split into the ones you placed and the ones you passed on. Placed picks are graded at the price you got. Tap "I placed this" under any of Fam's picks to log one.</p>
+      {!any ? (
+        <p className="mt-2 max-w-[62ch] text-[15px] leading-[1.5] text-ink-2">Nothing yet. Build a parlay or ask Fam for picks, and every pick it shows you lands here once its game is played.</p>
+      ) : (
+        <>
+          <h3 className="mt-4 text-[13px] text-ink-3">You placed</h3>
+          {placed === 0 ? (
+            <p className="mt-1 max-w-[62ch] text-[15px] leading-[1.5] text-ink-2">None logged yet. Tap "I placed this" under Fam's picks when you bet one.</p>
+          ) : (
+            <ul className="mt-1 divide-y divide-line border-y border-line">
+              <Line label="Legs placed" value={String(placed)} />
+              {r.took.graded > 0 && <Line label="Hit" value={hitSaid(r.took)} />}
+              {r.took.perPick != null && r.took.units != null && <Line label="Return at your prices" value={`${signed(r.took.perPick)} per pick · ${units(r.took.units)}`} tone={r.took.perPick >= 0 ? "yes" : "no"} />}
+              {r.money.slips > 0 && <Line label={`Your ${r.money.slips} settled ${r.money.slips === 1 ? "slip" : "slips"}`} value={`${dollars(r.money.staked)} in, ${dollars(Math.round(r.money.back * 100) / 100)} back`} tone={r.money.back >= r.money.staked ? "yes" : "no"} />}
+              {r.took.void > 0 && <Line label="Voided" value={String(r.took.void)} />}
+              {r.took.open > 0 && <Line label="Waiting on games" value={String(r.took.open)} />}
+            </ul>
+          )}
+          <h3 className="mt-4 text-[13px] text-ink-3">You passed on</h3>
+          {r.skipped.graded === 0 ? (
+            <p className="mt-1 max-w-[62ch] text-[15px] leading-[1.5] text-ink-2">{r.skipped.open ? `${r.skipped.open} waiting on their games.` : "None graded yet."}</p>
+          ) : (
+            <ul className="mt-1 divide-y divide-line border-y border-line">
+              <Line label="Hit" value={hitSaid(r.skipped)} />
+              {r.skipped.perPick != null && <Line label="Return at the price Fam showed" value={`${signed(r.skipped.perPick)} per pick`} tone={r.skipped.perPick >= 0 ? "yes" : "no"} />}
+              {r.skipped.open > 0 && <Line label="Waiting on games" value={String(r.skipped.open)} />}
+            </ul>
+          )}
+          {r.took.graded >= 3 && r.skipped.graded >= 3 && (
+            <p className="mt-2 max-w-[62ch] text-[13px] leading-[1.45] text-ink-2">
+              The Fam picks you took hit {pct(r.took.won / r.took.graded)}; the ones you passed on hit {pct(r.skipped.won / r.skipped.graded)}.
+              {r.took.graded + r.skipped.graded < 40 ? " Still a small sample: a few games either way swings this a lot." : ""}
+            </p>
+          )}
+          {r.recent.length > 0 && (
+            <ul className="mt-3 divide-y divide-line border-y border-line">
+              {r.recent.map((p, i) => (
+                <li key={i} className="flex min-h-[48px] items-center justify-between gap-3 py-2 text-[15px]">
+                  <span className="min-w-0">
+                    <span className="block truncate text-ink">{p.title}</span>
+                    <span className="block truncate text-[13px] text-ink-3">
+                      {whenOf(p.start)}
+                      {p.slipId ? ` · placed${p.placedPrice != null ? ` at ${american(p.placedPrice)}` : ""}` : " · passed"}
+                      {p.actual != null ? ` · got ${p.actual}` : ""}
+                    </span>
+                  </span>
+                  <span className={p.status === "WON" ? "text-yes" : p.status === "LOST" ? "text-no" : "text-ink-3"}>{p.status === "WON" ? "Hit" : p.status === "LOST" ? "Missed" : p.status === "VOID" ? "Void" : "Open"}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
 const money = (r: SourceRecord) => (r.perBet == null ? null : `${r.perBet >= 0 ? "+" : "−"}${Math.abs(Math.round(r.perBet * 100))}% per bet`);
 
 /**
@@ -43,7 +114,7 @@ export default async function PickRecord({ searchParams }: { searchParams: Promi
   const access = await booksAccessOf(user.id);
   if (access !== "yes") return <BooksGate title="Pick record" access={access} />;
   const q = await searchParams;
-  const [report, { tuned }, tipsters] = await Promise.all([propReport(prisma), currentWeights(), prisma.tipster.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" } })]);
+  const [report, { tuned }, tipsters, mine] = await Promise.all([propReport(prisma), currentWeights(), prisma.tipster.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" } }), userFamRecord(prisma, user.id)]);
   const tracked = await Promise.all(tipsters.map(async (t) => ({ ...t, ...(await tipsterReport(prisma, t.id)) })));
   const fam = report.fam;
 
@@ -60,7 +131,9 @@ export default async function PickRecord({ searchParams }: { searchParams: Promi
         </Link>
       </nav>
 
-      <section className="mt-6" aria-label="Fam's picks">
+      <YourPicks r={mine} />
+
+      <section className="mt-8" aria-label="Fam's picks">
         <h2 className="text-[17px] font-medium text-ink">Fam's picks</h2>
         {fam.graded === 0 ? (
           <p className="mt-1 max-w-[62ch] text-[15px] leading-[1.5] text-ink-2">{fam.open ? `${fam.open} picks are waiting on their games.` : "No picks graded yet."} Ask Fam for player props and they land here once the games are played.</p>

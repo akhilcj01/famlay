@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db";
 import { nameKey } from "@/lib/sports/box-read";
 import type { ReasonedLeg } from "./build-parlay";
 import { logCalls } from "./calls";
+import { etDay as dayOf } from "./fam-bet";
 import { statLabel, type StatKey } from "./props";
 
 /**
@@ -71,17 +72,20 @@ export const priceSaid = (e: PropEdge) => (e.book === "kalshi" ? `${e.price}¢` 
 
 /** A gap as a card with its reasons. */
 export function edgeLeg(e: PropEdge, tz?: string | null): ReasonedLeg {
+  const league = e.stat === "points" || e.stat === "rebounds" || e.stat === "assists" || e.stat === "threes" ? "NBA" : "NFL";
   const fairFrom = e.sharp ? `Pinnacle and ${e.books - 1} other book${e.books - 1 === 1 ? "" : "s"}` : `${e.books} books`;
   const worth = e.book === "kalshi" ? `${e.price}¢ plus the fee` : `${priceSaid(e)} (worth ${pct(1 / (e.price > 0 ? 1 + e.price / 100 : 1 + 100 / -e.price))})`;
   return {
     kind: "prop",
-    league: e.stat === "points" || e.stat === "rebounds" || e.stat === "assists" || e.stat === "threes" ? "NBA" : "NFL",
+    league,
     title: edgeTitle(e),
     game: `${short(e.away)} at ${short(e.home)} · ${timeOf(e.start, tz)}`,
     chance: e.fair,
     market: e.fair,
     price: e.book === "kalshi" ? null : e.price,
     book: e.title,
+    start: e.start,
+    ...(Number.isFinite(Date.parse(e.start)) ? { bet: { prop: { league: league.toLowerCase(), day: dayOf(Date.parse(e.start)), name: e.name, stat: e.stat, line: e.line, under: e.under } } } : {}),
     why: [`${fairFrom}, with their margins taken out, put it at ${pct(e.fair)}. ${e.title} pays ${worth}.`, `About ${(e.ev * 100).toFixed(1)}¢ back per dollar over time. It still misses ${pct(1 - e.fair)} of the time.`],
   };
 }

@@ -53,7 +53,7 @@ export default async function Lines({ searchParams }: { searchParams: Promise<{ 
   const slips = await Promise.all(
     slipRows.map(async (s) => {
       const legs = slipLegs(s.legs);
-      const states = s.status === "OPEN" ? await legStates(legs, s.createdAt).catch(() => legs.map(() => ({ state: "open" as const, chance: null }))) : null;
+      const states = s.status === "OPEN" ? await legStates(legs, s.createdAt, Date.now(), prisma).catch(() => legs.map(() => ({ state: "open" as const, chance: null }))) : null;
       return { s, legs, states, worth: states ? slipWorth(s.stake, legs, states) : null };
     }),
   );
@@ -153,7 +153,7 @@ export default async function Lines({ searchParams }: { searchParams: Promise<{ 
                           return (
                             <li key={leg.pickId} className="flex justify-between gap-3">
                               <span className="min-w-0 truncate">
-                                {leg.label} <span className="text-ink-3">· {leg.away} at {leg.home}</span>
+                                {leg.label} <span className="text-ink-3">· {leg.prop ? leg.prop.game : `${leg.away} at ${leg.home}`}</span>
                               </span>
                               <span className={cn("shrink-0", st?.state === "won" ? "text-yes" : st?.state === "lost" ? "text-no" : "text-ink-3")}>
                                 {!st ? "" : st.state === "open" ? (st.chance != null ? `${Math.round(st.chance * 100)}% to hit` : "waiting") : st.state === "push" ? "push" : st.state}

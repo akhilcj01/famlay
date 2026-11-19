@@ -3,6 +3,7 @@ import type { PrismaClient } from "@prisma/client";
 import { participantsOf } from "../bets";
 import { checkAlerts } from "../books/alerts";
 import { checkSlips } from "../books/slips";
+import { gradeFamPicks } from "../advisor/fam-picks";
 import { settlePredictions } from "../advisor/record";
 import { syncBetGame, type GameSync } from "./sync";
 
@@ -89,5 +90,8 @@ export async function sweepGames(db: PrismaClient, opts: { limit?: number; budge
   if (Date.now() - started <= (opts.budgetMs ?? 8_000)) out.alerts += await checkSlips(db);
   // And the advisor's own calls are marked right or wrong, which is how its record is kept.
   if (Date.now() - started <= (opts.budgetMs ?? 8_000)) await settlePredictions(db);
+  // Each user's own Fam picks, placed or passed on, graded the same way.
+  const left = (opts.budgetMs ?? 8_000) - (Date.now() - started);
+  if (left > 500) await gradeFamPicks(db, Date.now(), left);
   return out;
 }

@@ -1,6 +1,8 @@
 import "server-only";
+import type { SlipLeg } from "@/lib/books/slips";
+import type { FamBet } from "./fam-bet";
 import { freeEvents } from "@/lib/books/feed";
-import { american, boardOf, localize, onlyBooks, type BoardEvent, type BoardPick } from "@/lib/books/odds";
+import { SPORT_KEYS, american, boardOf, localize, onlyBooks, type BoardEvent, type BoardPick } from "@/lib/books/odds";
 import { legName, type Style } from "@/lib/books/parlay-builder";
 import { americanToDecimal } from "@/lib/odds/american";
 import { BOX_LEAGUES } from "@/lib/sports/box";
@@ -62,6 +64,8 @@ export type ReasonedLeg = {
   key?: string;
   /** When its game starts (ISO), for listing legs in game order. */
   start?: string;
+  /** Exactly what the leg is, so a user can say they placed it and it is graded for them (lib/advisor/fam-picks.ts). */
+  bet?: FamBet;
 };
 export type ReasonedParlay = { legs: ReasonedLeg[]; chance: number; /** Paid by one book when every leg is posted there. */ price: number | null; book: string | null; notes: string[] };
 
@@ -132,7 +136,17 @@ export function propLeg(p: PropPick, league: string, tz?: string | null): Reason
     why: propReasons(p),
     key: propKey(p.name),
     start: p.start,
+    bet: { prop: { league: p.league, day: p.day, name: p.name, stat: p.stat, line: p.line, under: false } },
   };
+}
+
+/** A board pick as a slip leg, for grading it like one: null when the pick id is not one a slip can follow. */
+export function betOfGame(sport: string | undefined, e: BoardEvent, p: BoardPick): { bet: FamBet } | Record<string, never> {
+  // The event's own id may hold a colon (the exchange's do): the market and side are the last two parts.
+  const m = /^.+:(h2h|spreads|totals):(home|away|draw|over|under)$/.exec(p.id);
+  if (!sport || !m || !p.prices.length) return {};
+  const game: SlipLeg = { sport, eventId: e.id, pickId: p.id, market: m[1] as SlipLeg["market"], side: m[2] as SlipLeg["side"], point: p.point, label: p.group === "Winner" && p.label !== "Draw" ? `${p.label} to win` : p.label, home: e.home, away: e.away, start: e.start, price: p.prices[0].price };
+  return { bet: { game } };
 }
 
 /** The best game legs for a style: one per game, games not yet started, a fair price or close to it. */
@@ -231,13 +245,14 @@ export async function buildParlay(
     const need = req.legs - props.length;
     const boards: BoardEvent[] = [];
     const leagueOf = new Map<string, string>();
+    const sportOf = new Map<string, string>();
     // The exchange alone does not say which team is at home: those games are "A vs B", not "A at B".
     const fullBoard = new Set<string>();
     for (const l of chosen) {
       const free = await freeEvents(l.path, now).catch(() => ({ events: [], full: false }));
       const all = boardOf(localize(free.events, o.region ?? null), now);
       const mine = onlyBooks(all, o.books ?? null);
-      for (const e of mine.length ? mine : all) (boards.push(e), leagueOf.set(e.id, l.name), free.full && fullBoard.add(e.id));
+      for (const e of mine.length ? mine : all) (boards.push(e), leagueOf.set(e.id, l.name), SPORT_KEYS[l.path] && sportOf.set(e.id, SPORT_KEYS[l.path]), free.full && fullBoard.add(e.id));
     }
     starts.push(...boards.map((e) => e.start));
     const hasProp = (e: BoardEvent) =>
@@ -276,7 +291,7 @@ export async function buildParlay(
       rows.push(...same);
     }
     for (const r of rows)
-      games.push({ kind: "game", league: leagueOf.get(r.event.id) ?? "", title: legName(r.pick), game: `${r.event.away} ${fullBoard.has(r.event.id) ? "at" : "vs"} ${r.event.home} · ${when(r.event.start, o.tz)}`, chance: r.pick.fair as number, market: null, price: r.pick.prices[0].price, book: r.pick.prices[0].title, why: gameReasons(r.event, r.pick), pickId: r.pick.id, key: gameKey(r.event.id, r.pick.id), start: r.event.start });
+      games.push({ kind: "game", league: leagueOf.get(r.event.id) ?? "", title: legName(r.pick), game: `${r.event.away} ${fullBoard.has(r.event.id) ? "at" : "vs"} ${r.event.home} · ${when(r.event.start, o.tz)}`, chance: r.pick.fair as number, market: null, price: r.pick.prices[0].price, book: r.pick.prices[0].title, why: gameReasons(r.event, r.pick), pickId: r.pick.id, key: gameKey(r.event.id, r.pick.id), start: r.event.start, ...betOfGame(sportOf.get(r.event.id), r.event, r.pick) });
   }
 
   const legs = [...props, ...games].slice(0, req.legs);
