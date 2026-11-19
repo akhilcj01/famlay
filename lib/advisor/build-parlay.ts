@@ -68,9 +68,9 @@ export type ReasonedParlay = { legs: ReasonedLeg[]; chance: number; /** Paid by 
 const BANDS: Record<Style, [number, number]> = { safer: [0.6, 0.88], balanced: [0.42, 0.68], longshot: [0.15, 0.42] };
 const pct = (p: number) => `${Math.min(99, Math.max(1, Math.round(p * 100)))}%`;
 const breakEven = (price: number) => (price < 0 ? -price / (-price + 100) : 100 / (price + 100));
-const when = (iso: string) => {
+const when = (iso: string, tz?: string | null) => {
   const t = Date.parse(iso);
-  return Number.isFinite(t) ? new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "2-digit" }).format(new Date(t)) : "";
+  return Number.isFinite(t) ? new Intl.DateTimeFormat("en-US", { timeZone: tz ?? "America/New_York", weekday: "short", hour: "numeric", minute: "2-digit" }).format(new Date(t)) : "";
 };
 
 export const cleanRequest = (r: Partial<ParlayRequest> | null | undefined): ParlayRequest => {
@@ -112,10 +112,28 @@ export function propReasons(p: PropPick): string[] {
   }
   for (const w of p.without.slice(0, 2)) out.push(`${w.name} is ${w.status}: in ${w.games} games without him he averaged ${w.without}, against ${w.with} with him.`);
   if (p.status) out.push(`He is listed ${p.status.toLowerCase()} himself.`);
-  out.push(`Market ${pct(p.chance)}, Fam ${pct(p.estimate)}. Fam stays close to the market until its graded record earns it more room.`);
+  out.push(`Market ${pct(p.chance)}, Fam ${pct(p.estimate)}.`);
   return out;
 }
 const ord = (n: number) => (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th");
+
+/** One of Fam's player picks as a leg, with every reason, timed on the asker's clock. */
+export function propLeg(p: PropPick, league: string, tz?: string | null): ReasonedLeg {
+  const at = p.start ? when(p.start, tz) : "";
+  return {
+    kind: "prop",
+    league,
+    title: `${p.name} ${plusLabel(p.line)} ${statLabel(p.stat as StatKey) ?? p.stat}`,
+    game: `${p.team}${p.opp ? ` ${p.home ? "vs" : "at"} ${p.opp}` : ""}${at ? ` · ${at}` : ""}`,
+    chance: p.estimate,
+    market: p.chance,
+    price: toAmerican(p.chance),
+    book: "Kalshi",
+    why: propReasons(p),
+    key: propKey(p.name),
+    start: p.start,
+  };
+}
 
 /** The best game legs for a style: one per game, games not yet started, a fair price or close to it. */
 export function pickGameLegs(board: BoardEvent[], style: Style, count: number, now = Date.now(), markets: BoardPick["group"][] = [], side: "over" | "under" | "dog" | "favourite" | null = null): { event: BoardEvent; pick: BoardPick }[] {
@@ -199,19 +217,7 @@ export async function buildParlay(
         taken.add(p.name);
         if (p.teams?.length) propGames.push({ start: p.start, teams: p.teams.map((x) => x.toLowerCase()) });
         if (avoid.has(propKey(p.name))) again++;
-        props.push({
-          kind: "prop",
-          league: l.name,
-          title: `${p.name} ${plusLabel(p.line)} ${statLabel(p.stat as StatKey) ?? p.stat}`,
-          game: `${p.team}${p.opp ? ` ${p.home ? "vs" : "at"} ${p.opp}` : ""}${p.start && when(p.start) ? ` · ${when(p.start)}` : ""}`,
-          chance: p.estimate,
-          market: p.chance,
-          price: toAmerican(p.chance),
-          book: "Kalshi",
-          why: propReasons(p),
-          key: propKey(p.name),
-          start: p.start,
-        });
+        props.push(propLeg(p, l.name, o.tz));
       }
     }
     if (props.length >= propTarget) break;
@@ -270,7 +276,7 @@ export async function buildParlay(
       rows.push(...same);
     }
     for (const r of rows)
-      games.push({ kind: "game", league: leagueOf.get(r.event.id) ?? "", title: legName(r.pick), game: `${r.event.away} ${fullBoard.has(r.event.id) ? "at" : "vs"} ${r.event.home} · ${when(r.event.start)}`, chance: r.pick.fair as number, market: null, price: r.pick.prices[0].price, book: r.pick.prices[0].title, why: gameReasons(r.event, r.pick), pickId: r.pick.id, key: gameKey(r.event.id, r.pick.id), start: r.event.start });
+      games.push({ kind: "game", league: leagueOf.get(r.event.id) ?? "", title: legName(r.pick), game: `${r.event.away} ${fullBoard.has(r.event.id) ? "at" : "vs"} ${r.event.home} · ${when(r.event.start, o.tz)}`, chance: r.pick.fair as number, market: null, price: r.pick.prices[0].price, book: r.pick.prices[0].title, why: gameReasons(r.event, r.pick), pickId: r.pick.id, key: gameKey(r.event.id, r.pick.id), start: r.event.start });
   }
 
   const legs = [...props, ...games].slice(0, req.legs);
@@ -319,6 +325,10 @@ export async function parlayStarts(leagues: ParlayLeague[], o: { region?: string
  */
 export const legFact = (l: ReasonedLeg, k: number) => `Leg ${k + 1}: ${l.title} (${l.league}, ${l.game}), ${pct(l.chance)} to hit${l.price != null ? `, ${american(l.price)}${l.book ? ` at ${l.book}` : ""}` : ""}. Why: ${l.why.join(" ")}`;
 const LEG_FACT = /^Leg \d+: (.+?) \(([^,()]+), (.+)\), (\d+)% to hit(?:, ([+−-]\d+)(?: at ([^.]+))?)?\. Why: (.*)$/;
+/** A player line's title ("Cedric Coward 6+ rebounds", "Domantas Sabonis a double-double"), as opposed to a game line's. */
+export const isPropTitle = (title: string) => /\d\+ [a-z]| (?:a|no) (?:double|triple)-double$/.test(title);
+/** The player a player line's title is about: "Cedric Coward 6+ rebounds" is Cedric Coward. */
+export const playerOfTitle = (title: string) => title.replace(/\s+(?:\d+(?:\.\d+)?\+|over \d|under \d|a double-double|a triple-double|no double-double|no triple-double).*$/, "").trim();
 /** The legs written by legFact, read back. */
 export function legsFromFacts(facts: string[]): ReasonedLeg[] {
   return facts.flatMap((f): ReasonedLeg[] => {
@@ -326,12 +336,12 @@ export function legsFromFacts(facts: string[]): ReasonedLeg[] {
     if (!m) return [];
     const price = m[5] ? Number(m[5].replace("−", "-")) : null;
     const why = m[7].split(/(?<=\.)\s+(?=[A-Z])/).filter(Boolean);
-    return [{ kind: /\d\+ /.test(m[1]) ? "prop" : "game", league: m[2], title: m[1], game: m[3], chance: Number(m[4]) / 100, market: null, price, book: m[6] ?? null, why }];
+    return [{ kind: isPropTitle(m[1]) ? "prop" : "game", league: m[2], title: m[1], game: m[3], chance: Number(m[4]) / 100, market: null, price, book: m[6] ?? null, why }];
   });
 }
 
 /** A parlay written out for the chat: each leg, its price and its reasons, then what they come to together. */
-export function parlayText(legs: ReasonedLeg[], intro: string, notes: string[] = []): { answer: string; facts: string[]; chance: number } {
+export function parlayText(legs: ReasonedLeg[], intro: string, notes: string[] = []): { answer: string; /** The same without the legs, for when each leg is shown with its reasons beside it. */ brief: string; facts: string[]; chance: number } {
   const chance = legs.reduce((a, l) => a * l.chance, 1);
   const books = new Set(legs.map((l) => l.book));
   const oneBook = legs.length > 1 && books.size === 1 && legs.every((l) => l.price != null);
@@ -342,7 +352,8 @@ export function parlayText(legs: ReasonedLeg[], intro: string, notes: string[] =
     together != null ? `Together at ${[...books][0]}: about ${american(together)}, and ${legs.length === 2 ? "both" : `all ${legs.length}`} hit about ${(chance * 100).toFixed(chance < 0.1 ? 1 : 0)}% of the time by these numbers.` : legs.length > 1 ? `${legs.length === 2 ? "Both" : `All ${legs.length}`} hit about ${(chance * 100).toFixed(chance < 0.1 ? 1 : 0)}% of the time by these numbers. Your book prices the parlay itself.` : "",
     ...notes.filter((n) => !/^(?:All \d+|Both) have to hit/.test(n) && !/different books/.test(n)),
   ].filter(Boolean);
-  return { answer: answer.join("\n\n"), facts: legs.map(legFact), chance };
+  const brief = [answer[0], ...answer.slice(1 + legs.length)];
+  return { answer: answer.join("\n\n"), brief: brief.join("\n\n"), facts: legs.map(legFact), chance };
 }
 
 const toAmerican = (p: number) => (p >= 0.5 ? -Math.round((p / (1 - p)) * 100) : Math.round(((1 - p) / p) * 100));

@@ -13,12 +13,20 @@ import { aiJsonOutcome } from "../ai/openai";
  * plays for whom. Without the model (off, slow, over budget), the message is used as it was said.
  */
 export type Turn = { q: string; answer: string; facts: string[]; game: string | null };
+export type NamedLine = { player: string; stat: string; line: number; under: boolean };
 export type Understood = {
   /** The request as one self-contained sentence. */
   standalone: string;
   /** It is about the previous answer itself ("why those?", "what does 8 of 10 mean"). */
   aboutLastAnswer: boolean;
+  /** Player lines the person named in this message (a slip they placed, a line they ask about), names spelt right. */
+  lines: NamedLine[];
+  /** A question about what a team gives up to a position. */
+  defence: { team: string; position: string; stats: string[] } | null;
+  /** Players to take out of what Fam just gave (ruled out, or not wanted). */
+  drop: string[];
 };
+export const LINE_STATS = ["points", "rebounds", "assists", "threes", "steals", "blocks", "pra", "pr", "pa", "ra", "doubleDouble", "tripleDouble", "passYards", "passTds", "rushYards", "recYards", "receptions", "touchdowns", "interceptions", "completions", "rushAttempts"] as const;
 
 const INSTRUCTIONS = `You read messages sent to Fam, a sports-betting helper, and rewrite the latest one as ONE plain, self-contained request that Fam's engine will act on. You never answer it.
 Rules:
@@ -31,6 +39,10 @@ Rules:
 - Plain facts about a player stay plain questions: "What team is P.J. Washington on?", "Is Nikola Jokic playing tonight?", "When does Luka Doncic play next?".
 - When they ask to put what Fam just gave together ("make it a parlay", "parlay those", "combine them"), return exactly: Parlay those picks.
 - A question about Fam's previous answer itself (why it picked them, what a number means, how sure it is, explain it): return the latest message unchanged and set about_last_answer to true.
+- "lines": ONLY player lines named in the LATEST message itself (a slip they placed, a bet they are thinking of, "should I take Kessler double double"), one item per player and stat. Write each player's real full name, fixing spelling and speech-to-text mistakes when you are sure which current NBA or NFL player is meant ("Jason Tatum" is Jayson Tatum, "damonta sabonis" is Domantas Sabonis, "keonte george" is Keyonte George, "jokic" is Nikola Jokic); when a word cannot be told for sure (speech garble like "checks"), keep it exactly as said. stat is one of the listed keys ("4 threes" is threes, "six assists" is assists 6, a double-double is doubleDouble with line 1). line is the number said ("20 plus" is 20). under is true only for an under. Empty when they name no player line, and never fill it from Fam's own earlier picks.
+- "defence_team", "defence_position", "defence_stats": when they ask what a team gives up, allows, or how players do against a team ("how many rebounds do centers get against the jazz", "does phoenix allow centers a lot of points"): the team's full name, the position as one of point guards, shooting guards, small forwards, power forwards, centers, guards, forwards (when they do not say, the position of the player the conversation is about), and the stats asked about (points, rebounds, assists, threes, blocks, steals). Otherwise "", "" and [].
+- "drop": players they want taken out of what Fam just gave because he is out, hurt, or not wanted ("looks like maxey is out, give me a different line for that parlay"), as full names. Then the standalone asks to replace them in that same set: "Replace Tyrese Maxey in that parlay with a different NBA player prop". Otherwise [].
+- "Your favorite N legs", "the best parlay", "what would you play" with a number is a parlay request: "Give me a 4-leg parlay of your favorite NBA player props".
 - Greetings, thanks, or anything that is not about sports or betting: return it unchanged.
 - If the latest message already stands on its own, return it unchanged.
 Return JSON only.`;
@@ -38,10 +50,34 @@ Return JSON only.`;
 const SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["standalone", "about_last_answer"],
-  properties: { standalone: { type: "string" }, about_last_answer: { type: "boolean" } },
+  required: ["standalone", "about_last_answer", "lines", "defence_team", "defence_position", "defence_stats", "drop"],
+  properties: {
+    standalone: { type: "string" },
+    about_last_answer: { type: "boolean" },
+    lines: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["player", "stat", "line", "under"],
+        properties: { player: { type: "string" }, stat: { type: "string", enum: [...LINE_STATS] }, line: { type: "number" }, under: { type: "boolean" } },
+      },
+    },
+    defence_team: { type: "string" },
+    defence_position: { type: "string" },
+    defence_stats: { type: "array", items: { type: "string" } },
+    drop: { type: "array", items: { type: "string" } },
+  },
 };
-const zOut = z.object({ standalone: z.string().trim().min(2).max(400), about_last_answer: z.boolean() });
+const zOut = z.object({
+  standalone: z.string().trim().min(2).max(400),
+  about_last_answer: z.boolean(),
+  lines: z.array(z.object({ player: z.string().trim().min(2).max(60), stat: z.enum(LINE_STATS), line: z.number().min(0).max(700), under: z.boolean() })).max(10).catch([]),
+  defence_team: z.string().max(60).catch(""),
+  defence_position: z.string().max(40).catch(""),
+  defence_stats: z.array(z.string().max(20)).max(6).catch([]),
+  drop: z.array(z.string().max(60)).max(6).catch([]),
+});
 
 /** What came before, kept short: each question, the start of the answer, and the lines it gave. */
 export function conversationText(history: Turn[]): string {
@@ -66,10 +102,17 @@ export async function understand(question: string, history: Turn[], userId?: str
       return p.success ? p.data : null;
     },
     webSearch: false,
-    deadline: Date.now() + 6_000,
-    maxOutputTokens: 1500,
+    deadline: Date.now() + 8_000,
+    maxOutputTokens: 2000,
     userId,
   }).catch(() => null);
   if (!r?.ok) return null;
-  return { standalone: r.value.standalone, aboutLastAnswer: r.value.about_last_answer };
+  const v = r.value;
+  return {
+    standalone: v.standalone,
+    aboutLastAnswer: v.about_last_answer,
+    lines: v.lines.map((l) => ({ ...l, line: l.stat === "doubleDouble" || l.stat === "tripleDouble" ? 1 : l.line })).filter((l) => l.line > 0),
+    defence: v.defence_team.trim().length >= 3 && v.defence_position.trim() ? { team: v.defence_team.trim(), position: v.defence_position.trim(), stats: v.defence_stats } : null,
+    drop: v.drop.filter((d) => d.trim().length >= 3),
+  };
 }

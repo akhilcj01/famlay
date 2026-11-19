@@ -169,9 +169,7 @@ const FILLER = new Set(
  * "score 40" means points) and something left over that could be a name.
  */
 export function propAsk(said: string): PropAsk | null {
-  const text = said
-    .toLowerCase()
-    .replace(/[’']/g, "")
+  const text = regularLegs(said)
     .replace(/[^a-z0-9.+ -]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -195,7 +193,7 @@ export function propAsk(said: string): PropAsk | null {
     .replace(new RegExp(def.words.source, "g"), " ")
     .replace(/\b(pass(?:ing)?|rush(?:ing)?|rec(?:eiving)?|yards|yds|points?|pts)\b/g, " ")
     .split(" ")
-    .filter((w) => w && !/^[\d.+-]+$/.test(w) && !FILLER.has(w));
+    .filter((w) => w && !/^[\d.+-]+$/.test(w) && !FILLER.has(w) && !CHATTER.has(w));
   if (!words.length || words.length > 4) return null;
   const raw = words.join(" ");
   const name = NICKNAMES[raw] ?? (words.length === 1 ? NICKNAMES[words[0]] : undefined) ?? raw;
@@ -204,7 +202,21 @@ export function propAsk(said: string): PropAsk | null {
 }
 
 /** Words around a list of legs that are never part of a name ("im trying to create this player prop parlay right now i got"). */
-const CHATTER = new Set("im ive id trying try create creating build building make making want wanna gonna thinking about player players proper prop props parlay parlays leg legs legger right now here also then him them guys all whole and with plus put together these those picks pick ticket slip same game sgp please give tell bucks dollars units unit bet".split(" "));
+const CHATTER = new Set("im ive id trying try create creating build building make making want wanna gonna thinking about player players proper prop props parlay parlays leg legs legger right now here also then him them guys all whole and with plus put together these those picks pick ticket slip same game sgp please give tell bucks dollars units unit bet placed place placing played playing took taking locked tailed riding ride rolling went gone threw throw".split(" "));
+
+const NUMBER_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50 };
+/**
+ * A slip as people say it, made regular before it is read: numbers spelt out ("six assists",
+ * "twenty five points") as digits, and a double-double (which has no number) as "1+ double-double".
+ */
+export function regularLegs(said: string): string {
+  return said
+    .toLowerCase()
+    .replace(/[’']/g, "")
+    .replace(/\b(twenty|thirty|forty|fifty)[ -](one|two|three|four|five|six|seven|eight|nine)\b/g, (_m, a: string, b: string) => String(NUMBER_WORDS[a] + NUMBER_WORDS[b]))
+    .replace(new RegExp(`\\b(${Object.keys(NUMBER_WORDS).join("|")})\\b(?=\\s*(?:\\+|plus\\b|or more\\b|more\\b)?\\s*(?:${STATS.map((s) => s.words.source.replace(/^\\b\(|\)\\b$/g, "")).join("|")}))`, "g"), (w) => String(NUMBER_WORDS[w]))
+    .replace(/\b(?:(?:to )?(?:get|have|record|grab|notch|hit)s? )?(?:an? )?(double|triple)[- ]?doubles?\b/g, " 1+ $1-double ");
+}
 
 /**
  * Every player line in one message: "Dame 20 plus points, Scottie Barnes 22 plus points, Wemby 14
@@ -212,9 +224,7 @@ const CHATTER = new Set("im ive id trying try create creating build building mak
  * last few words before it. A number with no stat after it ("a 4 leg parlay") is not a leg.
  */
 export function propLegs(said: string): PropAsk[] {
-  const text = said
-    .toLowerCase()
-    .replace(/[’']/g, "")
+  const text = regularLegs(said)
     .replace(/[^a-z0-9.+ -]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();

@@ -4,6 +4,7 @@ import { useEffect, useState, useTransition } from "react";
 import { buildParlayAction, parlayStartsAction } from "@/app/actions";
 import type { ParlayKind, ParlayLeague, ReasonedParlay } from "@/lib/advisor/build-parlay";
 import { american } from "@/lib/books/odds";
+import { LegList } from "./LegList";
 import type { Style } from "@/lib/books/parlay-builder";
 import { cn } from "@/lib/util";
 
@@ -241,39 +242,7 @@ export function ParlayBuilder({ defaultLeague }: { defaultLeague?: ParlayLeague 
               )}
             </div>
           )}
-          <ol className="divide-y divide-line">
-            {result.legs.map((l, k) => (
-              <li key={`${l.title}:${k}`} className="py-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-[15px] font-medium text-ink">{l.title}</p>
-                    <p className="text-[13px] text-ink-3">
-                      {l.league} · {l.game}
-                    </p>
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <p className="text-[15px] text-ink">{pct(l.chance)}</p>
-                    {l.price != null && (
-                      <p className="text-[13px] text-ink-3">
-                        {american(l.price)}
-                        {l.book ? ` · ${l.book}` : ""}
-                      </p>
-                    )}
-                  </div>
-                </div>
-                <ul className="mt-2 space-y-1 text-[13px] leading-[1.45] text-ink-2">
-                  {l.why.map((w) => (
-                    <li key={w} className="flex gap-2">
-                      <span aria-hidden className="text-ink-3">
-                        ·
-                      </span>
-                      <span>{w}</span>
-                    </li>
-                  ))}
-                </ul>
-              </li>
-            ))}
-          </ol>
+          <LegList legs={result.legs} />
           {result.notes.map((n) => (
             <p key={n} className="mt-2 max-w-[60ch] text-[13px] leading-[1.45] text-ink-3">
               {n}

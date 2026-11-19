@@ -122,7 +122,7 @@ describe("which games a request means", () => {
     for (const q of ["tonight's big game", "the late games", "a line for each of the 7 o'clock games", "what team is pj washington on"]) expect(scopeSaid(q)?.teams, q).toBeUndefined();
   });
 
-  it("keeps to the named teams' games, and ignores a name that is no team playing", () => {
+  it("keeps to the named teams' games, and finds nothing for a team that is not playing", () => {
     const games = [
       { start: ET("19:00"), names: ["Cleveland Cavaliers", "Cleveland", "Memphis Grizzlies", "Memphis", "Grizzlies"] },
       { start: ET("19:30"), names: ["Toronto", "Washington"] },
@@ -135,8 +135,12 @@ describe("which games a request means", () => {
     expect(pick("props for the grizzlies game")).toEqual(["Grizzlies"]);
     expect(pick("the memphis game and the washington game")).toEqual(["Grizzlies", "Washington"]);
     expect(pick("the lakers game")).toEqual(["Utah"]);
-    // A team not playing is not a filter that empties the list.
-    expect(pick("the knicks game")).toHaveLength(3);
+    // A team whose game is not on offer (already under way, or not playing) matches nothing, so the
+    // answer says so instead of handing over picks from other games.
+    expect(pick("the knicks game")).toEqual([]);
+    expect(pick("props for the hawks game")).toEqual([]);
+    // A word that is no team is not a filter.
+    expect(pick("props for the big game")).toHaveLength(3);
   });
 
   it("reads the time on the asker's own clock", () => {

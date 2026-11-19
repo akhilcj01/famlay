@@ -234,6 +234,9 @@ export function matcher(scope: SlateScope | null, games: (string | SlateGame)[],
   const starts = universe.map((g) => g.start);
   // Teams named: only those that are a team in these games count, so a stray word ("the big game") is not a filter.
   const teams = (scope.teams ?? []).filter((t) => universe.some((g) => g.names?.length && teamIn(t, g.names)));
+  // A real team asked for whose game is not among these (already under way, or no prices): nothing
+  // matches, so the answer says so rather than handing over picks from other games.
+  if (!teams.length && (scope.teams ?? []).some((t) => t.split(/\s+/).every(isTeamWord)) && universe.some((g) => g.names?.length)) return () => false;
   const byTeam = (names?: string[]) => !teams.length || (!!names?.length && teams.some((t) => teamIn(t, names)));
   // Times picked from the list: those games, give or take the few minutes two feeds can differ by.
   if (scope.exact?.length) {
