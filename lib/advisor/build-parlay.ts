@@ -403,6 +403,8 @@ export async function buildParlay(
   // for), the next days' games (no times picked), and last a second bet in a game already used.
   await addProps(propTarget, wantGames ? 1 : 4);
   if (wantGames || props.length < req.legs) await addGames("fit");
+  // A mix asked for gets at least one game line, even one sharing a game with a player leg (a one-game night).
+  if (wantGames && wantProps && !games.length) await addGames("same");
   if (wantProps && propLeagues.length) await addProps(req.legs - games.length, 4);
   if (!o.scope) await addGames("later");
   await addGames("same");

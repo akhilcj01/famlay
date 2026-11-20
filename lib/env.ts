@@ -18,6 +18,8 @@ const schema = z.object({
   ADVISOR_MODEL: z.string().min(1).optional(),
   /** Max uncached AI calls per user per day. */
   AI_DAILY_LIMIT: z.coerce.number().int().min(0).max(1000).default(25),
+  /** Usernames (comma-separated) with no per-user daily AI limit, such as the owner's. The monthly budget still applies to them. */
+  AI_UNLIMITED_USERS: z.string().default(""),
   /** Set to "0" to skip AI phrasing of suggested bets. */
   AI_PHRASE_SUGGESTIONS: z.enum(["0", "1"]).default("1"),
   /** Web Push (VAPID). Optional: without both keys there is no push, only the in-app inbox. */

@@ -87,6 +87,18 @@ export type AiResult<T> = { value: T; cached: boolean; webSearch: boolean; sourc
 type Cached<T> = { value: T; webSearch: boolean; sources: Source[] };
 
 /** Why an AI call produced no value. Only "error" / "invalid" mean the call genuinely failed. */
+/** Whether this user is on AI_UNLIMITED_USERS (by username): no daily cap of their own, the monthly budget still counts. */
+const unlimitedSeen = new Map<string, boolean>();
+async function unlimited(userId: string): Promise<boolean> {
+  const names = env().AI_UNLIMITED_USERS.split(",").map((n) => n.trim().toLowerCase()).filter(Boolean);
+  if (!names.length) return false;
+  if (!unlimitedSeen.has(userId)) {
+    const u = await prisma.user.findUnique({ where: { id: userId }, select: { usernameKey: true } }).catch(() => null);
+    unlimitedSeen.set(userId, !!u && names.includes(u.usernameKey));
+  }
+  return unlimitedSeen.get(userId)!;
+}
+
 export type AiFailure = "disabled" | "rate_limited" | "error" | "invalid" | "timeout";
 export type AiOutcome<T> = ({ ok: true } & AiResult<T>) | { ok: false; reason: AiFailure };
 
@@ -127,7 +139,7 @@ export async function aiJsonOutcome<T>(call0: AiCall<T>): Promise<AiOutcome<T>> 
 
   // Every public route is signed in, so user-attributed calls are the ones a stranger can trigger.
   // The user's own cap is checked first: someone over it must not be able to spend the budget everyone shares.
-  if (c.userId && !c.noDailyCap) {
+  if (c.userId && !c.noDailyCap && !(await unlimited(c.userId))) {
     const rl = await rateLimit(`ai:${c.userId}`, env().AI_DAILY_LIMIT, DAY_MS);
     if (!rl.ok) {
       console.info(`[ai] daily limit reached for ${c.userId}; using math fallback`);

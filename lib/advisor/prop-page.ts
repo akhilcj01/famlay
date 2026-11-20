@@ -432,6 +432,8 @@ export type ParlayLeg = {
   /** Null when the player could not be found in the stored games. */
   name: string | null;
   team: string;
+  /** His league, from his stored games ("nfl"). */
+  league?: string;
   label: string;
   hit: number;
   of: number;
@@ -482,7 +484,7 @@ export async function propParlay(legs: PropAsk[], now = Date.now()): Promise<Par
       }
     }
     if (!who || !values.length) {
-      out.push({ said: leg.name, name: who?.name ?? null, team: who?.team ?? "", label, hit: 0, of: 0, seasonHit: 0, seasonOf: 0, average: 0, recent: [], ladder: [], stat: leg.stat, chance: null, between: false });
+      out.push({ said: leg.name, name: who?.name ?? null, team: who?.team ?? "", league: who?.league, label, hit: 0, of: 0, seasonHit: 0, seasonOf: 0, average: 0, recent: [], ladder: [], stat: leg.stat, chance: null, between: false });
       continue;
     }
     const did = (v: number) => (leg.under ? v < leg.line : leg.inclusive ? v >= leg.line : v > leg.line);
@@ -494,7 +496,7 @@ export async function propParlay(legs: PropAsk[], now = Date.now()): Promise<Par
     const below = [...rungs].reverse().find((r: { line: number }) => r.line < strike);
     const above = rungs.find((r: { line: number }) => r.line > strike);
     const over = exact ? exact.chance : below && above ? below.chance + ((above.chance - below.chance) * (strike - below.line)) / (above.line - below.line) : null;
-    out.push({ said: leg.name, name: who.name, team: who.team, label, recent: last, stat: leg.stat, ladder: rungs.map((r: { line: number; chance: number }) => ({ line: Math.ceil(r.line), chance: r.chance, hit: last.filter((v) => v > r.line).length, of: last.length })), hit: last.filter(did).length, of: last.length, seasonHit: values.filter(did).length, seasonOf: values.length, average: Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 10) / 10, chance: over == null ? null : Math.round((leg.under ? 1 - over : over) * 1000) / 1000, between: !exact && over != null });
+    out.push({ said: leg.name, name: who.name, team: who.team, league: who.league, label, recent: last, stat: leg.stat, ladder: rungs.map((r: { line: number; chance: number }) => ({ line: Math.ceil(r.line), chance: r.chance, hit: last.filter((v) => v > r.line).length, of: last.length })), hit: last.filter(did).length, of: last.length, seasonHit: values.filter(did).length, seasonOf: values.length, average: Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 10) / 10, chance: over == null ? null : Math.round((leg.under ? 1 - over : over) * 1000) / 1000, between: !exact && over != null });
   }
   return out;
 }

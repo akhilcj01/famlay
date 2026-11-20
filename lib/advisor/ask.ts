@@ -1,4 +1,5 @@
 import "server-only";
+import { POSITION_NAMES } from "@/lib/sports/roster";
 import { z } from "zod";
 import { aiJsonOutcome } from "../ai/openai";
 import { bookEventFor, bookEvents, bookGame, bookSports, bookGamesFor, currentEvents, kalshiBookEvent, kalshiGamesFor, kalshiNow, sportKeyOf } from "../books/feed";
@@ -17,8 +18,8 @@ import { PARLAY_LEAGUES, buildParlay, cleanRequest, isPropTitle, legFact, legsFr
 import { marketsSaid, scopeSaid, sideSaid, startsSaid, withoutTimes, type SlateScope } from "./slate-scope";
 import { lineFor, liveLine, matchupFacts, playerExtras, playersNamed, propParlay, propPicks, resolvePlayer, seasonStored, tonightBoard, type ParlayLeg } from "./prop-page";
 import { injuriesOf } from "../sports/roster-store";
-import { understand, type NamedLine } from "./understand";
-import { defenceAsk, defenceFacts, positionsSaid, type DefenceAsk } from "./defence";
+import { understand, type NamedLine, type ParlayOrder } from "./understand";
+import { defaultStats, defenceAsk, defenceFacts, positionsSaid, type DefenceAsk } from "./defence";
 import { reviewLines } from "./review";
 import { nameKey, restFrom, valueOf } from "../sports/box-read";
 import { fetchGameDetail, gamesFor, nextGameFor } from "../sports/feed";
@@ -929,6 +930,143 @@ async function parlayAdvice(question: string, mine: Set<string> | null = null, u
   return { game: `${built.legs.length}-leg parlay`, live: false, answer: out.brief, chance: out.chance, read: null, facts: out.facts, source: "facts", legs: built.legs };
 }
 
+/** Words that change a parlay just asked for: "no, only today", "make it a mix", "5 legs", "safer". */
+const CHANGES_ORDER = /\b(?:only|instead|mix|mixed|both|game lines?|props?|today|tonight|tomorrow|legs?|safer|safe|riskier|risky|longshot|parlay|more|fewer|less|add)\b/i;
+/**
+ * A change to the parlay asked for just before, when the reading did not carry the order over: the
+ * earlier request read again, with what this message changes laid on top.
+ */
+async function orderChanged(typed: string, history: Turn[], userId?: string | null): Promise<ParlayOrder | null> {
+  const k = history.findLastIndex((t) => /-leg (?:player )?parlay$|^Parlay$|player props$/.test(t.game ?? ""));
+  if (k < 0 || k < history.length - 2) return null;
+  if (!CHANGES_ORDER.test(typed) && !leaguesSaid(typed).length) return null;
+  if (/^\s*(?:why|how come|what does|what do|explain|how sure|how likely)\b/i.test(typed)) return null;
+  const base = (await understand(history[k].q, history.slice(0, k), userId).catch(() => null))?.order ?? orderFromWords(history[k].q);
+  if (!base) return null;
+  // Their own legs from that request, read from the words too in case the reading left one out.
+  for (const r of propLegs(history[k].q)) if (!base.lines.some((l) => l.stat === r.stat && (saysName(r.name, l.player) || saysName(l.player, r.name)))) base.lines.push({ player: r.name, stat: r.stat, line: r.line, under: r.under });
+  const legs = parlayAsk(withoutTimes(typed));
+  return {
+    leagues: leaguesSaid(typed).length ? leaguesSaid(typed) : base.leagues,
+    day: /\b(?:today|tonight)\b/i.test(typed) ? "today" : /\btomorrow\b/i.test(typed) ? "tomorrow" : base.day,
+    bets: MIX_BETS.test(typed) ? "both" : /\b(?:game lines?|spreads?|moneylines?|totals?)\b/i.test(typed) ? "games" : /\b(?:props?|players?)\b/i.test(typed) ? "props" : base.bets,
+    total: /\b(\d|two|three|four|five|six)[\s-]*legs?\b/i.test(typed) && legs ? legs.legs : base.total,
+    style: legs && /\b(?:safe|safer|risky|riskier|longshot)\b/i.test(typed) ? legs.style : base.style,
+    lines: base.lines,
+  };
+}
+
+/** A parlay order from the words alone, for when the reading is not to hand: "an NFL parlay for today, one leg is X, three more". */
+export function orderFromWords(typed: string): ParlayOrder | null {
+  const legs = parlayAsk(withoutTimes(typed));
+  if (!legs) return null;
+  const lines = propLegs(typed);
+  const more = MORE_LEGS.exec(typed);
+  return {
+    leagues: leaguesSaid(typed),
+    day: /\b(?:today|tonight)\b/i.test(typed) ? "today" : /\btomorrow\b/i.test(typed) ? "tomorrow" : "",
+    bets: MIX_BETS.test(typed) ? "both" : /\b(?:props?|players?|stats?)\b/i.test(typed) ? "props" : /\b(?:game lines?|spreads?|moneylines?|totals?)\b/i.test(typed) ? "games" : "",
+    total: more ? lines.length + (NUMBER_WORD[more[1].toLowerCase()] ?? Number(more[1])) : /\b(\d|two|three|four|five|six)[\s-]*(?:legs?|legger|team|pick)/i.test(typed) ? legs.legs : 0,
+    style: /\b(?:safe|safer|safest)\b/i.test(typed) ? "safer" : /\b(?:long ?shot|risky)\b/i.test(typed) ? "longshot" : "",
+    lines: lines.map((r) => ({ player: r.name, stat: r.stat, line: r.line, under: r.under })),
+  };
+}
+
+/** A mix of kinds of bet ("a mix of game lines and props", "mix it up"), as opposed to a mix of leagues. */
+const MIX_BETS = /\bmix(?:ed)? (?:of |with )?(?:the )?(?:game lines?|(?:player )?props|both)\b|\bboth (?:game lines?|(?:player )?props)\b|\bgame lines? and (?:player )?props\b|\b(?:player )?props and game lines?\b|\bmix (?:it|them|em) up\b/i;
+/** "Add X to it", "throw in X": legs put on the parlay just shown. */
+const ADD_TO = /\b(?:add|throw in|toss in|tack on|include|also put|put)\b/i;
+/** "N more legs": how many they want on top of the ones they named. */
+const MORE_LEGS = /\b(\d|one|two|three|four|five|six)\s+(?:more|other|extra|additional)\b/i;
+const NUMBER_WORD: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
+
+/**
+ * A parlay built to the whole order, however it was said and over however many messages: the legs
+ * they named first (each looked at with its numbers), then the rest from the leagues, the day and the
+ * kinds of bet asked for, to the number of legs asked for. Nothing asked for is dropped: what could not
+ * be met is said.
+ */
+export async function orderedParlay(order: ParlayOrder, typed: string, mine: Set<string> | null, userId?: string | null, history: Turn[] = []): Promise<Advice | null> {
+  // The words themselves win over the reading where they are plain: a league or a day said, "N more".
+  const leagues = [...new Set([...leaguesSaid(typed), ...(leaguesSaid(typed).length ? [] : order.leagues)])].filter((l): l is ParlayLeague => PARLAY_LEAGUES.some((x) => x.key === l));
+  const day = /\b(?:today|tonight|tonite)\b/i.test(typed) ? "today" : /\btomorrow\b/i.test(typed) ? "tomorrow" : order.day;
+  // Only players the person named themselves, in this message or their earlier ones: never Fam's own picks.
+  const theirWords = [typed, ...history.map((t) => t.q)].join(" \n ");
+  const lines = order.lines.filter((l) => saysName(theirWords, l.player)).map(asLine);
+  // Their words win where they say a line outright: "daniel jones int" is 1 or more, whatever the reading made of it.
+  for (const said of [...history.map((t) => t.q), typed])
+    for (const r of propLegs(said)) {
+      const l = lines.find((x) => x.stat === r.stat && (saysName(r.name, x.name) || saysName(x.name, r.name)));
+      if (l) Object.assign(l, { line: r.line, under: r.under, inclusive: r.inclusive });
+      else if (said === typed) lines.push(r);
+    }
+  const more = MORE_LEGS.exec(typed);
+  const asked = more ? lines.length + (NUMBER_WORD[more[1].toLowerCase()] ?? Number(more[1])) : order.total || parlayAsk(withoutTimes(typed))?.legs || Math.max(3, lines.length + 2);
+  const total = Math.min(8, Math.max(asked, lines.length));
+  const style = order.style || parlayAsk(withoutTimes(typed))?.style || "balanced";
+  const saidBets = MIX_BETS.test(typed) ? "both" : order.bets;
+  // Unsaid: a mix when they named player lines (the rest can be either), game lines otherwise.
+  const kind = saidBets || (lines.length ? "both" : "games");
+  const tz = await tzOf(userId);
+  const notes: string[] = [];
+
+  // "Add Jokic 10+ assists to it": the parlay just shown, kept as it is, with their new legs on it.
+  const last = history.at(-1);
+  const shown = last ? legsFromFacts(last.facts) : [];
+  const newLines = lines.filter((l) => saysName(typed, l.name));
+  if (ADD_TO.test(typed) && shown.length && newLines.length) {
+    const rev = await reviewLines(newLines.slice(0, 6), { tz }).catch(() => null);
+    const extra = (rev?.legs ?? []).filter((l) => !shown.some((x) => x.title === l.title));
+    for (const m of rev?.missing ?? []) notes.push(`I could not find "${m.said}" (${m.label}).`);
+    const legs = [...shown, ...extra];
+    const out = parlayText(legs, `${extra.length ? `Added ${andList(extra.map((l) => l.title))}` : "Nothing new to add"}: ${legs.length} legs now. Ask me to swap or drop any of them.`, notes);
+    return { game: `${legs.length}-leg parlay`, live: false, answer: out.brief, chance: out.chance, read: null, facts: out.facts, source: "facts", legs };
+  }
+
+  // Their own legs, each with its numbers.
+  const rev = lines.length ? await reviewLines(lines.slice(0, 8), { tz }).catch(() => null) : null;
+  const theirs = rev?.legs ?? [];
+  for (const m of rev?.missing ?? []) notes.push(`I could not find "${m.said}" (${m.label})${m.options.length ? `: in tonight's games, ${andList(m.options)} ${m.options.length > 1 ? "have" : "has"} that line. Which one did you mean?` : "."}`);
+
+  // The rest, from what they asked for, around their own legs.
+  const need = Math.max(0, total - theirs.length);
+  const scope: SlateScope | null = day ? { times: [], window: null, perGame: false, day, said: day === "today" ? "today's games" : "tomorrow's games" } : null;
+  let added: ReasonedLeg[] = [];
+  let built: Awaited<ReturnType<typeof buildParlay>> | null = null;
+  if (need > 0) {
+    built = await buildParlay(cleanRequest({ leagues: leagues.length ? leagues : ["nba", "nfl", "nhl"], kind, legs: Math.max(2, need), style, avoid: theirs.map((l) => `p:${playerOfTitle(l.title)}`) }), {
+      books: mine,
+      region: userId ? await regionOf(userId).catch(() => null) : null,
+      log: true,
+      scope,
+      tz,
+    });
+    // Never the same player twice, and never one of their own legs again.
+    added = built.legs.filter((l) => !theirs.some((t) => l.kind === "prop" && t.kind === "prop" && playerOfTitle(t.title) === playerOfTitle(l.title))).slice(0, need);
+    notes.push(...built.notes.filter((n) => !/^(?:All \d+|Both) have to hit/.test(n) && !/different books/.test(n) && !/same-game parlay/.test(n)));
+  }
+  const legs = [...theirs, ...added];
+  // Legs in one game, theirs and Fam's together: "HOU vs IND" and "IND at HOU" are the same game.
+  const gameOf = (l: ReasonedLeg) => (l.kind === "prop" ? (/^([A-Z]{2,4}) (?:vs|at) ([A-Z]{2,4})/.exec(l.game)?.slice(1, 3).sort().join("-") ?? null) : null);
+  const games = legs.map(gameOf).filter((g): g is string => !!g);
+  const most = Math.max(0, ...games.map((g) => games.filter((x) => x === g).length));
+  if (most >= 2) notes.unshift(most === legs.length ? `All ${legs.length} legs are in one game, so they tend to win or lose together, and most books only take them as a same-game parlay.` : `${most} of these legs are in the same game, so they tend to win or lose together, and most books only take that as a same-game parlay.`);
+  // Their own lines with nothing found: the named-lines answer says who could not be found and asks.
+  if (!legs.length && lines.length) return null;
+  if (!legs.length) return { game: "Parlay", live: false, chance: null, read: null, source: "facts", facts: [], answer: notes.join(" ") || "Nothing fits that right now. Try another day or league." };
+  // A league asked for with nothing in it is said, never left out quietly.
+  for (const l of leagues) {
+    const name = PARLAY_LEAGUES.find((x) => x.key === l)?.name ?? l;
+    if (leagues.length > 1 && !legs.some((x) => x.league === name)) notes.unshift(`No ${name} ${kind === "props" ? "player lines" : "games"} with prices ${day === "today" ? "today" : day === "tomorrow" ? "tomorrow" : "in the next day and a half"}, so these are all from ${leagues.filter((x) => x !== l).map((x) => PARLAY_LEAGUES.find((y) => y.key === x)?.name ?? x).join(" and ")}.`);
+  }
+  if (legs.length < total && !notes.some((n) => /^Only \d/.test(n))) notes.push(`Only ${legs.length} of the ${total} legs you asked for could be found${day ? ` ${day === "today" ? "for today" : "for tomorrow"}` : ""}. Add a league or change the risk for more.`);
+  const where = [leagues.map((l) => PARLAY_LEAGUES.find((x) => x.key === l)?.name ?? l).join(" and "), day === "today" ? "today" : day === "tomorrow" ? "tomorrow" : ""].filter(Boolean).join(", ");
+  const mix = kind === "both" ? "game lines and player props" : kind === "props" ? "player props" : "game lines";
+  const intro = `${legs.length} legs${where ? ` (${where})` : ""}, ${mix}${theirs.length ? `: your ${theirs.length === 1 ? "leg" : `${theirs.length} legs`} first, then ${added.length} Fam picked` : ""}. Ask me to swap or drop any of them.`;
+  const out = parlayText(legs, intro, notes);
+  return { game: `${legs.length}-leg ${legs.every((l) => l.kind === "prop") ? "player " : ""}parlay`, live: false, answer: out.brief, chance: out.chance, read: null, facts: out.facts, source: "facts", legs };
+}
+
 /**
  * Game lines asked for by which games, not as a parlay: "best bets for the 7 o'clock games", "give me
  * a line for each game tonight". The parlay builder's legs and reasons, each on its own.
@@ -1203,7 +1341,7 @@ const asLine = (l: NamedLine): PropAsk => ({ name: l.player, stat: l.stat as Sta
 async function defenceAdvice(ask: DefenceAsk): Promise<Advice | null> {
   const got = await defenceFacts(ask).catch(() => null);
   if (!got) return null;
-  const who = ask.positions.map((p) => ({ PG: "point guards", SG: "shooting guards", SF: "small forwards", PF: "power forwards", C: "centers" })[p] ?? p).join(" and ");
+  const who = ask.positions.map((p) => POSITION_NAMES[p] ?? p).join(" and ");
   return { game: `${got.team} against ${who}`, live: false, answer: `${got.lines.join("\n\n")}\n\nFrom every box score stored this season. Ask for props against them and I will use this.`, chance: null, read: null, facts: got.lines, source: "facts" };
 }
 
@@ -1274,7 +1412,7 @@ async function answer(i: AskInput): Promise<Advice> {
   // Nor is one that names a line of its own ("ok and Kessler double double") or asks what a team gives up.
   // "Football only please", "just nba": the last request again, for that league alone.
   const onlyLeague = narrowedTo(typed, i.history ?? []);
-  const wantsNew = !!onlyLeague || !!picksAsk(withoutTimes(typed)) || !!parlayAsk(withoutTimes(typed)) || /\b(?:[2-8]|two|three|four|five|six)[ -]?(?:legs?|legger)\b/i.test(typed) || !!propAsk(typed) || propLegs(typed).length > 0 || (meant?.lines ?? []).some((l) => saysName(typed, l.player)) || !!defenceAsk(typed) || (leaguesSaid(typed).length > 0 && ASKS_FOR_PICKS.test(typed)) || /\b(?:do|make|build) (?:one|another|it) (?:for|with|in)\b/i.test(typed);
+  const wantsNew = !!meant?.order || !!onlyLeague || !!picksAsk(withoutTimes(typed)) || !!parlayAsk(withoutTimes(typed)) || /\b(?:[2-8]|two|three|four|five|six)[ -]?(?:legs?|legger)\b/i.test(typed) || !!propAsk(typed) || propLegs(typed).length > 0 || (meant?.lines ?? []).some((l) => saysName(typed, l.player)) || !!defenceAsk(typed) || (leaguesSaid(typed).length > 0 && ASKS_FOR_PICKS.test(typed)) || /\b(?:do|make|build) (?:one|another|it) (?:for|with|in)\b/i.test(typed);
   if (meant?.aboutLastAnswer && i.history?.length && !wantsNew) return followUp(typed, i.history, i.userId);
   const read = onlyLeague ?? (meant?.standalone ? meant.standalone.replace(/\s+/g, " ").replace(/[{}\[\]]+/g, "").trim().slice(0, 400) : typed);
   // A league they named is never lost in the rewording: "nfl only" stays NFL only whatever the reading says.
@@ -1311,9 +1449,9 @@ async function answer(i: AskInput): Promise<Advice> {
   const fixed = i.gameRef || !i.history?.length ? null : await slipCorrected(typed, i.history, i.userId).catch(() => null);
   if (fixed) return fixed;
   // "How many rebounds do centers get against the Jazz": what that team gives up to that position.
-  const dq: DefenceAsk | null = i.gameRef ? null : (meant?.defence && positionsSaid(meant.defence.position).length ? { team: meant.defence.team, positions: positionsSaid(meant.defence.position), stats: meant.defence.stats.filter((x) => /^(points|rebounds|assists|threes|blocks|steals)$/.test(x)) } : null) ?? defenceAsk(typed) ?? defenceAsk(question);
+  const dq: DefenceAsk | null = i.gameRef ? null : (meant?.defence && positionsSaid(meant.defence.position).length ? { team: meant.defence.team, positions: positionsSaid(meant.defence.position), stats: meant.defence.stats.filter((x) => /^(points|rebounds|assists|threes|blocks|steals|receptions|recYards|rushYards|passYards|passTds|touchdowns)$/.test(x)) } : null) ?? defenceAsk(typed) ?? defenceAsk(question);
   if (dq && dq.positions.length) {
-    const d = await defenceAdvice({ ...dq, stats: dq.stats.length ? dq.stats : ["points", "rebounds", "assists"] }).catch(() => null);
+    const d = await defenceAdvice({ ...dq, stats: dq.stats.length ? dq.stats : defaultStats(dq.positions) }).catch(() => null);
     if (d) return d;
   }
   // "Maxey is out, give me a different line for that parlay": him replaced, the rest kept.
@@ -1340,6 +1478,14 @@ async function answer(i: AskInput): Promise<Advice> {
   if (!i.gameRef && i.history?.length && (SWAP.test(question) || DROP.test(question))) {
     const edited = await editParlay(question, i.history, i.userId).catch(() => null);
     if (edited) return edited;
+  }
+  // A parlay asked for, read as a whole order (leagues, day, kinds of bet, legs they named, how many):
+  // built to all of it, carried over from earlier messages about the same parlay.
+  // With the reading not to hand, a parlay that names legs of its own ("one leg is X, three more") is still read as a whole.
+  const order = i.gameRef ? null : (meant?.order ?? (await orderChanged(typed, i.history ?? [], i.userId).catch(() => null)) ?? (!meant && (propLegs(typed).length || MORE_LEGS.test(typed)) ? orderFromWords(typed) : null));
+  if (order) {
+    const built = await orderedParlay(order, typed, await booksOf(i.userId).catch(() => null), i.userId, i.history ?? []).catch(() => null);
+    if (built) return built;
   }
   // Lines the asker named (a slip they placed, "should I take Kessler double-double"), names spelt right:
   // each one looked at with tonight's matchup, as Fam's own picks are.

@@ -22,9 +22,9 @@ const STATS: StatDef[] = [
   { key: "rushYards", label: "rushing yards", names: ["rushingYards"], words: /\b(rush(?:ing)? (?:yards|yds)|(?:yards|yds) rushing|(?:rush|run)s? for|on the ground)\b/ },
   { key: "recYards", label: "receiving yards", names: ["receivingYards"], words: /\b(rec(?:eiving)? (?:yards|yds)|(?:yards|yds) receiving)\b/ },
   { key: "rushAttempts", label: "rushing attempts", names: ["rushingAttempts"], words: /\b(rush(?:ing)? att(?:empts)?|carries)\b/ },
-  { key: "receptions", label: "receptions", names: ["receptions"], words: /\b(receptions|catches|grabs)\b/ },
-  { key: "completions", label: "completions", names: ["completions"], words: /\b(completions)\b/ },
-  { key: "interceptions", label: "interceptions", names: ["interceptions"], words: /\b(interceptions|picks|ints)\b/ },
+  { key: "receptions", label: "receptions", names: ["receptions"], words: /\b(receptions?|catch(?:es)?|grabs)\b/ },
+  { key: "completions", label: "completions", names: ["completions"], words: /\b(completions?)\b/ },
+  { key: "interceptions", label: "interceptions", names: ["interceptions"], words: /\b(interceptions?|picks|ints?)\b/ },
   { key: "touchdowns", label: "touchdowns", names: ["rushingTouchdowns", "receivingTouchdowns"], words: /\b(touchdowns?|tds?)\b/ },
   { key: "threes", label: "threes", names: ["threePointFieldGoalsMade-threePointFieldGoalsAttempted"], words: /\b(threes|three pointers|3s|3pm|3 pointers|triples|from three)\b/ },
   { key: "rebounds", label: "rebounds", names: ["totalRebounds"], words: /\b(rebounds?|boards|rebs?)\b/ },
@@ -202,7 +202,7 @@ export function propAsk(said: string): PropAsk | null {
 }
 
 /** Words around a list of legs that are never part of a name ("im trying to create this player prop parlay right now i got"). */
-const CHATTER = new Set("im ive id trying try create creating build building make making want wanna gonna thinking about player players proper prop props parlay parlays leg legs legger right now here also then him them guys all whole and with plus put together these those picks pick ticket slip same game sgp please give tell bucks dollars units unit bet placed place placing played playing took taking locked tailed riding ride rolling went gone threw throw thoughts thought rate rating hows worth".split(" "));
+const CHATTER = new Set("im ive id one two another next first second third last other trying try create creating build building make making want wanna gonna thinking about player players proper prop props parlay parlays leg legs legger right now here also then him them guys all whole and with plus put together these those picks pick ticket slip same game sgp please give tell bucks dollars units unit bet placed place placing played playing took taking locked tailed riding ride rolling went gone threw throw thoughts thought rate rating hows worth".split(" "));
 
 const NUMBER_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50 };
 /**
@@ -215,7 +215,10 @@ export function regularLegs(said: string): string {
     .replace(/[’']/g, "")
     .replace(/\b(twenty|thirty|forty|fifty)[ -](one|two|three|four|five|six|seven|eight|nine)\b/g, (_m, a: string, b: string) => String(NUMBER_WORDS[a] + NUMBER_WORDS[b]))
     .replace(new RegExp(`\\b(${Object.keys(NUMBER_WORDS).join("|")})\\b(?=\\s*(?:\\+|plus\\b|or more\\b|more\\b)?\\s*(?:${STATS.map((s) => s.words.source.replace(/^\\b\(|\)\\b$/g, "")).join("|")}))`, "g"), (w) => String(NUMBER_WORDS[w]))
-    .replace(/\b(?:(?:to )?(?:get|have|record|grab|notch|hit)s? )?(?:an? )?(double|triple)[- ]?doubles?\b/g, " 1+ $1-double ");
+    .replace(/\b(?:(?:to )?(?:get|have|record|grab|notch|hit)s? )?(?:an? )?(double|triple)[- ]?doubles?\b/g, " 1+ $1-double ")
+    // A yes-or-no football stat said with no number ("daniel jones int", "a kelce td") is one or more.
+    // Not "2 passing tds" or "rushing td": those carry their own number or kind.
+    .replace(/([a-z])(?<!\b(?:pass|passing|rush|rushing|rec|receiving)) (?:to (?:throw|score) )?(?:an? )?(ints?|interceptions?|tds?|touchdowns?|anytime td)\b(?! pass)/g, "$1 1+ $2");
 }
 
 /**
@@ -239,7 +242,8 @@ export function propLegs(said: string): PropAsk[] {
     const def = STATS.find((s) => s.words.test(near));
     const line = Number(m[1]);
     if (!def || !(line > 0 && line < 700)) continue;
-    const head = text.slice(from, m.index);
+    // A name never runs across the end of a sentence ("...for today. daniel jones 1+ int").
+    const head = text.slice(from, m.index).split(/\.\s/).at(-1)!;
     const words = head.split(" ").filter((w) => w && !/^[\d.+-]+$/.test(w) && !FILLER.has(w) && !CHATTER.has(w));
     const stat = def.words.exec(tail);
     from = end + (stat ? stat.index + stat[0].length : 0);

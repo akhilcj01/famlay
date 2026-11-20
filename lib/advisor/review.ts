@@ -36,7 +36,7 @@ function defenceSaid(c: Candidate, label: string): string | null {
 }
 
 /** What a player's tonight looks like for a line someone named, with every reason, as a leg. */
-function legOf(ask: PropAsk, found: ParlayLeg, mine: Candidate[], tz: string | null): ReasonedLeg {
+function legOf(ask: PropAsk, found: ParlayLeg, mine: Candidate[], tz: string | null, mate: Candidate | null = null): ReasonedLeg {
   const yesNo = YES_NO.has(ask.stat);
   const label = statLabel(ask.stat as StatKey);
   const any = mine[0];
@@ -73,22 +73,25 @@ function legOf(ask: PropAsk, found: ParlayLeg, mine: Candidate[], tz: string | n
         ? `Market ${pct(market)}, Fam ${pct(fam)}.`
         : `Market about ${pct(market)}${found.between ? ", read between the two posted lines either side of it" : ""}. Fam has no number of its own at this exact line.`,
   );
-  if (!any) why.push("I do not have his game among tonight's priced games, so the matchup is not in here.");
+  if (!any && !mate) why.push("I do not have his game among tonight's priced games, so the matchup is not in here.");
+  else if (!any) why.push("The exchange has no line of its own for him at this number, so the matchup is not in here.");
   else if (Date.parse(any.start) < Date.now()) why.splice(why.length - 1, 0, "His game is under way, so the market's number is the live one.");
-  const leagueName = PARLAY_LEAGUES.find((l) => l.key === (any?.league ?? "nba"))?.name ?? "NBA";
+  // His league from his own games, never NBA by default.
+  const leagueName = PARLAY_LEAGUES.find((l) => l.key === (any?.league ?? found.league ?? mate?.league ?? "nba"))?.name ?? "NBA";
+  const at = any ?? mate;
   const title = `${found.name} ${yesNo ? propLabel(ask) : ask.under ? `under ${ask.line}` : ask.inclusive ? `${ask.line}+` : `over ${ask.line}`}${yesNo ? "" : ` ${label}`}`;
   return {
     kind: "prop",
     league: leagueName,
     title,
-    game: any ? `${any.team}${any.opp ? ` ${any.home ? "vs" : "at"} ${any.opp}` : ""}${timeOf(any.start, tz) ? ` · ${timeOf(any.start, tz)}` : ""}` : found.team,
+    game: at ? `${at.team}${at.opp ? ` ${at.home ? "vs" : "at"} ${at.opp}` : ""}${timeOf(at.start, tz) ? ` · ${timeOf(at.start, tz)}` : ""}` : found.team,
     chance: fam ?? market ?? (found.of ? found.hit / found.of : 0.5),
     market,
     price: market != null ? toAmerican(market) : null,
     book: market != null ? "Kalshi" : null,
     why,
     key: `p:${found.name}`,
-    start: any?.start,
+    start: at?.start,
   };
 }
 
@@ -120,7 +123,9 @@ export async function reviewLines(asks: PropAsk[], o: { tz?: string | null; now?
       return;
     }
     const mine = slate.filter((c) => c.name === (who ?? found.name));
-    const leg = legOf(a, found, mine, o.tz ?? null);
+    // No priced line of his own tonight: his team's game is still known from a teammate's lines.
+    const mate = mine.length ? null : slate.find((c) => c.team === found.team && (!found.league || c.league === found.league));
+    const leg = legOf(a, found, mine, o.tz ?? null, mate);
     legs.push(leg);
     facts.push(legFact(leg, legs.length - 1));
   });

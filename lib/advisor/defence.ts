@@ -15,6 +15,11 @@ import { isTeamWord } from "@/lib/sports/game";
 export type DefenceAsk = { team: string; positions: string[]; stats: string[] };
 
 const POSITIONS: [RegExp, string[]][] = [
+  // Football first: "tight ends" and "wide receivers" are never basketball.
+  [/\b(tight ends?|tes?)\b/, ["TE"]],
+  [/\b(wide receivers?|wideouts?|wrs?|receivers?)\b/, ["WR"]],
+  [/\b(running backs?|rbs?|backs|tailbacks?)\b/, ["RB"]],
+  [/\b(quarterbacks?|qbs?)\b/, ["QB"]],
   [/\b(point guards?|pgs?|1s|ones)\b/, ["PG"]],
   [/\b(shooting guards?|sgs?|2s|twos)\b/, ["SG"]],
   [/\b(small forwards?|sfs?|3s|wings?)\b/, ["SF"]],
@@ -24,6 +29,11 @@ const POSITIONS: [RegExp, string[]][] = [
   [/\bforwards?\b/, ["SF", "PF"]],
 ];
 const STAT_WORDS: [RegExp, string][] = [
+  [/\b(receiving yards?|rec yards|yards receiving)\b/, "recYards"],
+  [/\b(rushing yards?|rush yards|yards rushing|on the ground)\b/, "rushYards"],
+  [/\b(passing yards?|pass yards|yards passing|through the air)\b/, "passYards"],
+  [/\b(receptions?|catches)\b/, "receptions"],
+  [/\b(touchdowns?|tds?)\b/, "touchdowns"],
   [/\b(points?|pts|scor\w*|buckets)\b/, "points"],
   [/\b(rebounds?|boards|rebs?|rebounding)\b/, "rebounds"],
   [/\b(assists?|dimes|asts?)\b/, "assists"],
@@ -54,16 +64,24 @@ export function defenceAsk(said: string): DefenceAsk | null {
   const words = t.replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
   let run: string[] = [];
   for (const w of words) {
-    if (isTeamWord(w) && !/^(?:small|point|power|shooting|centers?|guards?|forwards?|bigs?)$/.test(w)) run.push(w);
+    if (isTeamWord(w) && !/^(?:small|point|power|shooting|centers?|guards?|forwards?|bigs?|tight|ends?|wide|receivers?|running|backs?|quarterbacks?)$/.test(w)) run.push(w);
     else if (run.length) break;
   }
   const m =
     /\b(?:against|vs\.?|versus|by)\s+(?:the\s+)?([a-z0-9 ]{3,24}?)(?=\s+(?:tonight|today|this|in|at|on|so far|lately)\b|\s*[?.!,]|$)/.exec(t) ??
     /\b(?:do|does|did|will|would|the|is|are)\s+(?:the\s+)?([a-z0-9]{3,20}(?: [a-z0-9]{3,20})?)\s+(?=allow|give|gave|giving|defend|guard|let|bad|good)/.exec(t);
-  const team = (run.length ? run.join(" ") : m?.[1])?.replace(/\b(the|a|lot|lots|alot|many|much|how|what|centers?|guards?|forwards?|bigs?)\b/g, "").trim();
+  const team = (run.length ? run.join(" ") : m?.[1])?.replace(/\b(the|a|lot|lots|alot|many|much|how|what|centers?|guards?|forwards?|bigs?|tight|ends?|wide|receivers?|running|backs?|quarterbacks?)\b/g, "").trim();
   if (!team || team.length < 3) return null;
-  return { team, positions, stats: stats.length ? stats : ["points", "rebounds", "assists"] };
+  return { team, positions, stats: stats.length ? stats : defaultStats(positions) };
 }
+
+/** A football position's own numbers ("tight ends": catches and receiving yards), else basketball's big three. */
+export const FOOTBALL_POSITIONS = new Set(["QB", "RB", "WR", "TE"]);
+export function defaultStats(positions: string[]): string[] {
+  const p = positions[0];
+  return p === "QB" ? ["passYards", "passTds"] : p === "RB" ? ["rushYards", "receptions"] : p === "WR" || p === "TE" ? ["receptions", "recYards"] : ["points", "rebounds", "assists"];
+}
+const STAT_SAID: Record<string, string> = { recYards: "receiving yards", rushYards: "rushing yards", passYards: "passing yards", passTds: "passing touchdowns" };
 
 /** Two words a slip or two apart ("agaisnt" and "against"). */
 function near(a: string, b: string): boolean {
@@ -91,12 +109,14 @@ const ord = (n: number) => (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st",
 
 /** The answer, in plain lines. Null when the team cannot be found. */
 export async function defenceFacts(ask: DefenceAsk, now = Date.now()): Promise<{ team: string; lines: string[] } | null> {
-  // A basketball team: "denver" is the Nuggets here, not the Broncos.
-  const match = (await nextGameFor(`${ask.team} nba`, now).catch(() => null)) ?? (await nextGameFor(ask.team, now).catch(() => null));
+  // The positions say the sport: "denver" is the Nuggets for centers and the Broncos for tight ends.
+  const football = ask.positions.some((p) => FOOTBALL_POSITIONS.has(p));
+  const sport = football ? "nfl" : "nba";
+  const match = (await nextGameFor(`${ask.team} ${sport}`, now).catch(() => null)) ?? (await nextGameFor(ask.team, now).catch(() => null));
   const g = match?.game;
-  if (!g || !/basketball/.test(g.league)) return null;
+  if (!g || !(football ? /football\/nfl/ : /basketball/).test(g.league)) return null;
   const side = [g.home, g.away].find((x) => teamIn(ask.team, [x.name, x.location, x.mascot, x.short].filter(Boolean))) ?? (match.home ? g.home : g.away);
-  const ctx = await slateContext("nba", now);
+  const ctx = await slateContext(sport, now);
   if (!ctx.rows.length) return null;
   const lines: string[] = [];
   for (const pos of ask.positions) {
@@ -109,7 +129,7 @@ export async function defenceFacts(ask: DefenceAsk, now = Date.now()): Promise<{
       const most = a.of - a.rank + 1;
       const soft = a.perGame > league;
       const lately = allowedLately(ctx.rows, side.abbr, stat, pos);
-      lines.push(`Opposing ${who} average ${a.perGame} ${stat} a game against the ${side.name}, against the league's ${league}: ${soft ? `${most}${ord(most)} most` : `${a.rank}${ord(a.rank)} fewest`} of ${a.of} teams${lately ? `. Over their last ${lately.games} games it is ${lately.perGame}` : ""} (${a.games} games this season).`);
+      lines.push(`Opposing ${who} average ${a.perGame} ${STAT_SAID[stat] ?? stat} a game against the ${side.name}, against the league's ${league}: ${soft ? `${most}${ord(most)} most` : `${a.rank}${ord(a.rank)} fewest`} of ${a.of} teams${lately ? `. Over their last ${lately.games} games it is ${lately.perGame}` : ""} (${a.games} games this season).`);
     }
     // The biggest recent nights against them at that position, so the numbers have names.
     const stat = ask.stats[0];
@@ -119,7 +139,7 @@ export async function defenceFacts(ask: DefenceAsk, now = Date.now()): Promise<{
       .map((r) => ({ r, v: valueOf(r.stats, stat) ?? 0 }))
       .sort((x, y) => y.v - x.v)
       .slice(0, 3);
-    if (recent.length) lines.push(`Biggest recent ${stat} games by ${who} against them: ${recent.map(({ r, v }) => `${r.name} ${v} (${r.team}, ${dayOf(r.date)})`).join(", ")}.`);
+    if (recent.length) lines.push(`Biggest recent ${STAT_SAID[stat] ?? stat} games by ${who} against them: ${recent.map(({ r, v }) => `${r.name} ${v} (${r.team}, ${dayOf(r.date)})`).join(", ")}.`);
   }
   if (!lines.length) return null;
   const other = side === g.home ? g.away : g.home;

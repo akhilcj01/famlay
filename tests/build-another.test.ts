@@ -261,3 +261,38 @@ describe("Fam keeps to the league asked for", () => {
     expect(narrowedTo("nfl only", [])).toBeNull();
   });
 });
+
+import { orderFromWords } from "@/lib/advisor/ask";
+import { propLegs } from "@/lib/advisor/props";
+import { defenceAsk } from "@/lib/advisor/defence";
+
+describe("a parlay asked for is read as a whole order", () => {
+  it("keeps the legs named, the league, the day and the count with 'N more'", () => {
+    const o = orderFromWords("give me a an nfl parlay for today. im thinking one leg is a daniel jones int. one leg is foster 1+ reception. i want three more legs")!;
+    expect(o.leagues).toEqual(["nfl"]);
+    expect(o.day).toBe("today");
+    expect(o.total).toBe(5);
+    expect(o.lines.map((l) => [l.player, l.stat, l.line, l.under])).toEqual([
+      ["daniel jones", "interceptions", 1, false],
+      ["foster", "receptions", 1, false],
+    ]);
+  });
+  it("reads a mix of kinds of bet apart from a mix of leagues", () => {
+    expect(orderFromWords("5 leg parlay tomorrow, a mix of game lines and player props")!.bets).toBe("both");
+    expect(orderFromWords("5 leg parlay tomorrow, mix of nba and nhl game lines")!.bets).toBe("games");
+  });
+  it("reads a yes-or-no football stat with no number as one or more, and singular stat words", () => {
+    expect(propLegs("kelce td")).toMatchObject([{ stat: "touchdowns", line: 1 }]);
+    expect(propLegs("josh allen 2 passing tds")).toMatchObject([{ stat: "passTds", line: 2 }]);
+    expect(propLegs("moreau 2+ catch")).toMatchObject([{ stat: "receptions", line: 2 }]);
+    expect(propLegs("stroud 1+ td pass")).not.toMatchObject([{ stat: "touchdowns" }]);
+  });
+});
+
+describe("defence questions cover football positions", () => {
+  it("reads tight ends, running backs and receivers, with their own stats", () => {
+    expect(defenceAsk("how do the colts defend against tight ends")).toMatchObject({ team: "colts", positions: ["TE"], stats: ["receptions", "recYards"] });
+    expect(defenceAsk("do the texans give up a lot of rushing yards to running backs")).toMatchObject({ positions: ["RB"], stats: ["rushYards"] });
+    expect(defenceAsk("how many rebounds do centers get against the jazz")).toMatchObject({ positions: ["C"], stats: ["rebounds"] });
+  });
+});
