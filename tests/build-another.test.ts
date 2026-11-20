@@ -264,7 +264,7 @@ describe("Fam keeps to the league asked for", () => {
 
 import { orderFromWords } from "@/lib/advisor/ask";
 import { propLegs } from "@/lib/advisor/props";
-import { defenceAsk } from "@/lib/advisor/defence";
+import { defenceAsk, statsFor } from "@/lib/advisor/defence";
 
 describe("a parlay asked for is read as a whole order", () => {
   it("keeps the legs named, the league, the day and the count with 'N more'", () => {
@@ -294,5 +294,11 @@ describe("defence questions cover football positions", () => {
     expect(defenceAsk("how do the colts defend against tight ends")).toMatchObject({ team: "colts", positions: ["TE"], stats: ["receptions", "recYards"] });
     expect(defenceAsk("do the texans give up a lot of rushing yards to running backs")).toMatchObject({ positions: ["RB"], stats: ["rushYards"] });
     expect(defenceAsk("how many rebounds do centers get against the jazz")).toMatchObject({ positions: ["C"], stats: ["rebounds"] });
+  });
+  it("keeps only the stats of the position's sport, whoever supplied them", () => {
+    expect(statsFor(["TE"], ["points", "rebounds", "assists"])).toEqual(["receptions", "recYards"]);
+    expect(statsFor(["RB"], ["points", "rushYards"])).toEqual(["rushYards"]);
+    expect(statsFor(["C"], ["receptions", "rebounds"])).toEqual(["rebounds"]);
+    expect(statsFor(["C"], [])).toEqual(["points", "rebounds", "assists"]);
   });
 });

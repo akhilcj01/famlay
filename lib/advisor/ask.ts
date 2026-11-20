@@ -19,7 +19,7 @@ import { marketsSaid, scopeSaid, sideSaid, startsSaid, withoutTimes, type SlateS
 import { lineFor, liveLine, matchupFacts, playerExtras, playersNamed, propParlay, propPicks, resolvePlayer, seasonStored, tonightBoard, type ParlayLeg } from "./prop-page";
 import { injuriesOf } from "../sports/roster-store";
 import { understand, type NamedLine, type ParlayOrder } from "./understand";
-import { defaultStats, defenceAsk, defenceFacts, positionsSaid, type DefenceAsk } from "./defence";
+import { defenceAsk, defenceFacts, positionsSaid, statsFor, type DefenceAsk } from "./defence";
 import { reviewLines } from "./review";
 import { nameKey, restFrom, valueOf } from "../sports/box-read";
 import { fetchGameDetail, gamesFor, nextGameFor } from "../sports/feed";
@@ -1449,9 +1449,11 @@ async function answer(i: AskInput): Promise<Advice> {
   const fixed = i.gameRef || !i.history?.length ? null : await slipCorrected(typed, i.history, i.userId).catch(() => null);
   if (fixed) return fixed;
   // "How many rebounds do centers get against the Jazz": what that team gives up to that position.
-  const dq: DefenceAsk | null = i.gameRef ? null : (meant?.defence && positionsSaid(meant.defence.position).length ? { team: meant.defence.team, positions: positionsSaid(meant.defence.position), stats: meant.defence.stats.filter((x) => /^(points|rebounds|assists|threes|blocks|steals|receptions|recYards|rushYards|passYards|passTds|touchdowns)$/.test(x)) } : null) ?? defenceAsk(typed) ?? defenceAsk(question);
-  if (dq && dq.positions.length) {
-    const d = await defenceAdvice({ ...dq, stats: dq.stats.length ? dq.stats : defaultStats(dq.positions) }).catch(() => null);
+  // The model's reading first, then the words alone; stats always follow the position's sport.
+  const fromModel: DefenceAsk | null = meant?.defence && positionsSaid(meant.defence.position).length ? { team: meant.defence.team, positions: positionsSaid(meant.defence.position), stats: meant.defence.stats } : null;
+  for (const dq of i.gameRef ? [] : [fromModel, defenceAsk(typed), defenceAsk(question)]) {
+    if (!dq?.positions.length) continue;
+    const d = await defenceAdvice({ ...dq, stats: statsFor(dq.positions, dq.stats) }).catch(() => null);
     if (d) return d;
   }
   // "Maxey is out, give me a different line for that parlay": him replaced, the rest kept.

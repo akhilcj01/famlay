@@ -1,6 +1,6 @@
 import "server-only";
 import { allowedLately, defenceTable, valueOf } from "@/lib/sports/box-read";
-import { nextGameFor } from "@/lib/sports/feed";
+import { nextGameFor, slateOn } from "@/lib/sports/feed";
 import { POSITION_NAMES } from "@/lib/sports/roster";
 import { slateContext } from "./prop-model";
 import { teamIn } from "./slate-scope";
@@ -72,7 +72,7 @@ export function defenceAsk(said: string): DefenceAsk | null {
     /\b(?:do|does|did|will|would|the|is|are)\s+(?:the\s+)?([a-z0-9]{3,20}(?: [a-z0-9]{3,20})?)\s+(?=allow|give|gave|giving|defend|guard|let|bad|good)/.exec(t);
   const team = (run.length ? run.join(" ") : m?.[1])?.replace(/\b(the|a|lot|lots|alot|many|much|how|what|centers?|guards?|forwards?|bigs?|tight|ends?|wide|receivers?|running|backs?|quarterbacks?)\b/g, "").trim();
   if (!team || team.length < 3) return null;
-  return { team, positions, stats: stats.length ? stats : defaultStats(positions) };
+  return { team, positions, stats: statsFor(positions, stats) };
 }
 
 /** A football position's own numbers ("tight ends": catches and receiving yards), else basketball's big three. */
@@ -80,6 +80,14 @@ export const FOOTBALL_POSITIONS = new Set(["QB", "RB", "WR", "TE"]);
 export function defaultStats(positions: string[]): string[] {
   const p = positions[0];
   return p === "QB" ? ["passYards", "passTds"] : p === "RB" ? ["rushYards", "receptions"] : p === "WR" || p === "TE" ? ["receptions", "recYards"] : ["points", "rebounds", "assists"];
+}
+const FOOTBALL_STATS = new Set(["receptions", "recYards", "rushYards", "passYards", "passTds", "touchdowns"]);
+const BASKETBALL_STATS = new Set(["points", "rebounds", "assists", "threes", "blocks", "steals"]);
+/** Only the stats the positions' sport keeps ("points" for a tight end is dropped), else that position's own numbers. */
+export function statsFor(positions: string[], stats: string[]): string[] {
+  const keep = positions.some((p) => FOOTBALL_POSITIONS.has(p)) ? FOOTBALL_STATS : BASKETBALL_STATS;
+  const fit = [...new Set(stats.filter((s) => keep.has(s)))];
+  return fit.length ? fit : defaultStats(positions);
 }
 const STAT_SAID: Record<string, string> = { recYards: "receiving yards", rushYards: "rushing yards", passYards: "passing yards", passTds: "passing touchdowns" };
 
@@ -112,10 +120,21 @@ export async function defenceFacts(ask: DefenceAsk, now = Date.now()): Promise<{
   // The positions say the sport: "denver" is the Nuggets for centers and the Broncos for tight ends.
   const football = ask.positions.some((p) => FOOTBALL_POSITIONS.has(p));
   const sport = football ? "nfl" : "nba";
+  const names = (x: { name: string; location?: string | null; mascot?: string | null; short?: string | null }) => [x.name, x.location, x.mascot, x.short].filter((n): n is string => !!n);
   const match = (await nextGameFor(`${ask.team} ${sport}`, now).catch(() => null)) ?? (await nextGameFor(ask.team, now).catch(() => null));
-  const g = match?.game;
-  if (!g || !(football ? /football\/nfl/ : /basketball/).test(g.league)) return null;
-  const side = [g.home, g.away].find((x) => teamIn(ask.team, [x.name, x.location, x.mascot, x.short].filter(Boolean))) ?? (match.home ? g.home : g.away);
+  let g = match && (football ? /football\/nfl/ : /basketball/).test(match.game.league) ? match.game : null;
+  let next = !!g;
+  // A team between games (a bye, or it played last night) has no game ahead to find it by: its last one says who it is.
+  if (!g) {
+    const path = football ? "football/nfl" : "basketball/nba";
+    for (let k = 0; k <= 8 && !g; k++) {
+      const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(now - k * 86_400_000)).replace(/-/g, "");
+      g = (await slateOn(path, day, now).catch(() => [])).find((x) => teamIn(ask.team, names(x.home)) || teamIn(ask.team, names(x.away))) ?? null;
+    }
+    next = false;
+  }
+  if (!g) return null;
+  const side = [g.home, g.away].find((x) => teamIn(ask.team, names(x))) ?? (match?.home ? g.home : g.away);
   const ctx = await slateContext(sport, now);
   if (!ctx.rows.length) return null;
   const lines: string[] = [];
@@ -143,6 +162,7 @@ export async function defenceFacts(ask: DefenceAsk, now = Date.now()): Promise<{
   }
   if (!lines.length) return null;
   const other = side === g.home ? g.away : g.home;
-  lines.push(`The ${side.name} play ${side === g.home ? "the" : "at"} ${other.name} next${g.state === "in" ? " (under way now)" : ""}.`);
+  if (next) lines.push(`The ${side.name} play ${side === g.home ? "the" : "at"} ${other.name} next${g.state === "in" ? " (under way now)" : ""}.`);
+  else lines.push(`The ${side.name} last played ${side === g.home ? "the" : "at"} ${other.name}${g.state === "post" ? ` (${dayOf(g.start)})` : ""}; their next game is not on the schedule this week.`);
   return { team: side.name, lines };
 }
