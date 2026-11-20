@@ -1,5 +1,5 @@
 import { closestName, nameKey } from "@/lib/sports/box-read";
-import { fullName } from "./props";
+import { CHATTER, FILLER, fullName } from "./props";
 
 /**
  * The player a name means among these: as typed, a nickname, a slip of the keys or of speech, or the
@@ -21,11 +21,30 @@ export function nameAmong(names: string[], said: string): string | null {
     // A lone word that is somebody's last name, and only one somebody's.
     if (!t.includes(" ")) {
       const last = names.filter((n) => nameKey(n).split(" ").slice(-1)[0] === nameKey(t));
-      if (last.length === 1) return last[0];
+      if (last.length === 1 && fitsAround(last[0], t, words)) return last[0];
     }
     const close = closestName(names, t);
-    if (close) return close;
+    if (close && (t.includes(" ") || fitsAround(close, t, words))) return close;
   }
   return null;
+}
+
+/**
+ * One word of a longer name is only enough when the words around it do not name someone else:
+ * "daniel jones" is not Zay Jones (by "jones") nor Daniel Bellinger (by "daniel"); "tatum tonight" is Tatum.
+ */
+function fitsAround(who: string, word: string, words: string[]): boolean {
+  const parts = nameKey(who).split(" ");
+  const [first, last] = [parts[0], parts.at(-1) ?? ""];
+  const i = words.indexOf(nameKey(word));
+  if (i < 0) return true;
+  const nameLike = (w?: string) => !!w && /^[a-z]{2,}$/.test(w) && !CHATTER.has(w) && !FILLER.has(w);
+  const same = (a: string, b: string) => a === b || !!closestName([b], a);
+  const asLast = same(nameKey(word), last) || !same(nameKey(word), first);
+  // Matched as the last name: the word before it, if a name, must be his first name.
+  if (asLast && nameLike(words[i - 1]) && !same(words[i - 1], first)) return false;
+  // Matched as the first name: the word after it, if a name, must be his last name.
+  if (!asLast && nameLike(words[i + 1]) && !same(words[i + 1], last)) return false;
+  return true;
 }
 

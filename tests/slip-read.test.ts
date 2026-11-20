@@ -64,6 +64,14 @@ describe("names matched among tonight's players", () => {
     expect(nameAmong(names, "george")).toBeNull();
     expect(nameAmong(names, "checks")).toBeNull();
   });
+  it("never takes one word of a full name for someone else", () => {
+    const nfl = ["Daniel Bellinger", "Zay Jones", "Foster Moreau", "Jayson Tatum"];
+    expect(nameAmong(nfl, "daniel jones")).toBeNull();
+    expect(nameAmong(nfl, "aaron jones")).toBeNull();
+    expect(nameAmong(nfl, "zay jones")).toBe("Zay Jones");
+    expect(nameAmong(nfl, "placed tatum")).toBe("Jayson Tatum");
+    expect(nameAmong(nfl, "foster")).toBe("Foster Moreau");
+  });
 });
 
 describe("questions about what a team gives up", () => {

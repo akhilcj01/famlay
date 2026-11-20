@@ -367,7 +367,8 @@ export async function buildParlay(
     const need = req.legs - props.length - games.length;
     if (need <= 0) return;
     const all = await loadBoards();
-    const x = mode === "fit" ? {} : mode === "later" ? { hours: 24 * 7 } : { hours: o.scope ? 36 : 24 * 7, perGame: 2, widen: 0.07 };
+    // A day or times asked for already narrow the games; then no clock limit of its own (Sunday's games on a Friday).
+    const x = mode === "fit" ? (o.scope ? { hours: 24 * 8 } : {}) : mode === "later" ? { hours: 24 * 7 } : { hours: 24 * 8, perGame: 2, widen: 0.07 };
     const pool = mode === "same" ? all : all.filter((e) => !hasProp(e));
     // Spread the legs over the leagues asked for, then fill from whichever has more.
     const choose = (list: BoardEvent[], n: number) => {
@@ -392,7 +393,7 @@ export async function buildParlay(
     }
     for (const r of rows) {
       gamesTaken.push(r);
-      const later = mode !== "fit" && Date.parse(r.event.start) > now + 36 * 3_600_000;
+      const later = mode !== "fit" && !o.scope && Date.parse(r.event.start) > now + 36 * 3_600_000;
       const how: GameMode = mode === "same" && (hasProp(r.event) || gamesTaken.filter((g) => g.event.id === r.event.id).length > 1) ? "same" : later ? "later" : "fit";
       if (how !== "fit" || mode === "same") stretched++;
       games.push({ kind: "game", league: leagueOf.get(r.event.id) ?? "", title: legName(r.pick), game: `${r.event.away} ${fullBoard.has(r.event.id) ? "at" : "vs"} ${r.event.home} · ${when(r.event.start, o.tz)}`, chance: r.pick.fair as number, market: null, price: r.pick.prices[0].price, book: r.pick.prices[0].title, pick: gamePickSaid(r.event, r.pick, req.style, how, req.legs, o.tz), why: gameReasons(r.event, r.pick), pickId: r.pick.id, key: gameKey(r.event.id, r.pick.id), start: r.event.start });

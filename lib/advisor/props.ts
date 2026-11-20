@@ -158,7 +158,7 @@ const NICKNAMES: Record<string, string> = {
 };
 
 /** Words that are never part of a name in a question like this. */
-const FILLER = new Set(
+export const FILLER = new Set(
   "sunday monday tuesday wednesday thursday friday saturday week weekend night will would does do did can could should is are was a an the to of in on at for with and or more than less least most get gets getting got have has having had hit hits hitting go goes going score scores scoring drop drops put puts up over under plus at tonight today tomorrow game games next his her their this that he she they you think like good bet bets take pick line prop props parlay how many much what whats who when often usually average averages chance chances odds likely again against vs versus lock safe fam yo bro hey so um uh ok okay i me my we it its if or more plus minus total plus".split(
     " ",
   ),
@@ -202,7 +202,7 @@ export function propAsk(said: string): PropAsk | null {
 }
 
 /** Words around a list of legs that are never part of a name ("im trying to create this player prop parlay right now i got"). */
-const CHATTER = new Set("im ive id one two another next first second third last other trying try create creating build building make making want wanna gonna thinking about player players proper prop props parlay parlays leg legs legger right now here also then him them guys all whole and with plus put together these those picks pick ticket slip same game sgp please give tell bucks dollars units unit bet placed place placing played playing took taking locked tailed riding ride rolling went gone threw throw thoughts thought rate rating hows worth".split(" "));
+export const CHATTER = new Set("im ive id one two another next first second third last other trying try create creating build building make making want wanna gonna thinking about player players proper prop props parlay parlays leg legs legger right now here also then him them guys all whole and with plus put together these those picks pick ticket slip same game sgp please give tell bucks dollars units unit bet placed place placing played playing took taking locked tailed riding ride rolling went gone threw throw thoughts thought rate rating hows worth".split(" "));
 
 const NUMBER_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50 };
 /**

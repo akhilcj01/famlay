@@ -282,7 +282,7 @@ export function matcher(scope: SlateScope | null, games: (string | SlateGame)[],
   return (start, names) => slateDay(start, tz) === want && byClock(start) && byTeam(names);
 }
 /** The calendar day a game belongs to on the asker's clock ("2026-11-18"); one after midnight counts to the evening before. */
-function slateDay(iso: string, tz: string): string {
+export function slateDay(iso: string, tz: string): string {
   const t = Date.parse(iso) - 4 * 3_600_000;
   return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(t));
 }

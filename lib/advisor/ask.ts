@@ -15,7 +15,7 @@ import { TODAY_LEAGUES, currentSports, freeEvents } from "../books/feed";
 import { booksOf, regionOf } from "../auth";
 import { edgeLeg, edgeTitle, tonightEdges } from "./edges";
 import { PARLAY_LEAGUES, buildParlay, cleanRequest, isPropTitle, legFact, legsFromFacts, parlayText, playerOfTitle, propLeg, type ParlayLeague, type ReasonedLeg } from "./build-parlay";
-import { marketsSaid, scopeSaid, sideSaid, startsSaid, withoutTimes, type SlateScope } from "./slate-scope";
+import { marketsSaid, scopeSaid, sideSaid, slateDay, startsSaid, withoutTimes, type SlateScope } from "./slate-scope";
 import { lineFor, liveLine, matchupFacts, playerExtras, playersNamed, propParlay, propPicks, resolvePlayer, seasonStored, tonightBoard, type ParlayLeg } from "./prop-page";
 import { injuriesOf } from "../sports/roster-store";
 import { understand, type NamedLine, type ParlayOrder } from "./understand";
@@ -989,7 +989,9 @@ const NUMBER_WORD: Record<string, number> = { one: 1, two: 2, three: 3, four: 4,
 export async function orderedParlay(order: ParlayOrder, typed: string, mine: Set<string> | null, userId?: string | null, history: Turn[] = []): Promise<Advice | null> {
   // The words themselves win over the reading where they are plain: a league or a day said, "N more".
   const leagues = [...new Set([...leaguesSaid(typed), ...(leaguesSaid(typed).length ? [] : order.leagues)])].filter((l): l is ParlayLeague => PARLAY_LEAGUES.some((x) => x.key === l));
-  const day = /\b(?:today|tonight|tonite)\b/i.test(typed) ? "today" : /\btomorrow\b/i.test(typed) ? "tomorrow" : order.day;
+  const weekday = /\b(sun|mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?)(?:day)?\b/i.exec(typed);
+  const dow = weekday ? ["sun", "mon", "tue", "wed", "thu", "fri", "sat"].indexOf(weekday[1].slice(0, 3).toLowerCase()) : -1;
+  const day: "today" | "tomorrow" | number | "" = /\b(?:today|tonight|tonite)\b/i.test(typed) ? "today" : /\btomorrow\b/i.test(typed) ? "tomorrow" : dow >= 0 ? dow : order.day;
   // Only players the person named themselves, in this message or their earlier ones: never Fam's own picks.
   const theirWords = [typed, ...history.map((t) => t.q)].join(" \n ");
   const lines = order.lines.filter((l) => saysName(theirWords, l.player)).map(asLine);
@@ -1001,7 +1003,10 @@ export async function orderedParlay(order: ParlayOrder, typed: string, mine: Set
       else if (said === typed) lines.push(r);
     }
   const more = MORE_LEGS.exec(typed);
-  const asked = more ? lines.length + (NUMBER_WORD[more[1].toLowerCase()] ?? Number(more[1])) : order.total || parlayAsk(withoutTimes(typed))?.legs || Math.max(3, lines.length + 2);
+  // No count in this message: the one said earlier in the conversation still stands, whatever the reading made of it.
+  const saysCount = /\b(?:[2-8]|two|three|four|five|six|seven|eight)[ -]?(?:legs?|legger|leg parlay|picks?|team)\b/i.test(typed);
+  const earlier = saysCount ? 0 : (history.map((t) => orderFromWords(t.q)?.total ?? 0).filter((n) => n > 0).at(-1) ?? 0);
+  const asked = more ? lines.length + (NUMBER_WORD[more[1].toLowerCase()] ?? Number(more[1])) : earlier || order.total || parlayAsk(withoutTimes(typed))?.legs || Math.max(3, lines.length + 2);
   const total = Math.min(8, Math.max(asked, lines.length));
   const style = order.style || parlayAsk(withoutTimes(typed))?.style || "balanced";
   const saidBets = MIX_BETS.test(typed) ? "both" : order.bets;
@@ -1023,28 +1028,65 @@ export async function orderedParlay(order: ParlayOrder, typed: string, mine: Set
     return { game: `${legs.length}-leg parlay`, live: false, answer: out.brief, chance: out.chance, read: null, facts: out.facts, source: "facts", legs };
   }
 
+  // "Add a game line", "throw in two props": that many of that kind on the parlay just shown, the rest kept.
+  const addKind = /\b(?:game ?lines?|spreads?|money ?lines?|totals?|over\/unders?|ml)\b/i.test(typed) ? "games" : /\b(?:props?|player (?:lines?|props?))\b/i.test(typed) ? "props" : null;
+  if (ADD_TO.test(typed) && shown.length && !newLines.length && addKind) {
+    const n = Math.min(4, NUMBER_WORD[(/\b(one|two|three|four|[1-4])\b/i.exec(typed)?.[1] ?? "one").toLowerCase()] ?? (Number(/\b([1-4])\b/.exec(typed)?.[1]) || 1));
+    const here = leagues.length ? leagues : PARLAY_LEAGUES.filter((x) => shown.some((l) => l.league === x.name)).map((x) => x.key);
+    const b = await buildParlay(cleanRequest({ leagues: here.length ? here : ["nba", "nfl", "nhl"], kind: addKind, legs: Math.max(2, n + 1), style, avoid: shown.map((l) => (l.kind === "prop" ? `p:${playerOfTitle(l.title)}` : `m:${l.game}`)) }), { books: mine, region: userId ? await regionOf(userId).catch(() => null) : null, log: true, scope: day !== "" ? { times: [], window: null, perGame: false, day, said: "that day's games" } : null, tz }).catch(() => null);
+    const extra = (b?.legs ?? []).filter((l) => !shown.some((x) => x.title === l.title)).slice(0, n);
+    if (!extra.length) notes.push(`I could not find another ${addKind === "games" ? "game line" : "player line"} that fits right now.`);
+    const legs = [...shown, ...extra];
+    const out = parlayText(legs, `${extra.length ? `Added ${andList(extra.map((l) => l.title))}` : "Nothing new to add"}: ${legs.length} legs now. Ask me to swap or drop any of them.`, notes);
+    return { game: `${legs.length}-leg parlay`, live: false, answer: out.brief, chance: out.chance, read: null, facts: out.facts, source: "facts", legs };
+  }
+
   // Their own legs, each with its numbers.
   const rev = lines.length ? await reviewLines(lines.slice(0, 8), { tz }).catch(() => null) : null;
-  const theirs = rev?.legs ?? [];
+  const reviewed = rev?.legs ?? [];
   for (const m of rev?.missing ?? []) notes.push(`I could not find "${m.said}" (${m.label})${m.options.length ? `: in tonight's games, ${andList(m.options)} ${m.options.length > 1 ? "have" : "has"} that line. Which one did you mean?` : "."}`);
 
-  // The rest, from what they asked for, around their own legs.
-  const need = Math.max(0, total - theirs.length);
-  const scope: SlateScope | null = day ? { times: [], window: null, perGame: false, day, said: day === "today" ? "today's games" : "tomorrow's games" } : null;
-  let added: ReasonedLeg[] = [];
+  // The day the parlay is for: the one asked for, or, when the leagues asked for have nothing left
+  // that day, their next day with games, said plainly. Never a leg from another day passed off as today's.
+  const zone = tz || "America/New_York";
+  const nowMs = Date.now();
+  const today = slateDay(new Date(nowMs + 4 * 3_600_000).toISOString(), zone);
+  const plus = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+  const askedDay = day === "today" ? today : day === "tomorrow" ? plus(today, 1) : typeof day === "number" ? plus(today, (day - new Date(`${today}T12:00:00Z`).getUTCDay() + 7) % 7) : null;
+  const daySaid = (d: string) => (d === today ? "today" : d === plus(today, 1) ? "tomorrow" : `on ${new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" })}`);
+  const need = Math.max(0, total - reviewed.length);
+  const region = userId ? await regionOf(userId).catch(() => null) : null;
+  const build = (scope: SlateScope | null, n: number) =>
+    buildParlay(cleanRequest({ leagues: leagues.length ? leagues : ["nba", "nfl", "nhl"], kind, legs: Math.max(2, n), style, avoid: reviewed.map((l) => `p:${playerOfTitle(l.title)}`) }), { books: mine, region, log: true, scope, tz });
+  let playDay = askedDay;
   let built: Awaited<ReturnType<typeof buildParlay>> | null = null;
-  if (need > 0) {
-    built = await buildParlay(cleanRequest({ leagues: leagues.length ? leagues : ["nba", "nfl", "nhl"], kind, legs: Math.max(2, need), style, avoid: theirs.map((l) => `p:${playerOfTitle(l.title)}`) }), {
-      books: mine,
-      region: userId ? await regionOf(userId).catch(() => null) : null,
-      log: true,
-      scope,
-      tz,
-    });
-    // Never the same player twice, and never one of their own legs again.
-    added = built.legs.filter((l) => !theirs.some((t) => l.kind === "prop" && t.kind === "prop" && playerOfTitle(t.title) === playerOfTitle(l.title))).slice(0, need);
-    notes.push(...built.notes.filter((n) => !/^(?:All \d+|Both) have to hit/.test(n) && !/different books/.test(n) && !/same-game parlay/.test(n)));
+  if (need > 0 || askedDay) {
+    built = await build(day !== "" ? { times: [], window: null, perGame: false, day, said: `${daySaid(askedDay!).replace(/^on /, "")}'s games` } : null, Math.max(total, 2));
+    if (askedDay && !built.legs.length) {
+      // Nothing left that day: the next day these leagues play.
+      const next = await build({ times: [], window: null, perGame: false, day: "next", said: "the next games" }, Math.max(total, 2));
+      const first = next.legs.map((l) => l.start).filter((x): x is string => !!x).sort()[0];
+      if (first) {
+        playDay = slateDay(first, zone);
+        // Every kind of bet from that one day: game lines and player lines can each have their own "next".
+        const on = await build({ times: [], window: null, perGame: false, day: new Date(`${playDay}T12:00:00Z`).getUTCDay(), said: "that day's games" }, Math.max(total, 2)).catch(() => null);
+        built = on && on.legs.length >= next.legs.length ? on : next;
+        const names = leagues.length ? andList(leagues.map((l) => PARLAY_LEAGUES.find((x) => x.key === l)?.name ?? l)) : "";
+        notes.unshift(`There are no ${names ? `${names} ` : ""}games left to bet ${daySaid(askedDay!)}. The next are ${daySaid(playDay)}, so this parlay is for ${daySaid(playDay).replace(/^on /, "")}.`);
+      }
+    }
   }
+  // Their legs that are not played on that day are said, not slipped in.
+  const theirs: ReasonedLeg[] = [];
+  for (const l of reviewed) {
+    if (!playDay || (l.start && slateDay(l.start, zone) === playDay && Date.parse(l.start) > nowMs - 3 * 3_600_000)) theirs.push(l);
+    else notes.push(l.start && Date.parse(l.start) > nowMs ? `${l.title} is left out: his next game (${l.game}) is not ${daySaid(playDay)}.` : `${l.title} is left out: his team has no game to bet ${daySaid(playDay)}${playDay !== today ? "" : " (its game is already played)"}.`);
+  }
+  // "Three more" is three more, whether or not their own legs could go in.
+  const fill = Math.max(0, MORE_LEGS.test(typed) ? need : total - theirs.length);
+  // Never the same player twice, and never one of their own legs again; only legs on the day it is for.
+  const added = (built?.legs ?? []).filter((l) => !playDay || !l.start || slateDay(l.start, zone) === playDay).filter((l) => !reviewed.some((t) => l.kind === "prop" && t.kind === "prop" && playerOfTitle(t.title) === playerOfTitle(l.title))).slice(0, fill);
+  if (fill > 0 && built) notes.push(...built.notes.filter((n) => !/^(?:All \d+|Both) have to hit/.test(n) && !/different books/.test(n) && !/same-game parlay/.test(n) && !/^Nothing fits/.test(n)));
   const legs = [...theirs, ...added];
   // Legs in one game, theirs and Fam's together: "HOU vs IND" and "IND at HOU" are the same game.
   const gameOf = (l: ReasonedLeg) => (l.kind === "prop" ? (/^([A-Z]{2,4}) (?:vs|at) ([A-Z]{2,4})/.exec(l.game)?.slice(1, 3).sort().join("-") ?? null) : null);
@@ -1052,16 +1094,18 @@ export async function orderedParlay(order: ParlayOrder, typed: string, mine: Set
   const most = Math.max(0, ...games.map((g) => games.filter((x) => x === g).length));
   if (most >= 2) notes.unshift(most === legs.length ? `All ${legs.length} legs are in one game, so they tend to win or lose together, and most books only take them as a same-game parlay.` : `${most} of these legs are in the same game, so they tend to win or lose together, and most books only take that as a same-game parlay.`);
   // Their own lines with nothing found: the named-lines answer says who could not be found and asks.
-  if (!legs.length && lines.length) return null;
+  if (!legs.length && !reviewed.length && lines.length) return null;
   if (!legs.length) return { game: "Parlay", live: false, chance: null, read: null, source: "facts", facts: [], answer: notes.join(" ") || "Nothing fits that right now. Try another day or league." };
   // A league asked for with nothing in it is said, never left out quietly.
   for (const l of leagues) {
     const name = PARLAY_LEAGUES.find((x) => x.key === l)?.name ?? l;
-    if (leagues.length > 1 && !legs.some((x) => x.league === name)) notes.unshift(`No ${name} ${kind === "props" ? "player lines" : "games"} with prices ${day === "today" ? "today" : day === "tomorrow" ? "tomorrow" : "in the next day and a half"}, so these are all from ${leagues.filter((x) => x !== l).map((x) => PARLAY_LEAGUES.find((y) => y.key === x)?.name ?? x).join(" and ")}.`);
+    if (leagues.length > 1 && !legs.some((x) => x.league === name)) notes.unshift(`No ${name} ${kind === "props" ? "player lines" : "games"} with prices ${playDay ? daySaid(playDay) : "in the next day and a half"}, so these are all from ${leagues.filter((x) => x !== l).map((x) => PARLAY_LEAGUES.find((y) => y.key === x)?.name ?? x).join(" and ")}.`);
   }
-  if (legs.length < total && !notes.some((n) => /^Only \d/.test(n))) notes.push(`Only ${legs.length} of the ${total} legs you asked for could be found${day ? ` ${day === "today" ? "for today" : "for tomorrow"}` : ""}. Add a league or change the risk for more.`);
-  const where = [leagues.map((l) => PARLAY_LEAGUES.find((x) => x.key === l)?.name ?? l).join(" and "), day === "today" ? "today" : day === "tomorrow" ? "tomorrow" : ""].filter(Boolean).join(", ");
-  const mix = kind === "both" ? "game lines and player props" : kind === "props" ? "player props" : "game lines";
+  if (legs.length < theirs.length + fill && !notes.some((n) => /^Only \d/.test(n))) notes.push(`Only ${legs.length} of the ${theirs.length + fill} legs you asked for could be found${playDay ? ` ${daySaid(playDay).replace(/^on /, "for ")}` : ""}. Add a league or change the risk for more.`);
+  const where = [leagues.map((l) => PARLAY_LEAGUES.find((x) => x.key === l)?.name ?? l).join(" and "), playDay ? daySaid(playDay).replace(/^on /, "") : ""].filter(Boolean).join(", ");
+  const hasProps = legs.some((l) => l.kind === "prop");
+  const hasGames = legs.some((l) => l.kind !== "prop");
+  const mix = hasProps && hasGames ? "game lines and player props" : hasProps ? "player props" : "game lines";
   const intro = `${legs.length} legs${where ? ` (${where})` : ""}, ${mix}${theirs.length ? `: your ${theirs.length === 1 ? "leg" : `${theirs.length} legs`} first, then ${added.length} Fam picked` : ""}. Ask me to swap or drop any of them.`;
   const out = parlayText(legs, intro, notes);
   return { game: `${legs.length}-leg ${legs.every((l) => l.kind === "prop") ? "player " : ""}parlay`, live: false, answer: out.brief, chance: out.chance, read: null, facts: out.facts, source: "facts", legs };
