@@ -236,7 +236,7 @@ const BET_LINK = /^\/b\/([A-Za-z0-9_-]+)/;
 
 /** Bet pushes only while the bet is OPEN; an invite only while the invitee has no pick. */
 async function stillRelevant(db: Db, row: OutboxRow): Promise<boolean> {
-  if (row.type !== "other_side_taken" && row.type !== "invited_to_bet") return true;
+  if (row.type !== "other_side_taken" && row.type !== "invited_to_bet" && row.type !== "result_proposed") return true;
   const slug = BET_LINK.exec(parseData(row.data).link)?.[1];
   if (!slug) return true;
   const bet = await db.bet.findUnique({ where: { slug }, select: { id: true, status: true } });

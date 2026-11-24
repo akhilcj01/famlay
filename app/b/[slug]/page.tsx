@@ -124,6 +124,7 @@ export default async function BetPage({ params, searchParams }: { params: Promis
     creatorId: bet.creatorId,
     pickerIds: bet.markets.flatMap((m) => m.picks.map((p) => p.userId)),
     creatorName: bet.creator.username,
+    viewerName: me?.username,
     sides: betSideNames(bet.input, bet.markets.flatMap((m) => m.outcomes.map((o) => o.label))),
   });
   const isParticipant = !!me && participantIds.includes(me.id);
@@ -401,9 +402,14 @@ export default async function BetPage({ params, searchParams }: { params: Promis
         {bet.group && (
           <>
             <span aria-hidden>·</span>
-            <Link href={`/groups/${bet.group.id}`} className="hover:text-ink">
-              {bet.group.name}
-            </Link>
+            {/* Only members get the group's link: its id must not reach people outside the group. */}
+            {groupMember ? (
+              <Link href={`/groups/${bet.group.id}`} className="hover:text-ink">
+                {bet.group.name}
+              </Link>
+            ) : (
+              <span>{bet.group.name}</span>
+            )}
           </>
         )}
       </p>

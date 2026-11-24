@@ -18,6 +18,8 @@ export const TOGGLE_COPY: Record<ToggleType, { label: string; description: strin
   invited_to_bet: { label: "Invited to a bet", description: "A friend opens a bet and wants you on a side." },
   friend_joined: { label: "Friend joined", description: "Someone you invited joins Famlay." },
   other_side_taken: { label: "Other side taken", description: "A friend locks the opposite side of your bet." },
+  result_proposed: { label: "Result called", description: "Someone on your bet says how it ended. Confirm it or dispute it." },
+  bet_settled: { label: "Bet settled", description: "A bet you are on is settled." },
   picks_ready: { label: "Tonight's picks", description: "Fam's player picks, a couple of hours before the first game." },
   pick_out: { label: "Pick ruled out", description: "A player in tonight's picks is listed out or doubtful." },
   live_spot: { label: "Live spots", description: "A player in a live game is ahead of the live price. Two a night at most." },

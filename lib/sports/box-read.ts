@@ -125,7 +125,13 @@ export function resembles(said: string, name: string): boolean {
   const like = (w: string) => words.some((n) => n.startsWith(w) || w.startsWith(n) || (w.length >= 5 && slips(w, n) <= 1));
   const typed = nameKey(said).split(" ").filter((w) => w.length >= 3);
   // With a first and last name typed, the last one has to fit: "Scotty Barnes" is not Scotty Pippen.
-  return typed.length > 1 ? like(typed[typed.length - 1]) : typed.some(like);
+  // And the first one too, loosely ("luca", "steph" pass): "Zarion Bartholomew" is not Gavin Bartholomew.
+  if (typed.length > 1) {
+    const first = typed[0];
+    const firstFits = words.some((n) => n.startsWith(first) || first.startsWith(n) || slips(first, n) <= (first.length >= 6 ? 2 : 1));
+    return like(typed[typed.length - 1]) && firstFits;
+  }
+  return typed.some(like);
 }
 
 /**

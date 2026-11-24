@@ -11,7 +11,7 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { fmtSideLabel } from "./market-view";
 
-export const ACTIVATION_NOTICE_TYPES = ["invited_to_bet", "friend_joined", "other_side_taken"] as const;
+export const ACTIVATION_NOTICE_TYPES = ["invited_to_bet", "friend_joined", "other_side_taken", "result_proposed", "bet_settled"] as const;
 export type ActivationNoticeType = (typeof ACTIVATION_NOTICE_TYPES)[number];
 
 export type NoticeIntent = {
@@ -128,4 +128,52 @@ export async function recordNotices(db: Db, intents: NoticeIntent[]): Promise<nu
     }
   }
   return n;
+}
+
+/**
+ * `result_proposed` and `bet_settled`: the people on a bet hear when someone proposes its result (a
+ * group-vote bet cannot settle until they confirm or dispute) and when it is settled. Everyone with
+ * a pick, plus the creator, except whoever did it. Once per (user, proposal) and once per (user, bet).
+ */
+export async function noticeBetStep(db: PrismaClient, a: { betId: string; actorId: string; step: "proposed" | "settled" }): Promise<number> {
+  const bet = await db.bet.findUnique({
+    where: { id: a.betId },
+    select: { id: true, slug: true, title: true, creatorId: true, status: true, picks: { select: { userId: true } } },
+  });
+  if (!bet) return 0;
+  const actor = (await db.user.findUnique({ where: { id: a.actorId }, select: { username: true } }))?.username ?? "A friend";
+  const to = [...new Set([bet.creatorId, ...bet.picks.map((p) => p.userId)])].filter((u) => u !== a.actorId);
+  if (!to.length) return 0;
+  if (a.step === "proposed") {
+    if (bet.status !== "OPEN") return 0;
+    const proposal = await db.settleProposal.findFirst({ where: { betId: bet.id, status: "OPEN" }, orderBy: { createdAt: "desc" }, select: { id: true } });
+    if (!proposal) return 0;
+    return recordNotices(
+      db,
+      to.map((userId) => ({
+        userId,
+        type: "result_proposed" as const,
+        dedupeKey: `result_proposed:${userId}:${proposal.id}`,
+        title: clip(`${name(actor)} called the result`, 30),
+        body: clip(`${question(bet.title)}. Confirm it or dispute it.`, 90),
+        link: `/b/${bet.slug}`,
+        actor,
+        question: bet.title,
+      })),
+    );
+  }
+  if (bet.status !== "SETTLED") return 0;
+  return recordNotices(
+    db,
+    to.map((userId) => ({
+      userId,
+      type: "bet_settled" as const,
+      dedupeKey: `bet_settled:${userId}:${bet.id}`,
+      title: clip(`A bet is settled`, 30),
+      body: clip(`${question(bet.title)}. See how it went and who owes who.`, 90),
+      link: `/b/${bet.slug}`,
+      actor,
+      question: bet.title,
+    })),
+  );
 }

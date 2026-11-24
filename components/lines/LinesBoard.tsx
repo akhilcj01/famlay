@@ -236,17 +236,22 @@ export function LinesBoard({ sections, single = false }: { sections: BoardSectio
                 <div className="text-right">
                   <p className="font-score text-[22px] leading-none text-ink">{money(Math.round((staked >= 1 ? staked : 20) * best.decimal * 100) / 100)}</p>
                   <p className="mt-1 text-[13px] text-ink-3">{staked >= 1 ? `back if it hits, ${money(Math.round(staked * (best.decimal - 1) * 100) / 100)} profit` : "back on a $20 stake if it hits"}</p>
+                  {stake.trim() !== "" && !(staked >= 1) && <p className="mt-1 text-[13px] text-no">Type a stake of $1 or more.</p>}
                 </div>
               </div>
               {trackKey ? (
                 <div className="mt-2 flex items-center justify-between gap-3">
                   <p className="min-w-0 text-[13px] leading-[1.45] text-ink-3">Placed it at {best.title}? Track what it is worth as the games play.</p>
-                  <button type="button" onClick={() => logSlip(best.book, best.title)} disabled={logging || !stake.trim()} className="press h-11 shrink-0 rounded-full border border-line px-4 text-[15px] text-ink disabled:opacity-40">
+                  <button type="button" onClick={() => logSlip(best.book, best.title)} disabled={logging || !(staked >= 1)} className="press h-11 shrink-0 rounded-full border border-line px-4 text-[15px] text-ink disabled:opacity-40">
                     {logging ? "Saving" : "Track it"}
                   </button>
                 </div>
               ) : (
-                <p className="mt-2 text-[13px] leading-[1.45] text-ink-3">To track a slip or set a price alert, build it from one sport's full board (the link beside the sport's name).</p>
+                <p className="mt-2 text-[13px] leading-[1.45] text-ink-3">
+                  {single || legSections.length === 1
+                    ? "Tracking and price alerts need the sportsbooks' own prices, and only exchange prices are in for these games right now."
+                    : "To track a slip or set a price alert, build it from one sport's full board (the link beside the sport's name)."}
+                </p>
               )}
               {slipNote && <p className="mt-2 text-[13px] text-ink-2" aria-live="polite">{slipNote}</p>}
             </div>

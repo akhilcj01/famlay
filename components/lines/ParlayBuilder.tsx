@@ -48,7 +48,8 @@ const byDay = (slots: Slot[]): [string, Slot[]][] => {
   }
   return [...groups.entries()];
 };
-const pct = (p: number) => `${Math.min(99, Math.max(1, Math.round(p * 100)))}%`;
+// Under one in a hundred is said as such, so a 6-leg longshot never reads "1%" beside text that says 0.4%.
+const pct = (p: number) => (p < 0.005 ? "under 1%" : `${Math.min(99, Math.max(1, Math.round(p * 100)))}%`);
 
 export function ParlayBuilder({ defaultLeague }: { defaultLeague?: ParlayLeague | null }) {
   const [leagues, setLeagues] = useState<ParlayLeague[]>(defaultLeague ? [defaultLeague] : ["nba"]);

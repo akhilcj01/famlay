@@ -40,7 +40,7 @@ import { repriceForUpdate } from "@/lib/live-update";
 import { demoLoginEnabled } from "@/lib/env";
 import { ensureHoldNonceHash, readHoldNonceHash } from "@/lib/hold-cookie";
 import { commitHold, createHold, invitePick, recordInviteSignup, resolveInviter, rotateShareToken } from "@/lib/invite";
-import { recordNotices, selectInvitedToBet } from "@/lib/notify";
+import { noticeBetStep, recordNotices, selectInvitedToBet } from "@/lib/notify";
 import { pushPrefSchema, setPushPref } from "@/lib/notify-prefs";
 import { markLeadSeen } from "@/lib/lead-seen";
 import { ensureRivalryLink, revokeRivalryLinks, rivalryCardPath, rivalryLinkPath } from "@/lib/rivalry-link";
@@ -488,6 +488,7 @@ export async function settleAction(betId: string, results: Record<string, string
     const d = settleSchema.parse({ betId, results });
     await settleBet(prisma, { userId: user.id, ...d });
     await track("bet_settled", user.id, { mode: "creator" });
+    await noticeBetStep(prisma, { betId: d.betId, actorId: user.id, step: "settled" }).catch(() => 0);
     revalidatePath("/", "layout");
   } catch (e) {
     return fail(e, "settleAction");
@@ -500,6 +501,8 @@ export async function proposeSettlementAction(betId: string, results: Record<str
     await enforce("write", user.id);
     const d = settleSchema.parse({ betId, results });
     const status = await proposeSettlement(prisma, { userId: user.id, ...d });
+    // A proposal can settle the bet at once (the proposer is the only one who has to agree).
+    await noticeBetStep(prisma, { betId: d.betId, actorId: user.id, step: status === "ACCEPTED" ? "settled" : "proposed" }).catch(() => 0);
     revalidatePath("/", "layout");
     return { ok: true, status };
   } catch (e) {
@@ -513,7 +516,11 @@ export async function voteAction(payload: z.input<typeof voteSchema>): Promise<A
     await enforce("write", user.id);
     const d = voteSchema.parse(payload);
     const status = await castVote(prisma, { userId: user.id, ...d });
-    if (status === "ACCEPTED") await track("bet_settled", user.id, { mode: "vote" });
+    if (status === "ACCEPTED") {
+      await track("bet_settled", user.id, { mode: "vote" });
+      const bet = await prisma.settleProposal.findUnique({ where: { id: d.proposalId }, select: { betId: true } });
+      if (bet) await noticeBetStep(prisma, { betId: bet.betId, actorId: user.id, step: "settled" }).catch(() => 0);
+    }
     revalidatePath("/", "layout");
     return { ok: true, status };
   } catch (e) {
@@ -688,6 +695,9 @@ export async function createGroupAction(fd: FormData) {
   let code = randomCode(8);
   while (await prisma.group.findUnique({ where: { inviteCode: code } })) code = randomCode(8);
   const { name, iconKey } = parsed.data;
+  // A double tap on Create sends the form twice: the same name from the same person seconds apart is the group just made.
+  const twin = await prisma.group.findFirst({ where: { name, createdAt: { gt: new Date(Date.now() - 15_000) }, members: { some: { userId: user.id } } }, select: { id: true } });
+  if (twin) redirect(fromInvite ? `/invite?g=${twin.id}` : `/groups/${twin.id}?new=1`);
   const g = await prisma.group.create({ data: { name, iconKey, inviteCode: code, members: { create: { userId: user.id } } } });
   await prisma.activity.create({ data: { type: "GROUP_CREATED", text: `started ${name}`, userId: user.id, groupId: g.id } });
   await awardBadges(prisma, user.id);
@@ -741,7 +751,7 @@ export async function askAdvisorAction(input: { question: string; gameRef?: stri
     const user = await getCurrentUser();
     if (!user) return none("Sign in to ask.");
     await assertSameOrigin();
-    const zTurn = z.object({ q: z.string().max(400), answer: z.string().max(2500), facts: z.array(z.string().max(600)).max(30), game: z.string().max(200).nullable() });
+    const zTurn = z.object({ q: z.string().max(400), answer: z.string().max(2500), facts: z.array(z.string().max(1200)).max(30), game: z.string().max(200).nullable() });
     const p = z.object({ question: z.string().trim().min(3).max(400), gameRef: z.string().max(120).nullish(), history: z.array(zTurn).max(6).optional() }).safeParse(input);
     if (!p.success) return none("Ask a question about a game, like: will the Chiefs score on this drive?");
     if ((await booksAccessOf(user.id)) !== "yes") return none("Sportsbook prices and advice are for people 21 and over.");

@@ -359,7 +359,7 @@ export function blendWithHeuristic(parse: VoiceBetParse, h: { on: string; chance
   const why = parse.reasoning.split(" That puts ")[0].trim();
   const pct = Math.round(p * 100);
   const hp = Math.round(h.chance * 100);
-  const reasoning = `${why} Counting only the numbers you gave puts ${mine.label} at ${hp}%, and the line sits between the two reads. That puts ${mine.label} at ${pct}% and ${other.label} at ${100 - pct}%. Drag the line if you know better.`.slice(0, 1200);
+  const reasoning = `${why} Going only by what you said puts ${mine.label} at ${hp}%, and the line sits between the two reads. That puts ${mine.label} at ${pct}% and ${other.label} at ${100 - pct}%. Drag the line if you know better.`.slice(0, 1200);
   return { ...out, behavior: parse.behavior, chanceSource: "ai", reasoning, ...(parse.understanding ? { understanding: parse.understanding } : {}) };
 }
 

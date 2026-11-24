@@ -53,6 +53,8 @@ const sideName = (label: string) => label.replace(/\s*\(?[-+\u2212]\s?\d+(?:\.\d
  */
 export function spreadSides(m: { kind: string; line?: number | null; outcomes: { label: string }[] }): { giver: string; getter: string; points: number } | null {
   if (m.kind !== "moneyline" || m.line == null || m.line === 0 || m.outcomes.length !== 2) return null;
+  // A spread's sides carry their number ("TJ -2"); a race ("First to 11") keeps its target in `line` with plain names.
+  if (!m.outcomes.some((o) => /[-+\u2212]\s?\d+(?:\.\d+)?\)?\s*$/.test(o.label))) return null;
   const [a, b] = m.outcomes.map((o) => sideName(o.label));
   return m.line < 0 ? { giver: a, getter: b, points: -m.line } : { giver: b, getter: a, points: m.line };
 }
@@ -189,6 +191,7 @@ export function slipOutcome(stakeAmount: number, odds: number, stakeType: string
  * Who may see stake amounts, nets and win/lose numbers on a bet (§4.6, P1 from QA at 3f37507): the
  * people ON the bet's sides, i.e.
  *  - anyone with a pick on it, and
+ *  - anyone named as one of the bet's sides (so a friend sees the stake before committing), and
  *  - its creator only when they are a side themselves: they picked, or they are one of the bet's
  *    named sides (a participant in the bet input or an outcome label, matched to their username;
  *    "me" in the composer becomes the creator's username, see lib/nl/repair.ts).
@@ -205,9 +208,12 @@ export function canSeeAmounts(a: {
   creatorName?: string | null;
   /** The bet's named sides: betSideNames(). */
   sides?: readonly string[];
+  /** The viewer's username: a friend named as one of the sides sees what they would be putting up before they pick. */
+  viewerName?: string | null;
 }): boolean {
   if (!a.viewerId) return false;
   if (a.pickerIds.includes(a.viewerId)) return true;
+  if (a.viewerName && (a.sides ?? []).some((s) => sameSide(s, a.viewerName!))) return true;
   return a.viewerId === a.creatorId && !!a.creatorName && (a.sides ?? []).some((s) => sameSide(s, a.creatorName!));
 }
 

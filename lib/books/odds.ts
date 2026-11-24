@@ -337,7 +337,8 @@ export function pricesFor(e: BookEvent, sel: Selection): BookPrice[] {
 }
 
 /** "+145", "−110". */
-export const american = (n: number) => `${n > 0 ? "+" : "−"}${Math.abs(Math.round(n))}`;
+/** "+150", "−110"; a long parlay's "+960,322" gets its commas. */
+export const american = (n: number) => `${n > 0 ? "+" : "−"}${Math.abs(Math.round(n)) >= 10_000 ? Math.abs(Math.round(n)).toLocaleString("en-US") : Math.abs(Math.round(n))}`;
 
 // ---------------- the lines board and parlays ----------------
 

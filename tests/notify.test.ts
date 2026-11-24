@@ -5,7 +5,7 @@ const bet = { id: "b1", slug: "abc1234", title: "TJ vs Akhil · 15 free throws e
 
 describe("activation notifications (R13 §4)", () => {
   it("uses only the three catalog types", () => {
-    expect([...ACTIVATION_NOTICE_TYPES]).toEqual(["invited_to_bet", "friend_joined", "other_side_taken"]);
+    expect([...ACTIVATION_NOTICE_TYPES]).toEqual(["invited_to_bet", "friend_joined", "other_side_taken", "result_proposed", "bet_settled"]);
   });
 
   it("invited_to_bet: known invitees without a pick, once per (user, bet), only while open", () => {

@@ -260,7 +260,9 @@ async function todaySections(region: string | null, mine: Set<string> | null): P
     return l && SPORT_KEYS[path] ? [{ path, title: l.name, key: SPORT_KEYS[path] }] : [];
   });
   const read = await Promise.all(leagues.map((l) => freeEvents(l.path, now).catch(() => ({ events: [], full: false }))));
-  return leagues.flatMap((l, k): BoardSection[] => {
+  // Soonest first, so tonight's games lead and a league whose next game is tomorrow comes after them.
+  const firstStart = (s: BoardSection) => Math.min(...s.events.map((e) => Date.parse(e.start)));
+  const sections = leagues.flatMap((l, k): BoardSection[] => {
     // A game still listed a day after it started is a stale listing, not a live game.
     const all: BoardEvent[] = boardOf(localize(read[k].events, region), now).filter((e) => Date.parse(e.start) > now - 8 * 3_600_000).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
     if (!all.length) return [];
@@ -273,4 +275,5 @@ async function todaySections(region: string | null, mine: Set<string> | null): P
     const label = first === easternDay(now) ? "Today" : first === easternDay(now + 86_400_000) ? "Tomorrow" : new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "long" }).format(new Date(Date.parse(day[0].start)));
     return [{ title: l.title, sportKey: l.key, full: read[k].full, note: `${label} \u00b7 ${others ? "none of your books has a price yet, showing others" : mine ? "your books" : read[k].full ? "every book" : "exchange prices"}`, events: day.slice(0, MAX_SHOWN), more: board.length - Math.min(day.length, MAX_SHOWN) }];
   });
+  return sections.sort((a, b) => firstStart(a) - firstStart(b));
 }

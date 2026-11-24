@@ -66,7 +66,7 @@ function legOf(ask: PropAsk, found: ParlayLeg, mine: Candidate[], tz: string | n
   }
   for (const w of (rung ?? mine.find((x) => x.stat === ask.stat) ?? any)?.without.slice(0, 2) ?? []) if (!yesNo) why.push(`${w.name} is ${w.status}: in ${w.games} games without him he averaged ${w.without}, against ${w.with} with him.`);
   if (yesNo) for (const w of any?.without.slice(0, 2) ?? []) why.push(`${w.name} is ${w.status} for ${any!.team}.`);
-  if (any?.status) why.push(`He is listed ${any.status.toLowerCase()} himself${any.note ? `: ${any.note}` : ""}.`);
+  if (any?.status) why.push(`He is listed ${any.status.toLowerCase()} himself${any.note ? `: ${any.note.replace(/\.$/, "")}` : ""}.`);
   if (rung && !ask.under) {
     const said = projectionSaid(rung, label);
     if (said) why.push(said);

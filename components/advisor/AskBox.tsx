@@ -122,7 +122,7 @@ export function AskBox({ gameRef, examples, pinned = false }: { gameRef?: string
     const history = thread
       .filter((t): t is { q: string; a: Advice } => t.a != null)
       .slice(-6)
-      .map((t) => ({ q: t.q.slice(0, 400), answer: t.a.answer.slice(0, 2500), facts: t.a.facts.slice(0, 30).map((f) => f.slice(0, 600)), game: t.a.game?.slice(0, 200) ?? null }));
+      .map((t) => ({ q: t.q.slice(0, 400), answer: t.a.answer.slice(0, 2500), facts: t.a.facts.slice(0, 30).map((f) => f.slice(0, 1200)), game: t.a.game?.slice(0, 200) ?? null }));
     setThread((t) => [...t, { q: question, a: null }].slice(-30));
     const a = await askAdvisorAction({ question, gameRef: gameRef ?? null, history }).catch((): Advice => ({ game: null, live: false, answer: "Something went wrong answering that. Try again.", chance: null, read: null, facts: [], source: "facts" }));
     setThread((t) => t.map((x) => (x.a == null && x.q === question ? { ...x, a } : x)));
@@ -167,7 +167,7 @@ export function AskBox({ gameRef, examples, pinned = false }: { gameRef?: string
                   )}
                   <AnswerText text={a.answer} />
                   {a.legs && a.legs.length > 0 && <LegList legs={a.legs} className="mt-3 max-w-[62ch] rounded-[14px] border border-line px-4" />}
-                  {a.legs && a.legs.length > 0 && <PlacedIt legs={a.legs} />}
+                  {a.legs && a.legs.length > 0 && <PlacedIt legs={withBets(a.legs, thread)} />}
                   {a.lean && (
                     <p className="mt-2 max-w-[62ch] text-[13px] leading-[1.45] text-ink-2">
                       <span className="text-ink">Fam's lean: {pct(a.lean.chance)}.</span> {a.lean.why} {a.lean.trusted ? "" : "This is its own opinion and has not yet earned trust over the market's number; see its record on the Fam tab."}
@@ -235,4 +235,14 @@ export function AskBox({ gameRef, examples, pinned = false }: { gameRef?: string
       </form>
     </div>
   );
+}
+
+/**
+ * Legs carried over from an earlier answer (a swap, a drop, "parlay those") come back rebuilt from its
+ * text, without what "I placed this" needs to log them; the earlier answer in this chat still has it.
+ */
+function withBets<L extends { title: string; game: string; bet?: unknown }>(legs: L[], turns: { a: { legs?: L[] } | null }[]): L[] {
+  const known = new Map<string, unknown>();
+  for (const t of turns) for (const l of t.a?.legs ?? []) if (l.bet) known.set(`${l.title}|${l.game}`, l.bet);
+  return legs.map((l) => (l.bet || !known.has(`${l.title}|${l.game}`) ? l : { ...l, bet: known.get(`${l.title}|${l.game}`) }));
 }

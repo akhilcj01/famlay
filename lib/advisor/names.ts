@@ -24,7 +24,7 @@ export function nameAmong(names: string[], said: string): string | null {
       if (last.length === 1 && fitsAround(last[0], t, words)) return last[0];
     }
     const close = closestName(names, t);
-    if (close && (t.includes(" ") || fitsAround(close, t, words))) return close;
+    if (close && (t.includes(" ") ? firstFits(close, t) : fitsAround(close, t, words))) return close;
   }
   return null;
 }
@@ -48,3 +48,15 @@ function fitsAround(who: string, word: string, words: string[]): boolean {
   return true;
 }
 
+
+/**
+ * A full name typed close to a known one still has to start like it: "zarion bartholomew" is three
+ * letters from "gavin bartholomew" run together, but it is a different (or made-up) person.
+ */
+function firstFits(who: string, said: string): boolean {
+  const typed = nameKey(said).split(" ")[0];
+  const first = nameKey(who).split(" ")[0];
+  // Scrambled but recognisable ("damonta" for Domantas): the same first letter and about the same length.
+  const sameShape = typed[0] === first[0] && Math.abs(typed.length - first.length) <= 2;
+  return first.startsWith(typed) || typed.startsWith(first) || sameShape || closestName([first], typed) != null;
+}

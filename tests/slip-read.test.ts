@@ -111,3 +111,13 @@ describe("player lines read back from what Fam wrote", () => {
     expect(back[0]).toMatchObject({ kind: "prop", title: "Walker Kessler a double-double" });
   });
 });
+
+describe("a made-up full name is not swapped for a real one", () => {
+  it("needs the first name to fit too", () => {
+    const names = ["Gavin Bartholomew", "Luka Doncic", "LeBron James", "Stephen Curry"];
+    expect(nameAmong(names, "Zarion Bartholomew")).toBeNull();
+    expect(nameAmong(names, "luca don chick")).toBe("Luka Doncic");
+    expect(nameAmong(names, "lebrn jmaes")).toBe("LeBron James");
+    expect(nameAmong(names, "steph curry")).toBe("Stephen Curry");
+  });
+});

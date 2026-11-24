@@ -109,6 +109,10 @@ export function inboxLines(n: InboxNotice): { who: string | null; primary: strin
       return { who, primary: who ? `${who} invited you to a bet` : stripEmoji(n.title), secondary: question ?? stripEmoji(n.body) };
     case "friend_joined":
       return { who, primary: who ? `${who} joined Famlay` : stripEmoji(n.title), secondary: "You're on the same ledger now." };
+    case "result_proposed":
+      return { who, primary: who ? `${who} called the result` : stripEmoji(n.title), secondary: question ? `${question}. Confirm it or dispute it.` : stripEmoji(n.body) };
+    case "bet_settled":
+      return { who: null, primary: "A bet you're on is settled", secondary: question ?? stripEmoji(n.body) };
     default:
       return { who, primary: stripEmoji(n.title), secondary: stripEmoji(n.body) };
   }

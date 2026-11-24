@@ -269,7 +269,7 @@ export default async function Rivalry({ params }: { params: Promise<{ id: string
             {history.length > 0 && <span className="num text-[13px] text-ink-2">{history.length}</span>}
           </div>
           <p className="mt-1 text-[13px] leading-[1.45] text-ink-3">
-            Bets where you and {them.username} locked opposite sides of the same line, including group and side bets (you on AJ, {them.username} on Rishi). Same-side picks don&apos;t count.
+            Bets where you and {them.username} locked opposite sides of the same line, including group and side bets where each of you backed a different person. Same-side picks don&apos;t count.
           </p>
           {history.length ? (
             <ul className="mt-3 border-t border-line">

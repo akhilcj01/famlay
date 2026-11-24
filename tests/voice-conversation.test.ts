@@ -192,7 +192,7 @@ describe("steadying the model", () => {
       say({ sides: AI_SIDES, residual: { on: "Rohan + Nihal", chance: wild, why: "A read of the records and the teams" } });
       const p = await run(OWNER, { me: "Rohan" });
       expect(p.chanceSource).toBe("ai");
-      expect(p.reasoning).toContain("Counting only the numbers you gave puts Team RN at 55%");
+      expect(p.reasoning).toContain("Going only by what you said puts Team RN at 55%");
       lines.push(p.lines[0].sides[0].chance);
     }
     // The model alone spans 34 to 80; blended with the heuristic's 55 the ticket spans far less.

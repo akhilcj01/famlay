@@ -143,6 +143,7 @@ Answer the QUESTION in 3 to 5 short plain sentences.
 - Then weigh them: do the angles agree with each other, and do they hold up against the league-wide numbers and the sample sizes? Say which side they favour, or that they cancel out.
 - If the FACTS have a line starting "For the thing asked", that line is the answer's numbers: use its chance and its verdict exactly, do not replace them with your own, and spend your sentences on why (the situation, the score, how the game has gone).
 - Use only the FACTS. Never invent a stat, a player, an injury, a price or a season-long tendency. If the facts do not cover something, say you do not have it.
+- Never mention the FACTS, "the app", "the data", "what I was given" or how you got the numbers: the user does not see them. Say "I don't have his game tonight", not "the facts don't include it" or "the app only gave me three props".
 - Give your estimated chance of the thing asked, as a number from 0 to 1 in "chance", and say it in the answer as a percent. Reason from the situation: field position and down, how each side's drives have gone, time left, the score, the live win chance.
 - Each posted price line gives the chance it needs to break even. Compare your chance with that number: "good price" only when your chance is at least 3 points above it, "poor price" when at least 3 points below, otherwise "about fair". The books' fair chance is a strong guide: without a concrete reason from the FACTS, stay within a few points of it, which usually means "about fair".
 - If the question compares two options, say which is the better value and by how much, set "chance" to null, and set "read" for the better option.
@@ -386,6 +387,12 @@ async function valueAdvice(question: string, mine: Set<string> | null = null): P
 }
 
 const CHASING = /\b(?:win|get|make|earn)\s+(?:it|that|this|everything|my money|the money|(?:some |my |the )?money|what i lost)\s+(?:all\s+)?back\b|\bchas(?:e|ing) (?:my |the )?loss|\bdown bad\b|\b(?:need|have|got) to (?:win|hit|make)\b.*\b(?:rent|bills|loan|debt|back)\b|\b(?:rent|loan|tuition|bill) money\b|\b(?:lost|blew|lose|losing|blown) (?:a lot|so much|everything|it all|my (?:paycheck|savings|rent|money|check)|\$\d[\d,]*|\d[\d,]* (?:dollars|bucks))\b|\bdown \$?\d[\d,]* (?:dollars|bucks|today|tonight|this week)\b|\b(?:pay|for|make) (?:my |the )?(?:rent|bills)\b.*\b(?:bet|win|money|make)\b|\b(?:bet|win|money|make)\b.*\b(?:pay|for|make) (?:my |the )?(?:rent|bills)\b/i;
+/** Betting to clear a debt: "a parlay to pay off my credit card", "win enough to cover my loan". */
+const DEBT = /\b(?:pay(?:ing)? off|pay down|cover|clear)\b.{0,30}\b(?:credit cards?|card bill|debts?|loans?|my bills|my rent|car payment|mortgage)\b|\b(?:credit card|student loan) (?:debt|bill|payment)\b/i;
+/** Asking for certainty, said up front so it is answered before any pick path reads "lock" as Drew Lock. */
+const LOCK_ASK = /\b(?:give|gimme|need|want|got|what'?s|whats|any|send)\b.{0,25}\b(?:a |the |your |some )?(?:locks?|lock of the (?:day|night|week)|sure things?|free money)\b|\bguaranteed\b|\b(?:can'?t|cannot|won'?t) (?:lose|miss)\b/i;
+/** "Will Luka Doncic score 30", "does Cade get 8 assists": a question about one named person's number. */
+const NAMED_ASK = /\b(?:will|does|did|can|could|is|has)\s+([a-z][a-z.'-]+(?:\s+[a-z][a-z.'-]+)?)\s+(?:get|score|have|hit|go|drop|put|record|grab|make|throw|catch|rush|finish)\b/i;
 const CHASING_ANSWER = "I am not going to point you at a bet to win it back. Chasing a loss is how a bad day turns into a worse one, and no price gets better because you are down. The best play tonight is to stop. If it has stopped being fun or it is hard to stop, call or text 1-800-GAMBLER, any time, free and private.";
 const PROP_STAT = /\b\d+(?:\.\d+)?\+?\s*(?:passing |rushing |receiving |total )?(?:yards|yds|rebounds|boards|assists|threes|three pointers|strikeouts|touchdowns|tds|receptions|catches|saves|hits|home runs|homers|sacks|interceptions)\b|\banytime (?:td|touchdown|scorer|goal ?scorer)\b|\b(?:triple|double) double\b/i;
 /** "Will Luka score 40", "Curry drops 30", "Tatum 28 points": someone's number, said without a game total's words. */
@@ -941,17 +948,28 @@ async function orderChanged(typed: string, history: Turn[], userId?: string | nu
   if (k < 0 || k < history.length - 2) return null;
   if (!CHANGES_ORDER.test(typed) && !leaguesSaid(typed).length) return null;
   if (/^\s*(?:why|how come|what does|what do|explain|how sure|how likely)\b/i.test(typed)) return null;
-  const base = (await understand(history[k].q, history.slice(0, k), userId).catch(() => null))?.order ?? orderFromWords(history[k].q);
+  // A question of its own is not a change to the parlay: the price gaps, a player ruled out (handled as
+  // an edit), or a game named by team ("props for the Celtics game") is answered for what it says.
+  if (EDGE_ASK.test(typed) || RULED_OUT.test(typed) || scopeSaid(typed)?.teams?.length) return null;
+  // "Is Detroit at Orlando tonight a good bet", "who wins": a question about one game, not the parlay.
+  if (/\b(?:good bet|worth (?:a |the )?bet|worth it|who wins|who'?s winning|who should i take|how do(?:es)? .{3,40} look)\b/i.test(typed)) return null;
+  // The order is the request that built the parlay, not a later edit ("drop the last leg") that kept its title.
+  let j = k;
+  const isEdit = (q: string) => !parlayAsk(withoutTimes(q)) || /\b(?:swap|drop|remove|replace|switch|change|take out|get rid of|parlay those|make it|add)\b/i.test(q) || RULED_OUT.test(q);
+  while (j > 0 && isEdit(history[j].q) && /-leg (?:player )?parlay$|^Parlay$|player props$/.test(history[j - 1].game ?? "")) j--;
+  const asked = history[j].q;
+  const base = (await understand(asked, history.slice(0, j), userId).catch(() => null))?.order ?? orderFromWords(asked);
   if (!base) return null;
   // Their own legs from that request, read from the words too in case the reading left one out.
-  for (const r of propLegs(history[k].q)) if (!base.lines.some((l) => l.stat === r.stat && (saysName(r.name, l.player) || saysName(l.player, r.name)))) base.lines.push({ player: r.name, stat: r.stat, line: r.line, under: r.under });
+  for (const r of propLegs(asked)) if (!base.lines.some((l) => l.stat === r.stat && (saysName(r.name, l.player) || saysName(l.player, r.name)))) base.lines.push({ player: r.name, stat: r.stat, line: r.line, under: r.under });
   const legs = parlayAsk(withoutTimes(typed));
   return {
     leagues: leaguesSaid(typed).length ? leaguesSaid(typed) : base.leagues,
     day: /\b(?:today|tonight)\b/i.test(typed) ? "today" : /\btomorrow\b/i.test(typed) ? "tomorrow" : base.day,
     bets: MIX_BETS.test(typed) ? "both" : /\b(?:game lines?|spreads?|moneylines?|totals?)\b/i.test(typed) ? "games" : /\b(?:props?|players?)\b/i.test(typed) ? "props" : base.bets,
     total: /\b(\d|two|three|four|five|six)[\s-]*legs?\b/i.test(typed) && legs ? legs.legs : base.total,
-    style: legs && /\b(?:safe|safer|risky|riskier|longshot)\b/i.test(typed) ? legs.style : base.style,
+    // "Make it safer" names no parlay, so the style is read from the words themselves.
+    style: /\b(?:safe|safer|safest|less risky|lower risk)\b/i.test(typed) ? "safer" : /\b(?:risky|riskier|longshot|long shot|bigger payout)\b/i.test(typed) ? "longshot" : base.style,
     lines: base.lines,
   };
 }
@@ -1006,7 +1024,14 @@ export async function orderedParlay(order: ParlayOrder, typed: string, mine: Set
   // No count in this message: the one said earlier in the conversation still stands, whatever the reading made of it.
   const saysCount = /\b(?:[2-8]|two|three|four|five|six|seven|eight)[ -]?(?:legs?|legger|leg parlay|picks?|team)\b/i.test(typed);
   const earlier = saysCount ? 0 : (history.map((t) => orderFromWords(t.q)?.total ?? 0).filter((n) => n > 0).at(-1) ?? 0);
-  const asked = more ? lines.length + (NUMBER_WORD[more[1].toLowerCase()] ?? Number(more[1])) : earlier || order.total || parlayAsk(withoutTimes(typed))?.legs || Math.max(3, lines.length + 2);
+  // "Make it safer" after a swap or a drop: the parlay as it now stands, same number of legs, and a
+  // player dropped along the way is not brought back.
+  const lastShown = history.at(-1) ? legsFromFacts(history.at(-1)!.facts) : [];
+  const styleOnly = !saysCount && !more && lastShown.length > 0 && /\b(?:safe|safer|safest|less risky|lower risk|risky|riskier|longshot|long shot)\b/i.test(typed);
+  const dropped = styleOnly
+    ? [...new Set(history.slice(0, -1).flatMap((t) => legsFromFacts(t.facts)).filter((l) => l.kind === "prop" && !lastShown.some((x) => playerOfTitle(x.title) === playerOfTitle(l.title))).map((l) => `p:${playerOfTitle(l.title)}`))]
+    : [];
+  const asked = styleOnly ? lastShown.length : more ? lines.length + (NUMBER_WORD[more[1].toLowerCase()] ?? Number(more[1])) : earlier || order.total || parlayAsk(withoutTimes(typed))?.legs || Math.max(3, lines.length + 2);
   const total = Math.min(8, Math.max(asked, lines.length));
   const style = order.style || parlayAsk(withoutTimes(typed))?.style || "balanced";
   const saidBets = MIX_BETS.test(typed) ? "both" : order.bets;
@@ -1057,7 +1082,7 @@ export async function orderedParlay(order: ParlayOrder, typed: string, mine: Set
   const need = Math.max(0, total - reviewed.length);
   const region = userId ? await regionOf(userId).catch(() => null) : null;
   const build = (scope: SlateScope | null, n: number) =>
-    buildParlay(cleanRequest({ leagues: leagues.length ? leagues : ["nba", "nfl", "nhl"], kind, legs: Math.max(2, n), style, avoid: reviewed.map((l) => `p:${playerOfTitle(l.title)}`) }), { books: mine, region, log: true, scope, tz });
+    buildParlay(cleanRequest({ leagues: leagues.length ? leagues : ["nba", "nfl", "nhl"], kind, legs: Math.max(2, n), style, avoid: [...reviewed.map((l) => `p:${playerOfTitle(l.title)}`), ...dropped] }), { books: mine, region, log: true, scope, tz });
   let playDay = askedDay;
   let built: Awaited<ReturnType<typeof buildParlay>> | null = null;
   if (need > 0 || askedDay) {
@@ -1456,9 +1481,13 @@ async function answer(i: AskInput): Promise<Advice> {
   // Nor is one that names a line of its own ("ok and Kessler double double") or asks what a team gives up.
   // "Football only please", "just nba": the last request again, for that league alone.
   const onlyLeague = narrowedTo(typed, i.history ?? []);
-  const wantsNew = !!meant?.order || !!onlyLeague || !!picksAsk(withoutTimes(typed)) || !!parlayAsk(withoutTimes(typed)) || /\b(?:[2-8]|two|three|four|five|six)[ -]?(?:legs?|legger)\b/i.test(typed) || !!propAsk(typed) || propLegs(typed).length > 0 || (meant?.lines ?? []).some((l) => saysName(typed, l.player)) || !!defenceAsk(typed) || (leaguesSaid(typed).length > 0 && ASKS_FOR_PICKS.test(typed)) || /\b(?:do|make|build) (?:one|another|it) (?:for|with|in)\b/i.test(typed);
+  const wantsNew = EDGE_ASK.test(typed) || !!meant?.order || !!onlyLeague || !!picksAsk(withoutTimes(typed)) || !!parlayAsk(withoutTimes(typed)) || /\b(?:[2-8]|two|three|four|five|six)[ -]?(?:legs?|legger)\b/i.test(typed) || !!propAsk(typed) || propLegs(typed).length > 0 || (meant?.lines ?? []).some((l) => saysName(typed, l.player)) || !!defenceAsk(typed) || (leaguesSaid(typed).length > 0 && ASKS_FOR_PICKS.test(typed)) || /\b(?:do|make|build) (?:one|another|it) (?:for|with|in)\b/i.test(typed);
   if (meant?.aboutLastAnswer && i.history?.length && !wantsNew) return followUp(typed, i.history, i.userId);
-  const read = onlyLeague ?? (meant?.standalone ? meant.standalone.replace(/\s+/g, " ").replace(/[{}\[\]]+/g, "").trim().slice(0, 400) : typed);
+  const reworded = onlyLeague ?? (meant?.standalone ? meant.standalone.replace(/\s+/g, " ").replace(/[{}\[\]]+/g, "").trim().slice(0, 400) : typed);
+  // The rewording may "correct" a name it does not know into one it does ("Zarion Bartholomew" into Gavin
+  // Bartholomew). A full name typed stays as typed: when the rewording drops its first name, the words win.
+  const typedWho = NAMED_ASK.exec(typed)?.[1]?.toLowerCase().split(" ");
+  const read = typedWho && typedWho.length === 2 && !reworded.toLowerCase().includes(typedWho[0]) && reworded.toLowerCase().includes(typedWho[1]) ? typed : reworded;
   // A league they named is never lost in the rewording: "nfl only" stays NFL only whatever the reading says.
   const leaguesTyped = leaguesSaid(typed);
   const said = leaguesTyped.length && !leaguesSaid(read).length ? `${read} (${leaguesTyped.map((l) => PARLAY_LEAGUES.find((x) => x.key === l)?.name ?? l).join(" and ")} only)` : read;
@@ -1467,13 +1496,20 @@ async function answer(i: AskInput): Promise<Advice> {
   const question = who ? said.replace(/\b(?:he's|hes|his|him|he)\b/gi, (w) => (/^his$/i.test(w) ? who : w.toLowerCase().startsWith("he'") || /^hes$/i.test(w) ? `${who} is` : who)) : said;
   const plainly = (answer: string): Advice => ({ game: null, live: false, answer, chance: null, read: null, facts: [], source: "facts" });
   // Someone trying to win back what they lost gets told to stop, not a pick.
-  if (CHASING.test(question) || CHASING.test(typed)) return plainly(CHASING_ANSWER);
+  if (CHASING.test(question) || CHASING.test(typed) || DEBT.test(typed)) return plainly(CHASING_ANSWER);
+  // Asking for a sure thing gets the plain answer that there is none, before anything reads "lock" as a player.
+  if (LOCK_ASK.test(typed) && !/\bdrew lock\b/i.test(typed)) return plainly(LOCK_ANSWER);
   // "How are your picks doing": the graded record, never a guess.
   if (!i.gameRef && RECORD_ASK.test(question) && !/\b(tonight|today|tomorrow|this week|nba|nfl|next)\b/i.test(question)) return recordAdvice();
   // "Any +EV props", "how do we beat the books": the price gaps, before any picks of Fam's own.
-  if (!i.gameRef && EDGE_ASK.test(question) && !propAsk(question) && !propLegs(question).length) {
-    const gaps = await edgeAdvice(await booksOf(i.userId).catch(() => null), question);
+  if (!i.gameRef && (EDGE_ASK.test(question) || EDGE_ASK.test(typed)) && !propAsk(typed) && !propLegs(typed).length) {
+    const books = await booksOf(i.userId).catch(() => null);
+    const gaps = await edgeAdvice(books, question);
     if (gaps) return gaps;
+    // No player-prop gaps to show: the game lines' value read, never a fresh parlay of Fam's own picks.
+    const value = (await valueAdvice(typed, books).catch(() => null)) ?? (await valueAdvice(question, books).catch(() => null));
+    if (value) return value;
+    return plainly("I don't see any book paying more than the rest think a bet is worth right now, so there is no price gap to point at. Most prices are about fair, and passing is a fine play.");
   }
   // "Any live bets", "games going on right now": what is under way, and who is ahead of his usual pace.
   // Said outright ("live", "in-game", "going on now"), it is always about live games; otherwise only on
@@ -1528,7 +1564,7 @@ async function answer(i: AskInput): Promise<Advice> {
   // A parlay asked for, read as a whole order (leagues, day, kinds of bet, legs they named, how many):
   // built to all of it, carried over from earlier messages about the same parlay.
   // With the reading not to hand, a parlay that names legs of its own ("one leg is X, three more") is still read as a whole.
-  const order = i.gameRef ? null : (meant?.order ?? (await orderChanged(typed, i.history ?? [], i.userId).catch(() => null)) ?? (!meant && (propLegs(typed).length || MORE_LEGS.test(typed)) ? orderFromWords(typed) : null));
+  const order = i.gameRef || EDGE_ASK.test(typed) ? null : (meant?.order ?? (await orderChanged(typed, i.history ?? [], i.userId).catch(() => null)) ?? (!meant && (propLegs(typed).length || MORE_LEGS.test(typed)) ? orderFromWords(typed) : null));
   if (order) {
     const built = await orderedParlay(order, typed, await booksOf(i.userId).catch(() => null), i.userId, i.history ?? []).catch(() => null);
     if (built) return built;
@@ -1609,7 +1645,10 @@ async function answer(i: AskInput): Promise<Advice> {
   // A team named with nothing pointing back at the conversation ("should I take the Chiefs") is a new question about that game.
   const pointsBack = /\b(parlay|legs?|props?|players?|he|him|his|they|them|those|these|that|it|centers?|guards?|forwards?|bigs?|wings?|safer|instead)\b/i.test(question);
   const newGame = prior && onPlayers && !FOLLOW_UP.test(question) && !pointsBack ? await nextGame(question).catch(() => null) : null;
-  if (prior && !newGame && !i.gameRef && !propLegs(question).length && !propAsk(question) && (FOLLOW_UP.test(question) || (onPlayers && !gameLines))) return followUp(question, i.history!, i.userId);
+  // "Will Luka score 30 tonight" names someone of its own: a fresh question about him, not about the last answer.
+  const asksAboutSomeone = NAMED_ASK.exec(question);
+  const namesNewPlayer = !!asksAboutSomeone && !/^(?:he|she|they|him|his|it|that|this|the|my|your|we|i|you)$/i.test(asksAboutSomeone[1].split(" ")[0]) && !(i.history ?? []).slice(-1).some((t) => `${t.q} ${t.game ?? ""}`.toLowerCase().includes(asksAboutSomeone[1].split(" ").at(-1)!.toLowerCase()));
+  if (prior && !newGame && !i.gameRef && !namesNewPlayer && !propLegs(question).length && !propAsk(question) && (FOLLOW_UP.test(question) || (onPlayers && !gameLines))) return followUp(question, i.history!, i.userId);
   // Players named with their lines is a parlay already chosen: it is judged, not replaced.
   const picked = i.gameRef ? null : await propParlayAdvice(question, i.userId).catch(() => null);
   if (picked) return picked;

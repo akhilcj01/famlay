@@ -149,6 +149,9 @@ describe("reading stored games", () => {
     expect(resembles("saquon", "Saquon Barkley")).toBe(true);
     expect(resembles("lebrn james", "LeBron James")).toBe(true);
     expect(resembles("Amon-Ra St. Brown", "Amon-Ra St. Brown")).toBe(true);
+    expect(resembles("Zarion Bartholomew", "Gavin Bartholomew")).toBe(false);
+    expect(resembles("luca doncic", "Luka Doncic")).toBe(true);
+    expect(resembles("steph curry", "Stephen Curry")).toBe(true);
   });
 });
 
@@ -238,5 +241,14 @@ describe("what a defence has given up lately", () => {
     expect(allowedLately(rows, "BOS", "points", "G")).toEqual({ perGame: 30, games: 10 });
     expect(allowedLately(rows.slice(0, 2), "BOS", "points", "G")).toBeNull();
     expect(allowedLately(rows, "LAL", "points", "G")).toBeNull();
+  });
+});
+
+describe("injury notes", () => {
+  it("end in exactly one period", async () => {
+    const { noteOf } = await import("@/lib/sports/roster");
+    expect(noteOf("Cunningham (knee) is probable for Tuesday's game against the Orlando..")).toBe("Cunningham (knee) is probable for Tuesday's game against the Orlando.");
+    expect(noteOf("Out for the season")).toBe("Out for the season.");
+    expect(noteOf("")).toBe("");
   });
 });

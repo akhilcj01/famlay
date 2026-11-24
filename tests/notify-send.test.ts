@@ -372,7 +372,7 @@ describe("daily cap: 2 pushes per recipient-local day", () => {
 describe("per-type toggles", () => {
   it("default ON; a toggled-off type never pushes but keeps its inbox row; other types still push", async () => {
     const u = await user();
-    expect(await pushPrefs(db, u)).toEqual({ invited_to_bet: true, friend_joined: true, other_side_taken: true, picks_ready: true, pick_out: true, live_spot: true, results_ready: true, price_alert: true, slip_update: true });
+    expect(await pushPrefs(db, u)).toEqual({ invited_to_bet: true, friend_joined: true, other_side_taken: true, result_proposed: true, bet_settled: true, picks_ready: true, pick_out: true, live_spot: true, results_ready: true, price_alert: true, slip_update: true });
     await setPushPref(db, u, { type: "friend_joined", push: "off" });
     expect(await pushPrefs(db, u)).toMatchObject({ friend_joined: false, invited_to_bet: true });
 

@@ -25,7 +25,9 @@ export const zUsername = z
       .string()
       .min(2, "Username needs at least 2 characters")
       .max(20, "Username is at most 20 characters")
-      .regex(/^[\p{L}\p{N}_.\- ]+$/u, "Letters, numbers, spaces, . _ - only"),
+      .regex(/^[\p{L}\p{N}_.\- ]+$/u, "Letters, numbers, spaces, . _ - only")
+      // Latin mixed with look-alike Cyrillic or Greek letters ("Аdmin") passes for someone else's name.
+      .refine((v) => [/\p{Script=Latin}/u, /\p{Script=Cyrillic}/u, /\p{Script=Greek}/u].filter((r) => r.test(v)).length <= 1, "Use letters from one alphabet"),
   );
 
 export const zNext = z

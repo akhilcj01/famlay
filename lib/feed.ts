@@ -51,15 +51,17 @@ export async function amountBetSlugs(db: PrismaClient, viewerId: string | null |
   if (!viewerId || !bets.size) return new Set();
   const picked = await db.pick.findMany({ where: { userId: viewerId, bet: { slug: { in: [...bets.keys()] } } }, select: { bet: { select: { slug: true } } } });
   const pickedSlugs = new Set(picked.map((p) => p.bet.slug));
-  const created = [...bets.values()].filter((b) => b.creatorId === viewerId && !pickedSlugs.has(b.slug)).map((b) => b.slug);
-  const sidesBySlug = new Map<string, { creatorName: string; sides: string[] }>();
+  // Bets the viewer has not picked on: they may still be the creator or a friend named as a side.
+  const created = [...bets.values()].filter((b) => !pickedSlugs.has(b.slug)).map((b) => b.slug);
+  const sidesBySlug = new Map<string, { creatorName: string; sides: string[]; viewerName?: string }>();
+  const viewerName = created.length ? (await db.user.findUnique({ where: { id: viewerId }, select: { username: true } }))?.username : undefined;
   if (created.length) {
     const rows = await db.bet.findMany({
       where: { slug: { in: created } },
       select: { slug: true, input: true, creator: { select: { username: true } }, markets: { select: { outcomes: { select: { label: true } } } } },
     });
     for (const r of rows)
-      sidesBySlug.set(r.slug, { creatorName: r.creator.username, sides: betSideNames(r.input, r.markets.flatMap((m) => m.outcomes.map((o) => o.label))) });
+      sidesBySlug.set(r.slug, { creatorName: r.creator.username, viewerName, sides: betSideNames(r.input, r.markets.flatMap((m) => m.outcomes.map((o) => o.label))) });
   }
   return new Set(
     [...bets.values()]

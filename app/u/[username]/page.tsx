@@ -188,9 +188,14 @@ export default async function Profile({ params }: { params: Promise<{ username: 
       )}
 
       {isMe && (
-        <form action={signOutAction} className="mt-10">
-          <button className="press h-11 rounded-full border border-line-strong px-5 text-[14px] font-medium text-ink-2 hover:bg-surface-2 hover:text-ink">Sign out</button>
-        </form>
+        <div className="mt-10 flex flex-wrap items-center gap-3">
+          <Link href="/settings" className="press flex h-11 items-center rounded-full border border-line-strong px-5 text-[14px] font-medium text-ink-2 hover:bg-surface-2 hover:text-ink">
+            Settings
+          </Link>
+          <form action={signOutAction}>
+            <button className="press h-11 rounded-full border border-line-strong px-5 text-[14px] font-medium text-ink-2 hover:bg-surface-2 hover:text-ink">Sign out</button>
+          </form>
+        </div>
       )}
     </div>
   );

@@ -86,7 +86,7 @@ export function parseInjuries(json: unknown): Injury[] {
       const id = /\/id\/(\d{1,12})/.exec(link)?.[1] ?? "";
       const name = str(who.displayName);
       if (!name) continue;
-      out.push({ id, name, teamName, status: str(inj.status), note: str(inj.shortComment).slice(0, 240), date: str(inj.date), returnDate: str(obj(inj.details).returnDate) || null });
+      out.push({ id, name, teamName, status: str(inj.status), note: noteOf(str(inj.shortComment)), date: str(inj.date), returnDate: str(obj(inj.details).returnDate) || null });
     }
   }
   return out;
@@ -101,4 +101,16 @@ export function sitChance(status: string): number {
   if (/day.to.day|game.time/.test(s)) return 0.25;
   if (/probable/.test(s)) return 0.1;
   return 0;
+}
+
+/** The feed's injury comment as one tidy sentence or two: cut at a sentence end when long, ending in exactly one period ("Orlando.." never). */
+export function noteOf(text: string): string {
+  let t = text.replace(/\s+/g, " ").trim();
+  if (!t) return "";
+  if (t.length > 240) {
+    const cut = t.slice(0, 240);
+    const end = cut.lastIndexOf(". ");
+    t = end > 60 ? cut.slice(0, end + 1) : cut.replace(/\s+\S*$/, "");
+  }
+  return `${t.replace(/[\s.…]+$/, "")}.`;
 }

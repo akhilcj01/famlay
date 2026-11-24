@@ -26,7 +26,8 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
   const group = await prisma.group.findUnique({ where: { id }, include: { members: { select: { userId: true } } } });
   if (!group) notFound();
   const isMember = group.members.some((m) => m.userId === user.id);
-  if (!isMember) redirect(`/join/${group.inviteCode}`);
+  // A group id shows up on public bet and Wrapped links: holding it is not an invite, so a non-member sees nothing.
+  if (!isMember) notFound();
 
   const [board, open, settled, activity] = await Promise.all([
     groupLeaderboard(prisma, id),

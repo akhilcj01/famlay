@@ -72,12 +72,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <div className="pl-[var(--rail-w)]">
         <header className="sticky top-0 z-30 bg-bg/85 backdrop-blur-md">
           <div className="mx-auto flex h-[52px] max-w-md items-center justify-between px-4 lg:max-w-[1040px] lg:px-6">
-            <Link href="/" data-header-wordmark className="flex h-11 items-center gap-2 text-[17px] font-medium tracking-[-0.02em]" aria-label={`${APP.name} home`}>
+            <Link href="/" data-header-wordmark className="flex h-11 shrink-0 items-center gap-2 text-[17px] font-medium tracking-[-0.02em]" aria-label={`${APP.name} home`}>
               <LogoMark size={28} />
               {APP.name}
             </Link>
             {user ? (
-              <div className="flex items-center gap-1">
+              <div className="flex min-w-0 items-center gap-1">
                 <Link href="/feed" className="press grid h-11 w-11 place-items-center rounded-full text-ink-2 hover:bg-surface-2 hover:text-ink" aria-label="Feed">
                   <ReceiptIcon size={20} />
                 </Link>
@@ -85,9 +85,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 <Link href="/badges" className="press grid h-11 w-11 place-items-center rounded-full text-ink-2 hover:bg-surface-2 hover:text-ink" aria-label="Badges">
                   <MedalIcon size={20} />
                 </Link>
-                <Link href={`/u/${encodeURIComponent(user.username)}`} className="flex h-11 items-center gap-2 text-label font-medium">
-                  <span className="hidden text-ink-2 min-[380px]:inline">{user.username}</span>
-                  <Monogram id={user.id} name={user.username} size={32} />
+                <Link href={`/u/${encodeURIComponent(user.username)}`} className="flex h-11 min-w-0 items-center gap-2 text-label font-medium">
+                  {/* A long username is cut short so the header never widens the page past the phone. */}
+                  <span className="hidden min-w-0 max-w-[96px] truncate text-ink-2 min-[380px]:inline">{user.username}</span>
+                  <span className="shrink-0"><Monogram id={user.id} name={user.username} size={32} /></span>
                 </Link>
               </div>
             ) : (

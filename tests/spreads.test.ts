@@ -132,3 +132,10 @@ describe("display", () => {
     expect(settleRuleText({ kind: "moneyline", line: null, outcomes: m.outcomes.map((x, i) => ({ ...x, label: ["TJ", "Akhil"][i] })) }, "CREATOR")).toBe("Settles on: who wins. Creator confirms.");
   });
 });
+
+describe("race bets are not spreads", () => {
+  it("'First to 11' keeps its target in line but names plain sides: no spread", async () => {
+    const { spreadSides } = await import("@/lib/market-view");
+    expect(spreadSides({ kind: "moneyline", line: 11, outcomes: [{ label: "Sam" }, { label: "Riley" }] })).toBeNull();
+  });
+});

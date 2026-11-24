@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { PushTypeToggles } from "@/components/PushTypeToggles";
-import { setRegionAction } from "@/app/actions";
+import { setRegionAction, signOutAction } from "@/app/actions";
 import { booksAccessOf, getCurrentUser, regionOf } from "@/lib/auth";
 import { US_STATES } from "@/lib/books/odds";
 import { prisma } from "@/lib/db";
@@ -64,6 +64,9 @@ export default async function Settings() {
           <button className="press h-11 rounded-full bg-ink px-4 text-[15px] font-medium text-bg">Save</button>
         </form>
       </section>
+      <form action={signOutAction} className="mt-10 border-t border-line pt-6">
+        <button className="press h-11 rounded-full border border-line-strong px-5 text-[14px] font-medium text-ink-2 hover:bg-surface-2 hover:text-ink">Sign out</button>
+      </form>
     </div>
   );
 }

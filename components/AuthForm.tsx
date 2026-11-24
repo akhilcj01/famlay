@@ -46,6 +46,8 @@ export function AuthForm({ mode, next }: { mode: "signin" | "signup"; next: stri
   // Controlled so a failed attempt doesn't wipe what the user typed (React resets form actions).
   const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
+  // Kept in state so a failed attempt (under 18, wrong password) does not clear it and leave an empty required field.
+  const [password, setPassword] = useState("");
   const q = next !== "/" ? `&next=${encodeURIComponent(next)}` : "";
   return (
     <form action={action} className="space-y-5" noValidate={false}>
@@ -88,6 +90,8 @@ export function AuthForm({ mode, next }: { mode: "signin" | "signup"; next: stri
         <span className="relative block">
           <input
             name="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
             type={show ? "text" : "password"}
             required
             minLength={mode === "signup" ? 8 : 1}
