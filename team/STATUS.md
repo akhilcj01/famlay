@@ -1,4 +1,36 @@
-# Callit — PM / QA status
+# Famlay — status
+
+## Where Famlay is (Tue Nov 24, 2026)
+
+**Tip:** `finish-prototype` at `13afc7a` (merge of "Your record with Fam"). This is the only live branch; `master`, `voice-bet` and `design-d9` are older and fully merged in. The `callit-*.bundle` and `famlay.bundle` files in `~/money-projects` are Nov 13 and Nov 18 backups with nothing that is not already here.
+
+**Live:** https://famlay.vercel.app, deployed Nov 24 from `13afc7a` (Vercel project `callit`, Hobby; Neon Postgres). Migrations through `0022_fam_picks` are applied in production. `/welcome` returns 200; signed-in pages redirect to it when logged out. Deploy with `vercel --global-config ~/.vercel-callit deploy --prod`; `.vercelignore` keeps local `.env` files out.
+
+**Checks on `13afc7a`:** `npx tsc --noEmit` clean; `npx vitest run` 84 files, 1840 tests passed. Not run this pass: `npm run build` locally (the Vercel build passed), `team/qa/e2e.mjs`, a signed-in browser or real-phone check.
+
+### What it is now
+
+Callit (bet with friends on anything, IOU stakes, rivalries, groups) became Famlay on Nov 16–17: a sports-betting companion with an assistant, Fam. The friends side (Call it, groups, rivals, Wrapped) is still in the app under the Friends tab. Nav: Home, Lines, Call it, Advisor, Friends.
+
+- **Lines:** today's games across the main sports from free Kalshi prices; a sport's full board from The Odds API (licensed books). Best price per side, no-vig consensus, My books filter, a slip with returns, price alerts, tracked slips.
+- **Player props:** any stat and line with hit rates, quarter splits, defence against the position, absences with/without, similar players, mid-game standing from the live box score, Kalshi prop prices, and price gaps against the sharp books (Pinnacle and the big books, margin removed).
+- **Fam (Advisor):** chat that reads each message in context, then answers from facts the app gathers (scores, injuries, depth charts, records, prices). Builds parlays to order (leagues, day, start times, games/props/mix, 2–6 legs, risk) with a reason per leg; edits any pick list (swap, drop, "X is out", "parlay those"); reads a placed slip as dictated; answers defence-vs-position questions for NBA and NFL. Model: `ADVISOR_MODEL` (gpt-5.6-luna). Stop answers for chasing losses.
+- **Fam's record:** every pick and board line is logged before the game, graded each morning from box scores, and the weights refit (7am ET). Fam's chance is held within five points of the market until its record earns more. Record page shows Fam's hit rate and calibration, price gaps, tracked tipsters (pasted picks), and now **Your picks**: Fam picks you placed ("I placed this", graded at your price) vs the ones you passed on.
+- **NBA projection model (Nov 24):** minutes and rates from stored box scores. Backtested on 2026-27 against Kalshi's last pre-tip prices: calibrated but no better than the market, so it is shown as context only and Fam keeps the market's chance.
+- **Phone alerts:** tonight's picks, a pick ruled out, live spots, morning results, price alerts and slips, via `/api/cron/notifications` every 15 minutes (see `team/PHONE-ALERTS.md`).
+
+### Not verified / open
+
+- The Nov 24 merge (Your picks, "I placed this") has not been checked signed in on the live site.
+- Unknown whether the cron-job.org scheduler for phone alerts is set up and returning 200 (`team/PHONE-ALERTS.md`).
+- Odds API free plan: about 80 board reads a month; `ODDS_DAILY_READS` caps it. The $30 plan is the first purchase once friends use it on live games (`team/COSTS.md`).
+- Before a public launch: Vercel Pro, a gaming lawyer's read (Kalshi orders, tap-to-open links, age and state rules), a real-phone pass, and an OpenAI hard budget in the OpenAI dashboard.
+- As of Nov 14 the persona run's `*@persona.test` accounts were in the production DB; not re-checked.
+- `team/PRD.md`, `team/BACKLOG.md` and `team/NORTH_STAR.md` still describe Callit and have not been rewritten for Famlay.
+
+---
+
+# History: Callit QA passes (Nov 13–14)
 
 **When:** Friday, Nov 13, 2026, 7:57 AM America/New_York  
 **Label:** authoritative, 1a8ff30  
