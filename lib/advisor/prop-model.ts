@@ -8,6 +8,9 @@ import { slateOn } from "@/lib/sports/feed";
 import { POSITION_NAMES, sitChance, type Injury } from "@/lib/sports/roster";
 import { depthOf, injuriesOf, positionOf, type Depth } from "@/lib/sports/roster-store";
 import { START, dayOfEvent, estimate, trustCap, type Features, type Tuned, type Weights } from "./learn";
+import { chances, tonight } from "@/lib/model/nba-live";
+import { NBA_FROZEN } from "@/lib/model/nba-params";
+import type { Projection } from "@/lib/model/nba";
 
 /**
  * Every priced player line on the next slate, with what the app knows about it: his last ten and
@@ -56,6 +59,8 @@ export type Candidate = {
   teams?: string[];
   /** What the opponent gives up to his position in this stat, and the league's average. */
   defence: { perGame: number; league: number; lately: number | null; rank: number; of: number; to: string } | null;
+  /** Fam's own projection (NBA): his expected minutes and number in this stat, and the chance of this line from it alone. */
+  projection?: { mean: number; minutes: number; chance: number; /** Once trusted: the worst American price still worth taking the over at. */ goodTo?: number | null };
 };
 
 const WEIGHTS_KEY = "weights:props";
@@ -79,6 +84,8 @@ export async function saveWeights(t: Tuned): Promise<void> {
   kept = { at: Date.now(), tuned: t };
 }
 
+/** American odds for a break-even chance, or null when no price is worth it. */
+const goodTo = (p: number) => (p <= 0.02 || p >= 0.98 ? null : p >= 0.5 ? -Math.round((p / (1 - p)) * 100) : Math.round(((1 - p) / p) * 100));
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 const round1 = (n: number) => Math.round(n * 10) / 10;
 const clip = (n: number, lim: number) => Math.max(-lim, Math.min(lim, n));
@@ -158,6 +165,12 @@ export async function slateCandidates(league: string, stats: string[], o: { now?
     return tables.get(key)!;
   };
 
+  const projected = new Map<string, Projection[]>();
+  const projectionOf = (team: string, opp: string, id: string, game: { home?: boolean | null; start?: string }) => {
+    if (league !== "nba" || !opp) return null;
+    if (!projected.has(team)) projected.set(team, tonight(rows, injuries, team, opp, now, game));
+    return projected.get(team)!.find((p) => p.playerId === id) ?? null;
+  };
   const out: Candidate[] = [];
   for (const stat of stats) {
     if (!PROP_SERIES[league]?.[stat]) continue;
@@ -208,9 +221,12 @@ export async function slateCandidates(league: string, stats: string[], o: { now?
         }
       }
       const last = values.slice(0, 10);
+      const pr = projectionOf(me.team, opp, me.playerId, { home: game ? game.home.abbr === me.team : null, start: game?.start });
       for (const rung of p.rungs) {
         if (rung.chance < range[0] || rung.chance > range[1]) continue;
         const features: Features = { m: rung.chance, hit: last.filter((v) => v > rung.line).length, of: last.length, seasonHit: values.filter((v) => v > rung.line).length, seasonOf: values.length, def: Math.round(defShift * 1000) / 1000, mates: Math.round(clip(matesShift, 0.4) * 1000) / 1000, sit };
+        const sim = pr && pr.mean.points != null && stat !== "doubleDouble" && stat !== "tripleDouble" ? chances(pr, stat, rung.line, rung.chance) : null;
+        const parts = stat === "pra" ? ["points", "rebounds", "assists"] : stat === "pr" ? ["points", "rebounds"] : stat === "pa" ? ["points", "assists"] : stat === "ra" ? ["rebounds", "assists"] : [stat];
         out.push({
           name: me.name,
           playerId: me.playerId,
@@ -221,7 +237,8 @@ export async function slateCandidates(league: string, stats: string[], o: { now?
           stat,
           line: rung.line,
           chance: rung.chance,
-          estimate: estimate(features, weights, cap),
+          // The projection takes over Fam's chance only once a held-out season showed it adds to the market.
+          estimate: sim?.blended != null && NBA_FROZEN.trusted ? Math.round(Math.min(rung.chance + 0.1, Math.max(rung.chance - 0.1, sim.blended)) * 1000) / 1000 : estimate(features, weights, cap),
           hit: features.hit,
           of: features.of,
           seasonHit: features.seasonHit,
@@ -239,6 +256,7 @@ export async function slateCandidates(league: string, stats: string[], o: { now?
           starter: depth?.players[me.playerId]?.rank === 0,
           without,
           defence,
+          ...(sim && pr ? { projection: { mean: round1(parts.reduce((a, k) => a + (pr.mean[k] ?? 0), 0)), minutes: Math.round(pr.minutes), chance: Math.round(sim.model * 1000) / 1000, goodTo: NBA_FROZEN.trusted && sim.blended != null ? goodTo(sim.blended - NBA_FROZEN.edgeBar) : null } } : {}),
         });
       }
     }

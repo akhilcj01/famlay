@@ -21,3 +21,4 @@ dev.log
 shadow-check.db
 prisma/*.db.*-backup
 *.mac-backup
+scripts/model/.data

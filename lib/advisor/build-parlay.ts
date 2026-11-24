@@ -7,6 +7,7 @@ import { BOX_LEAGUES } from "@/lib/sports/box";
 import { asCall, logCalls } from "./calls";
 import { PICK_STATS, ROLE, SCORE as PROP_SCORE, type PropPick } from "./prop-page";
 import { slateCandidates } from "./prop-model";
+import { NBA_FROZEN } from "@/lib/model/nba-params";
 import { statLabel, type StatKey } from "./props";
 import { plusLabel } from "./alert-plan";
 import { prisma } from "@/lib/db";
@@ -115,8 +116,20 @@ export function propReasons(p: PropPick): string[] {
   }
   for (const w of p.without.slice(0, 2)) out.push(`${w.name} is ${w.status}: in ${w.games} games without him he averaged ${w.without}, against ${w.with} with him.`);
   if (p.status) out.push(`He is listed ${p.status.toLowerCase()} himself.`);
+  const said = projectionSaid(p, label);
+  if (said) out.push(said);
   out.push(`Market ${pct(p.chance)}, Fam ${pct(p.estimate)}.`);
   return out;
+}
+
+/** "Fam projects 24.3 points in 35 minutes tonight, which clears 19.5 about 78% of the time." */
+export function projectionSaid(p: { projection?: { mean: number; minutes: number; chance: number; goodTo?: number | null }; line: number }, label: string): string | null {
+  const pr = p.projection;
+  if (!pr) return null;
+  // Its own chance is only said once a held-out season showed it beats the market (lib/model/nba-params.ts).
+  if (!NBA_FROZEN.trusted) return `Fam's projection: ${pr.mean} ${label} in about ${pr.minutes} minutes tonight.`;
+  const worth = pr.goodTo != null ? ` Worth taking down to ${pr.goodTo > 0 ? `+${pr.goodTo}` : pr.goodTo}.` : "";
+  return `Fam's projection: ${pr.mean} ${label} in about ${pr.minutes} minutes tonight, which gets past ${p.line} ${pct(pr.chance)} of the time.${worth}`;
 }
 const ord = (n: number) => (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th");
 
