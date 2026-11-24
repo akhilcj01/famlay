@@ -2,10 +2,10 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AdvisorRecord } from "@/components/advisor/Record";
 import { BooksGate } from "@/components/lines/BooksGate";
-import { propReport, tipsterReport, type Waiting } from "@/lib/advisor/calls";
+import { lastLearnRun, propReport, tipsterReport, type Waiting } from "@/lib/advisor/calls";
 import { userFamRecord, type Tally } from "@/lib/advisor/fam-picks";
 import { american } from "@/lib/books/odds";
-import type { SourceRecord } from "@/lib/advisor/learn";
+import type { LearnRun, SourceRecord } from "@/lib/advisor/learn";
 import { currentWeights } from "@/lib/advisor/prop-model";
 import { statLabel, type StatKey } from "@/lib/advisor/props";
 import { GAMBLING_HELP } from "@/lib/age";
@@ -78,6 +78,13 @@ const units = (n: number) => `${n >= 0 ? "+" : "−"}${Math.abs(n).toFixed(1)} $
 const dollars = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
 const hitSaid = (t: Tally) => `${t.won} of ${t.graded} hit (${pct(t.won / t.graded)})`;
 const whenOf = (d: Date | null) => (d ? new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "America/New_York" }).format(d) : "");
+
+/** "Last learning run Nov 24, 7:02 AM: graded 412 lines, wrote down 1,180 for today's games." */
+function learnedSaid(r: LearnRun): string {
+  const when = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/New_York" }).format(new Date(r.at));
+  const what = `graded ${r.graded.toLocaleString("en-US")} ${r.graded === 1 ? "line" : "lines"}, wrote down ${r.logged.toLocaleString("en-US")} for the day's games`;
+  return r.ok ? `Last learning run ${when} ET: ${what}.` : `Last learning run ${when} ET had a problem (${r.failed.join(", ")}); it is tried again within the hour.`;
+}
 
 /** The signed-in user's own record with Fam: the picks they placed, at their prices, and the ones they passed on. */
 function YourPicks({ r }: { r: Awaited<ReturnType<typeof userFamRecord>> }) {
@@ -154,7 +161,7 @@ export default async function PickRecord({ searchParams }: { searchParams: Promi
   const access = await booksAccessOf(user.id);
   if (access !== "yes") return <BooksGate title="Pick record" access={access} />;
   const q = await searchParams;
-  const [report, { tuned }, tipsters, mine] = await Promise.all([propReport(prisma), currentWeights(), prisma.tipster.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" } }), userFamRecord(prisma, user.id)]);
+  const [report, { tuned }, tipsters, mine, learned] = await Promise.all([propReport(prisma), currentWeights(), prisma.tipster.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" } }), userFamRecord(prisma, user.id), lastLearnRun(prisma)]);
   const tracked = await Promise.all(tipsters.map(async (t) => ({ ...t, ...(await tipsterReport(prisma, t.id)) })));
   const fam = report.fam;
 
@@ -262,6 +269,7 @@ export default async function PickRecord({ searchParams }: { searchParams: Promi
           {tuned && tuned.n >= 80
             ? `Fam refits itself every morning. Last refit ${new Date(tuned.at).toLocaleDateString("en-US", { month: "short", day: "numeric" })} on ${tuned.n.toLocaleString("en-US")} graded lines: Fam's chances scored ${tuned.loss.toFixed(3)}, the market's ${tuned.marketLoss.toFixed(3)} (lower is better).`
             : "Fam refits itself every morning once enough lines are graded. Until then it uses its starting weights."}{" "}
+          {learned && learned.day ? `${learnedSaid(learned)} ` : ""}
           Nobody hits every pick, and the market is hard to beat. This page is here so you can see exactly how close Fam gets.
         </p>
       </section>

@@ -2,7 +2,7 @@ import "server-only";
 import type { PrismaClient } from "@prisma/client";
 import { BOX_LEAGUES } from "@/lib/sports/box";
 import { nameKey, statValue } from "@/lib/sports/box-read";
-import { calibration, hitLine, recordOf, tune, type Features, type Sample, type SourceRecord, type Tuned } from "./learn";
+import { calibration, hitLine, learnDue, recordOf, tune, type Features, type LearnRun, type Sample, type SourceRecord, type Tuned } from "./learn";
 import { gradeFamPicks } from "./fam-picks";
 import { saveWeights, slateCandidates, slateContext, type Candidate } from "./prop-model";
 
@@ -174,7 +174,54 @@ export async function learnNow(db: PrismaClient, now = Date.now()) {
   const logged = await step("snapshot", () => snapshotBoard(db, now));
   // Each user's own Fam picks (lib/advisor/fam-picks.ts), from the same box scores. Fam's record above is untouched by it.
   const users = await step("user picks", () => gradeFamPicks(db, now, 10_000));
-  return { grade, tuned, logged, users };
+  const failed = [grade, tuned, logged, users].flatMap((r) => (r && typeof r === "object" && "failed" in r && typeof r.failed === "string" ? [r.failed] : []));
+  const run: LearnRun = {
+    at: new Date().toISOString(),
+    day: etDay(now),
+    ok: failed.length === 0,
+    failed,
+    graded: "graded" in grade ? grade.graded : 0,
+    tunedOn: "n" in tuned ? tuned.n : null,
+    logged: "failed" in logged ? 0 : Object.values(logged as Record<string, number>).reduce((a, b) => a + b, 0),
+    tried: new Date().toISOString(),
+  };
+  await saveLearnRun(db, run);
+  return { grade, tuned, logged, users, run };
+}
+
+const LEARN_KEY = "learn:last";
+/** What the last morning job did (lib/advisor/learn.ts LearnRun), or null before the first. Never throws. */
+export async function lastLearnRun(db: PrismaClient): Promise<LearnRun | null> {
+  try {
+    const row = await db.modelState.findUnique({ where: { key: LEARN_KEY } });
+    return row ? (JSON.parse(row.value) as LearnRun) : null;
+  } catch {
+    return null;
+  }
+}
+async function saveLearnRun(db: PrismaClient, run: LearnRun): Promise<void> {
+  const value = JSON.stringify(run);
+  await db.modelState.upsert({ where: { key: LEARN_KEY }, create: { key: LEARN_KEY, value }, update: { value } }).catch((e) => console.warn("[learn] could not save the run:", e instanceof Error ? e.message : e));
+}
+
+/**
+ * Called by the frequent pass while the database is awake: catches up a morning job that did not run
+ * or did not finish cleanly (the daily cron is the only other trigger, with no retry of its own), and
+ * once each evening writes down board lines posted since the morning so there is more to learn from.
+ */
+export async function learnIfDue(db: PrismaClient, now = Date.now()): Promise<"learn" | "topUp" | null> {
+  const last = await lastLearnRun(db);
+  const due = learnDue(last, now, etDay(now));
+  if (!due) return null;
+  // Written first, so overlapping passes and a run that dies part way are not retried for an hour.
+  await saveLearnRun(db, { ...(last ?? { at: new Date(0).toISOString(), day: "", ok: false, failed: [], graded: 0, tunedOn: null, logged: 0 }), tried: new Date(now).toISOString() });
+  if (due === "learn") {
+    await learnNow(db, now);
+    return due;
+  }
+  const logged = await snapshotBoard(db, now).catch((e) => (console.warn("[learn] top-up failed:", e instanceof Error ? e.message : e), null));
+  if (logged && last) await saveLearnRun(db, { ...last, logged: last.logged + Object.values(logged).reduce((a, b) => a + b, 0), topUp: true, tried: new Date(now).toISOString() });
+  return due;
 }
 
 export type Report = { fam: SourceRecord; board: SourceRecord; /** The price gaps Fam pointed at (lib/advisor/edges.ts), graded the same way. */ edge: SourceRecord; /** When Fam said 60 to 70%, how often did it happen; and the same for the market. */ buckets: ReturnType<typeof calibration>; marketBuckets: ReturnType<typeof calibration>; recent: { name: string; stat: string; line: number; status: string; actual: number | null; day: string; estimate: number | null; under: boolean }[];

@@ -148,5 +148,43 @@ export function dayOfEvent(event: string): string | null {
   return `20${m[1]}${String(month).padStart(2, "0")}${m[3]}`;
 }
 
+/** What the last morning job did, kept so a missed or failed run is caught up and the record page can say when it last ran. */
+export type LearnRun = {
+  /** When the run finished, ISO. */
+  at: string;
+  /** The Eastern day it ran for, "20261124". */
+  day: string;
+  /** Every step finished without throwing. */
+  ok: boolean;
+  failed: string[];
+  graded: number;
+  /** Graded lines the weights were fitted on, null when the refit failed. */
+  tunedOn: number | null;
+  /** Board lines written down for today's games. */
+  logged: number;
+  /** The late-afternoon pass that writes down lines posted after the morning run has been done for this day. */
+  topUp?: boolean;
+  /** The last time a run was started, ISO, so a failing one is tried at most once an hour. */
+  tried?: string;
+};
+
+/** The Eastern clock hour (0 to 23) at a time. */
+export const etHour = (t: number) => Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", hourCycle: "h23" }).format(new Date(t)));
+
+/**
+ * What the frequent pass should do about learning, given the last run: run the whole morning job
+ * when today's has not finished cleanly (from 07:30 Eastern, half an hour after the daily cron, and
+ * at most once an hour), or from 17:00 Eastern write down the board again once for lines posted
+ * since the morning. Pure, so the schedule is tested without a database.
+ */
+export function learnDue(last: LearnRun | null, now: number, today: string): "learn" | "topUp" | null {
+  const hour = etHour(now);
+  const minutes = hour * 60 + Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", minute: "2-digit" }).format(new Date(now)));
+  const recentlyTried = last?.tried != null && now - Date.parse(last.tried) < 50 * 60_000;
+  if (!last || last.day !== today || !last.ok) return minutes >= 7 * 60 + 30 && !recentlyTried ? "learn" : null;
+  if (hour >= 17 && !last.topUp && !recentlyTried) return "topUp";
+  return null;
+}
+
 /** Did a line hit, given what he got. */
 export const hitLine = (actual: number, line: number, under: boolean) => (under ? actual < line : actual > line);
