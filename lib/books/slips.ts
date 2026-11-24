@@ -1,6 +1,7 @@
 import "server-only";
 import type { PrismaClient } from "@prisma/client";
 import { americanToDecimal } from "../odds/american";
+import { boxResult } from "../sports/box-grade";
 import { slate } from "../sports/feed";
 import { eventsAtNoCost, kalshiResultFor } from "./feed";
 import { SPORT_KEYS, boardOf, matchEvent, type MarketKey } from "./odds";
@@ -15,7 +16,23 @@ import { SPORT_KEYS, boardOf, matchEvent, type MarketKey } from "./odds";
  * reads prices already in hand, the free exchange, and final scores.
  */
 export const MAX_SLIPS = 20;
-export type SlipLeg = { sport: string; eventId: string; pickId: string; market: MarketKey; side: "home" | "away" | "draw" | "over" | "under"; point: number | null; label: string; home: string; away: string; start: string; price: number };
+export type SlipLeg = {
+  sport: string;
+  eventId: string;
+  pickId: string;
+  /** "prop" for a player line, graded from the box score (`prop` says which). */
+  market: MarketKey | "prop";
+  side: "home" | "away" | "draw" | "over" | "under";
+  point: number | null;
+  label: string;
+  home: string;
+  away: string;
+  start: string;
+  price: number;
+  prop?: { league: string; day: string; name: string; stat: string; line: number; under: boolean; game: string };
+  /** The Fam pick this leg came from (lib/advisor/fam-bet.ts famKey), when it came from Fam. */
+  fam?: string;
+};
 export type LegState = { state: "open"; chance: number | null } | { state: "won" | "lost" | "push" };
 
 /** What the slip is worth now, what it pays if everything left hits, and whether it is over. Pure. */
@@ -88,11 +105,16 @@ export async function createSlip(db: PrismaClient, userId: string, a: NewSlip): 
   return { ok: true };
 }
 
-/** Where each leg stands: still to come (with its current fair chance), or decided. */
-export async function legStates(legs: SlipLeg[], madeAt: Date, now = Date.now()): Promise<LegState[]> {
+/** Where each leg stands: still to come (with its current fair chance), or decided. A player line is decided by the stored box score. */
+export async function legStates(legs: SlipLeg[], madeAt: Date, now = Date.now(), db?: PrismaClient): Promise<LegState[]> {
   const boards = new Map<string, ReturnType<typeof boardOf>>();
   const out: LegState[] = [];
   for (const leg of legs) {
+    if (leg.market === "prop" || leg.prop) {
+      const r = leg.prop && db ? await boxResult(db, leg.prop, now).catch(() => null) : null;
+      out.push(r && r.state !== "open" ? { state: r.state } : { state: "open", chance: null });
+      continue;
+    }
     if (!boards.has(leg.sport)) boards.set(leg.sport, boardOf(await eventsAtNoCost(leg.sport, now), now));
     const pick = boards.get(leg.sport)!.flatMap((e) => e.picks).find((p) => p.id === leg.pickId);
     if (pick && (leg.point == null || pick.point === leg.point)) {
@@ -136,7 +158,7 @@ export async function checkSlips(db: PrismaClient, at = new Date()): Promise<num
     for (const s of open) {
       const legs = parseLegs(s.legs);
       if (!legs.length) continue;
-      const w = slipWorth(s.stake, legs, await legStates(legs, s.createdAt, at.getTime()));
+      const w = slipWorth(s.stake, legs, await legStates(legs, s.createdAt, at.getTime(), db));
       const reached = w.status === "OPEN" && w.value != null ? milestone(s.stake, w.value) : 0;
       const note =
         w.status === "WON" ? { key: "won", title: "Your slip hit", body: `Your ${legs.length}-leg slip at ${s.book} won. It pays ${money(w.pays)} on ${money(s.stake)}.` }

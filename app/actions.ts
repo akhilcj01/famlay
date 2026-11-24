@@ -33,6 +33,7 @@ import {
 import { ask, type Advice } from "@/lib/advisor/ask";
 import { createAlert } from "@/lib/books/alerts";
 import { createSlip } from "@/lib/books/slips";
+import { placeFamPicks, recordShown } from "@/lib/advisor/fam-picks";
 import { isState } from "@/lib/books/odds";
 import { prisma } from "@/lib/db";
 import { repriceForUpdate } from "@/lib/live-update";
@@ -746,7 +747,10 @@ export async function askAdvisorAction(input: { question: string; gameRef?: stri
     if ((await booksAccessOf(user.id)) !== "yes") return none("Sportsbook prices and advice are for people 21 and over.");
     const gate = await rateLimit(`advisor:${user.id}`, 6, 60_000);
     if (!gate.ok) return none("That is a lot of questions. Give it a minute.");
-    return await ask({ question: p.data.question, gameRef: p.data.gameRef ?? null, userId: user.id, history: p.data.history });
+    const advice = await ask({ question: p.data.question, gameRef: p.data.gameRef ?? null, userId: user.id, history: p.data.history });
+    // The picks Fam just showed this user, so their own record can say which they took and which they passed on.
+    if (advice.legs?.length) await recordShown(prisma, user.id, advice.legs, advice.game === "Price gaps tonight" ? "edge" : "chat");
+    return advice;
   } catch {
     return none("Something went wrong answering that. Try again.");
   }
@@ -762,6 +766,7 @@ export async function buildParlayAction(input: Partial<ParlayRequest>): Promise<
     const gate = await rateLimit(`parlay:${user.id}`, 8, 60_000);
     if (!gate.ok) return { ok: false, error: "That is a lot of parlays. Give it a minute." };
     const parlay = await buildParlay(cleanRequest(input), { region: await regionOf(user.id), books: await booksOf(user.id), log: true });
+    await recordShown(prisma, user.id, parlay.legs, "parlay");
     return { ok: true, parlay };
   } catch {
     return { ok: false, error: "Could not build that one. Try again." };
@@ -861,6 +866,29 @@ export async function createSlipAction(input: { sport: string; pickIds: string[]
     if ((await booksAccessOf(user.id)) !== "yes") return { ok: false, error: "Sportsbook prices are for people 21 and over." };
     const r = await createSlip(prisma, user.id, p.data);
     if (r.ok) revalidatePath("/lines");
+    return r;
+  } catch {
+    return { ok: false, error: "Could not save that slip. Try again." };
+  }
+}
+
+/** The signed-in user placed some of the Fam picks they were shown: log them as a slip, marked as Fam's (lib/advisor/fam-picks.ts). */
+export async function placeFamPicksAction(input: { book: string; stake: number; legs: { key: string; price: number }[] }): Promise<ActionResult> {
+  try {
+    const user = await getCurrentUser();
+    if (!user) return { ok: false, error: "Sign in first." };
+    await assertSameOrigin();
+    const p = z.object({ book: z.string().trim().min(1).max(40), stake: z.number().finite(), legs: z.array(z.object({ key: z.string().min(3).max(200), price: z.number().int() })).min(1).max(8) }).safeParse(input);
+    if (!p.success) return { ok: false, error: "Say the book, what you staked and the price of each leg." };
+    if ((await booksAccessOf(user.id)) !== "yes") return { ok: false, error: "Sportsbook prices are for people 21 and over." };
+    const gate = await rateLimit(`fam-place:${user.id}`, 20, 60 * 60_000);
+    if (!gate.ok) return { ok: false, error: "That is a lot of slips in an hour. Try again later." };
+    const r = await placeFamPicks(prisma, user.id, p.data);
+    if (r.ok) {
+      revalidatePath("/lines");
+      revalidatePath("/props/record");
+      return { ok: true };
+    }
     return r;
   } catch {
     return { ok: false, error: "Could not save that slip. Try again." };

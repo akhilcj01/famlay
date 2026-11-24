@@ -1,4 +1,5 @@
 import "server-only";
+import { etDay } from "./fam-bet";
 import { nameAmong } from "./names";
 export { nameAmong };
 import { PARLAY_LEAGUES, legFact, projectionSaid, type ReasonedLeg } from "./build-parlay";
@@ -96,6 +97,7 @@ function legOf(ask: PropAsk, found: ParlayLeg, mine: Candidate[], tz: string | n
     why,
     key: `p:${found.name}`,
     start: at?.start,
+    ...(any?.start && found.name && Number.isFinite(Date.parse(any.start)) ? { bet: { prop: { league: any.league, day: etDay(Date.parse(any.start)), name: found.name, stat: ask.stat, line: yesNo ? 0.5 : strike, under: ask.under } } } : {}),
   };
 }
 

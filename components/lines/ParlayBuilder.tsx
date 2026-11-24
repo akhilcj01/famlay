@@ -5,6 +5,7 @@ import { buildParlayAction, parlayStartsAction } from "@/app/actions";
 import type { ParlayKind, ParlayLeague, ReasonedParlay } from "@/lib/advisor/build-parlay";
 import { american } from "@/lib/books/odds";
 import { LegList } from "./LegList";
+import { PlacedIt } from "./PlacedIt";
 import type { Style } from "@/lib/books/parlay-builder";
 import { cn } from "@/lib/util";
 
@@ -243,6 +244,7 @@ export function ParlayBuilder({ defaultLeague }: { defaultLeague?: ParlayLeague 
             </div>
           )}
           <LegList legs={result.legs} />
+          <PlacedIt key={result.legs.map((l) => l.title).join("|")} legs={result.legs} />
           {result.notes.map((n) => (
             <p key={n} className="mt-2 max-w-[60ch] text-[13px] leading-[1.45] text-ink-3">
               {n}

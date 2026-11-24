@@ -36,6 +36,7 @@ model User {
   createdAt    DateTime         @default(now())
   priceAlerts  PriceAlert[]
   slips        Slip[]
+  famPicks     FamPick[]
   sessions     Session[]
   bets         Bet[]            @relation("creator")
   picks        Pick[]
@@ -580,6 +581,43 @@ model Prediction {
 
   @@index([status])
   @@index([createdAt])
+}
+
+/// A Fam pick shown to one user (a parlay leg, a chat answer, a price gap), kept so the user can see
+/// how the Fam picks they placed did against the ones they skipped (lib/advisor/fam-picks.ts).
+/// Fam's own record (PropCall, Prediction) is separate and global; this one is per user.
+model FamPick {
+  id          String    @id @default(cuid())
+  userId      String
+  /// What the pick is, the same for every showing: "p|nba|20261117|name|stat|19.5|o" or "g|<sport>|<pick id>|<point>"
+  key         String
+  /// "prop" | "game"
+  kind        String
+  /// Where Fam showed it: "parlay" (the builder) | "chat" | "edge" (a price gap)
+  source      String
+  /// "Brunson 25+ points", and its game line
+  title       String
+  game        String    @default("")
+  /// JSON: { prop: { league, day, name, stat, line, under } } or { game: SlipLeg }, what grading reads
+  bet         String
+  start       DateTime?
+  /// The chance Fam gave it, and the price shown with it (American), when there was one
+  chance      Float?
+  price       Int?
+  /// Set when the user said they placed it: on which slip, at what price and book
+  slipId      String?
+  placedPrice Int?
+  placedBook  String?
+  placedAt    DateTime?
+  /// OPEN | WON | LOST | VOID
+  status      String    @default("OPEN")
+  actual      Float?
+  createdAt   DateTime  @default(now())
+  settledAt   DateTime?
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, key])
+  @@index([status, start])
 }
 
 /// One player's line in one finished game, with the same numbers quarter by quarter

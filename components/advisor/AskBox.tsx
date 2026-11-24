@@ -7,6 +7,7 @@ import type { Advice } from "@/lib/advisor/ask";
 import { useSpeech } from "@/lib/use-speech";
 import { cn } from "@/lib/util";
 import { LegList } from "@/components/lines/LegList";
+import { PlacedIt } from "@/components/lines/PlacedIt";
 
 /**
  * A conversation with Fam, typed or spoken, laid out as a chat: what you asked on the right, Fam's
@@ -166,6 +167,7 @@ export function AskBox({ gameRef, examples, pinned = false }: { gameRef?: string
                   )}
                   <AnswerText text={a.answer} />
                   {a.legs && a.legs.length > 0 && <LegList legs={a.legs} className="mt-3 max-w-[62ch] rounded-[14px] border border-line px-4" />}
+                  {a.legs && a.legs.length > 0 && <PlacedIt legs={a.legs} />}
                   {a.lean && (
                     <p className="mt-2 max-w-[62ch] text-[13px] leading-[1.45] text-ink-2">
                       <span className="text-ink">Fam's lean: {pct(a.lean.chance)}.</span> {a.lean.why} {a.lean.trusted ? "" : "This is its own opinion and has not yet earned trust over the market's number; see its record on the Fam tab."}
