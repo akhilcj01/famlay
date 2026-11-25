@@ -428,7 +428,17 @@ export function startLine(games: LogGame[]): number {
 }
 
 export type Split = { label: string; hit: number; of: number; /** The games counted, newest first, so a number can be opened up. */ games: LogGame[] };
-export type NextGame = { opponent: string; opponentAbbr: string; home: boolean; day: string };
+export type NextGame = {
+  opponent: string;
+  opponentAbbr: string;
+  home: boolean;
+  day: string;
+  /** The league's tag for the game ("NBA Cup - Group Play"), and his team's earlier games of that event. */
+  tag?: string | null;
+  event?: { name: string; games: { opp: string; date: string }[] } | null;
+  /** The opponent's division or conference when his team shares it, and the other teams in it. */
+  rivals?: { name: string; teams: string[] } | null;
+};
 
 /**
  * How often a line has hit, sliced the ways that matter: lately, all season, where the next game
@@ -443,6 +453,10 @@ export function propSplits(games: LogGame[], line: number, under: boolean, next?
     out.push(cut(next.home ? "At home" : "On the road", games.filter((g) => g.home === next.home)));
     const same = (g: LogGame) => g.opponentAbbr === next.opponentAbbr || g.opponent === next.opponent;
     out.push(cut(`vs ${next.opponentAbbr || next.opponent}`, [...games, ...before].filter(same)));
+    // Games like this one: the same event ("NBA Cup games"), and the rest of the division or conference.
+    const ev = next.event;
+    if (ev?.games.length) out.push(cut(`${ev.name} games`, games.filter((g) => ev.games.some((t) => t.opp === g.opponentAbbr && Math.abs(Date.parse(t.date) - Date.parse(g.date)) < 36 * 3_600_000))));
+    if (next.rivals) out.push(cut(`vs ${next.rivals.name}`, games.filter((g) => next.rivals!.teams.includes(g.opponentAbbr))));
   } else {
     out.push(cut("At home", games.filter((g) => g.home)), cut("On the road", games.filter((g) => !g.home)));
   }

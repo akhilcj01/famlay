@@ -124,7 +124,48 @@ export type Game = {
   final?: boolean;
   /** Known from the sportsbooks only: there is no score or clock, and the line follows their prices. */
   noScore?: boolean;
+  /** What kind of game it is, from the scores feed: "NBA Cup - Group Play", a playoff round, a tournament. */
+  context?: GameContext;
 };
+
+/** What the feed says about the occasion, beyond who is playing. */
+export type GameContext = {
+  /** The feed's own tag: "NBA Cup - Group Play", "East 1st Round - Game 3", "Players Era 16". */
+  note: string | null;
+  /** 1 preseason, 2 regular season, 3 postseason, 5 play-in. */
+  seasonType: number | null;
+  /** Both teams in one conference, when the feed says (college). */
+  conference: boolean | null;
+  neutral: boolean;
+  /** Each side's record in conference games, when the feed lists it ("7-1"). */
+  confRecord?: { home: string | null; away: string | null };
+};
+
+/** The game's context from the feed's event and competition. Pure. */
+export function contextOf(event: Json, comp: Json): GameContext {
+  const notes = arr(comp.notes).map(obj).concat(arr(event.notes).map(obj));
+  const note = notes.map((n) => str(n.headline).trim()).find(Boolean) ?? null;
+  const season = obj(event.season);
+  const type = num(season.type) ?? num(obj(season.type).id) ?? num(obj(season.type).type);
+  const recs = (c: Json | undefined) => {
+    const list = arr(c?.records).concat(arr(c?.record)).map(obj);
+    const hit = list.find((r) => /^(vs\.? ?conf\.?|vsconf)$/i.test(str(r.name)) || str(r.type) === "vsconf");
+    const v = str(hit?.summary);
+    return v && v !== "0-0" ? v : null;
+  };
+  const cs = arr(comp.competitors).map(obj);
+  const home = cs.find((c) => c.homeAway === "home");
+  const away = cs.find((c) => c.homeAway === "away");
+  const h = recs(home);
+  const a = recs(away);
+  return {
+    note,
+    seasonType: type,
+    conference: typeof comp.conferenceCompetition === "boolean" ? comp.conferenceCompetition : null,
+    neutral: comp.neutralSite === true,
+    ...(h || a ? { confRecord: { home: h, away: a } } : {}),
+  };
+}
 
 /** What a bet stores to follow a game: the league, the event and which team the bet's first side is. */
 export type GameRef = { league: string; id: string; first: "home" | "away" };
@@ -185,7 +226,7 @@ function preOdds(o: Json): Pick<Game, "preHomeWin" | "preDraw" | "total" | "spre
   return { preHomeWin: h != null && a != null ? h / sum : null, preDraw: h != null && a != null && d != null ? d / sum : null, total: num(o.overUnder), spreadHome };
 }
 
-function gameFrom(league: string, id: string, date: string, comp: Json, status: Json, extra: { odds?: Json; liveHomeWin?: number | null }): Game | null {
+function gameFrom(league: string, id: string, date: string, comp: Json, status: Json, extra: { odds?: Json; liveHomeWin?: number | null; event?: Json }): Game | null {
   const cs = arr(comp.competitors).map(obj);
   const home = cs.find((c) => c.homeAway === "home");
   const away = cs.find((c) => c.homeAway === "away");
@@ -210,6 +251,7 @@ function gameFrom(league: string, id: string, date: string, comp: Json, status: 
     away: team(away, league.includes("college")),
     ...preOdds(odds),
     liveHomeWin: state === "in" && live != null && live >= 0 && live <= 1 ? live : null,
+    context: contextOf(extra.event ?? {}, comp),
   };
 }
 
@@ -218,7 +260,7 @@ export function parseScoreboard(league: string, json: unknown): Game[] {
   const out: Game[] = [];
   for (const e of arr(obj(json).events).map(obj)) {
     const comp = obj(arr(e.competitions)[0]);
-    const g = gameFrom(league, str(e.id), str(e.date), comp, obj(e.status), {});
+    const g = gameFrom(league, str(e.id), str(e.date), comp, obj(e.status), { event: e });
     if (g) out.push(g);
   }
   return out;
@@ -232,7 +274,7 @@ export function parseSummary(league: string, json: unknown): Game | null {
   const wp = arr(j.winprobability).map(obj);
   const last = wp.length ? num(wp[wp.length - 1].homeWinPercentage) : null;
   const pick = arr(j.pickcenter).map(obj)[0];
-  return gameFrom(league, str(header.id) || str(comp.id), str(comp.date), comp, obj(comp.status), { ...(pick ? { odds: pick } : {}), liveHomeWin: last });
+  return gameFrom(league, str(header.id) || str(comp.id), str(comp.date), comp, obj(comp.status), { ...(pick ? { odds: pick } : {}), liveHomeWin: last, event: header });
 }
 
 // ---------------- where the game stands ----------------

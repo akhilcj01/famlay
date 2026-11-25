@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { BooksGate } from "@/components/lines/BooksGate";
 import { PropBoard } from "@/components/props/PropBoard";
-import { liveLine, playerExtras, resolvePlayer, seasonStored, tonightBoard, tonightStats, TONIGHT_LEAGUES } from "@/lib/advisor/prop-page";
+import { liveLine, nextGameExtras, playerExtras, resolvePlayer, seasonStored, tonightBoard, tonightStats, TONIGHT_LEAGUES } from "@/lib/advisor/prop-page";
 import { exactScope, matcher, slotsByDay } from "@/lib/advisor/slate-scope";
 import { STAT_CHIPS, mainStat, previousSeason, statsIn, type LogGame, type NextGame } from "@/lib/advisor/props";
 import { GAMBLING_HELP } from "@/lib/age";
@@ -68,7 +68,7 @@ export default async function Props({ searchParams }: { searchParams: Promise<{ 
       const other = g ? (atHome ? g.away : g.home) : null;
       // The feed gives a placeholder date for a game whose time is not set yet: then no day is shown.
       const dated = g ? Date.parse(g.start) > Date.now() - 86_400_000 : false;
-      const next: NextGame | null = g && other ? { opponent: other.name, opponentAbbr: other.abbr, home: atHome, day: dated ? dayOf(g.start) : "" } : null;
+      const next: NextGame | null = g && other ? { opponent: other.name, opponentAbbr: other.abbr, home: atHome, day: dated ? dayOf(g.start) : "", ...(await nextGameExtras(g, atHome).catch(() => ({}))) } : null;
       const follow = g && BOX_LEAGUES[player.league] ? { path: g.league, id: g.id } : null;
       const [extras, first] = await Promise.all([playerExtras(player, stats, next, follow), follow && g?.state === "in" ? liveLine(follow.path, follow.id, player.id).catch(() => null) : null]);
       const line = Number.parseFloat(q.line ?? "");
@@ -77,7 +77,7 @@ export default async function Props({ searchParams }: { searchParams: Promise<{ 
           <h2 className="text-[20px] font-medium leading-tight tracking-[-0.01em] text-ink">{player.name}</h2>
           <p className="mt-1 text-[13px] leading-[1.45] text-ink-2">
             {[player.position, player.team].filter(Boolean).join(" · ")}
-            {next ? ` · Next: ${next.home ? "home against" : "at"} ${next.opponent}${next.day ? `, ${next.day}` : ""}` : ""}
+            {next ? ` · Next: ${next.home ? "home against" : "at"} ${next.opponent}${next.day ? `, ${next.day}` : ""}${next.tag ? ` (${next.tag})` : ""}` : ""}
           </p>
           <div className="mt-4">
             <PropBoard key={player.id} stats={stats} first={stats.some((s) => s.key === q.stat) ? q.stat! : mainStat(player.position, stats)} line={Number.isFinite(line) && line > 0 && line < 1000 ? line : null} before={before} next={next} {...extras} live={follow ? { path: follow.path, game: follow.id, player: player.id, first } : null} />

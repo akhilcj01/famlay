@@ -3,7 +3,9 @@ import { PROP_SERIES, pricesFor, propPrices } from "@/lib/books/player-props";
 import { prisma } from "@/lib/db";
 import { BOX_LEAGUES, parseBox } from "@/lib/sports/box";
 import { fetchGameDetail, nextGameFor, slateOn } from "@/lib/sports/feed";
-import { isTeamWord } from "@/lib/sports/game";
+import { isTeamWord, type Game } from "@/lib/sports/game";
+import { contextLines, eventOf, playerOccasionLines, rivalsOf } from "@/lib/sports/context";
+import { standingsOf, taggedGamesOf, type Table, type TaggedGame } from "@/lib/sports/standings";
 import { SPANS, allowedLately, statValue, closestName, comparables, defenceTable, nameKey, periodLeft, quartersOf, resembles, spanValue, valueOf, type Comps, type Row } from "@/lib/sports/box-read";
 import { seasonRows, storeCoverage } from "@/lib/sports/box-store";
 import { findPlayer, findPlayerLoose, playerLog, type Player } from "@/lib/sports/players";
@@ -522,5 +524,37 @@ export async function matchupFacts(name: string, stat: string, label: string): P
   if (like && extra.defenceOf) facts.push(`Similar players against ${other.name} (${extra.defenceOf.to} averaging ${like.from} to ${like.to} ${label}): they averaged ${like.got} in ${like.of} games against ${like.usual} usually; ${like.beat} of ${like.of} beat their own average. Game by game: ${like.games.slice(0, 8).map((c) => `${c.name} ${c.value} (usually ${c.usual})`).join(", ")}`);
   else facts.push(`No similar players have a stored game against ${other.name} yet for ${label}`);
   for (const w of extra.without) if (w.avg[stat]) facts.push(`${w.name} is ${w.status} for ${player.team}: without him ${player.name} averages ${w.avg[stat]!.without} ${label} over ${w.games} games, ${w.avg[stat]!.with} with him`);
+  facts.push(...(await occasionFacts(player, g, atHome, stat, label).catch(() => [])));
   return facts;
+}
+
+/** The kind of game it is (Cup, playoffs, a division rival) and his numbers in games like it. */
+async function occasionFacts(player: Player, g: Game, atHome: boolean, stat: string, label: string): Promise<string[]> {
+  const mineAbbr = atHome ? g.home.abbr : g.away.abbr;
+  const other = atHome ? g.away.abbr : g.home.abbr;
+  const [table, tagged, rows] = await Promise.all([
+    standingsOf(g.league).catch(() => new Map() as Table),
+    g.context?.note ? taggedGamesOf(g.league, mineAbbr).catch(() => [] as TaggedGame[]) : ([] as TaggedGame[]),
+    seasonRows(prisma, player.league).catch(() => []),
+  ]);
+  const lines = contextLines(g, table).filter((l) => !/^[A-Z]{2,4}: /.test(l));
+  const games = rows.filter((r) => r.playerId === player.id).flatMap((r) => {
+    const v = statValue(player.league, r.stats, stat);
+    return v == null ? [] : [{ gameId: r.gameId, opp: r.opp, value: v }];
+  });
+  const kind = eventOf(g.context?.note);
+  const event = kind ? { name: kind, ids: new Set(tagged.filter((t) => t.id !== g.id && eventOf(t.note) === kind).map((t) => t.id)) } : null;
+  const shared = rivalsOf(table, mineAbbr, other);
+  const rivals = shared ? { name: shared.name, teams: new Set(shared.teams) } : null;
+  return [...lines, ...playerOccasionLines({ name: player.name, label, games, event, rivals })];
+}
+
+/** What the player page adds to his next game: the league's tag, his team's earlier games of that event, and the rival group. */
+export async function nextGameExtras(g: Game, atHome: boolean): Promise<Pick<NextGame, "tag" | "event" | "rivals">> {
+  const mine = atHome ? g.home.abbr : g.away.abbr;
+  const other = atHome ? g.away.abbr : g.home.abbr;
+  const kind = eventOf(g.context?.note);
+  const [table, tagged] = await Promise.all([standingsOf(g.league).catch(() => new Map() as Table), kind ? taggedGamesOf(g.league, mine).catch(() => [] as TaggedGame[]) : ([] as TaggedGame[])]);
+  const earlier = tagged.filter((t) => t.id !== g.id && t.won != null && eventOf(t.note) === kind);
+  return { tag: g.context?.note ?? null, event: kind && earlier.length ? { name: kind, games: earlier.map((t) => ({ opp: t.opp, date: t.date })) } : null, rivals: rivalsOf(table, mine, other) };
 }

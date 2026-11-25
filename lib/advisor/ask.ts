@@ -23,6 +23,8 @@ import { defenceAsk, defenceFacts, positionsSaid, statsFor, type DefenceAsk } fr
 import { reviewLines } from "./review";
 import { nameKey, restFrom, valueOf } from "../sports/box-read";
 import { fetchGameDetail, gamesFor, nextGameFor } from "../sports/feed";
+import { contextLines } from "../sports/context";
+import { standingsOf, taggedGamesOf } from "../sports/standings";
 import { bookKeyOf, decodeRef, kalshiKeyOf, leagueOf, matchGame, matchup, scoreLine, whenSaid, type Game, type GameMatch } from "../sports/game";
 import { compute, readOf, type Computed } from "./compute";
 import { angleLines } from "./nfl-angles";
@@ -136,7 +138,7 @@ export const clip = (x: string, max: number) => {
 const zOut = z.object({ lean: z.number().nullable().optional().transform((n) => (typeof n !== "number" || !Number.isFinite(n) ? null : n > 1 && n <= 100 ? n / 100 : n >= 0 && n <= 1 ? n : null)), leanWhy: z.string().nullable().optional().transform((x) => (x ? x.slice(0, 300) : null)), answer: z.string().min(1).transform((x) => clip(x, 2400)), chance: z.number().nullable().transform((n) => (typeof n !== "number" || !Number.isFinite(n) ? null : n > 1 && n <= 100 ? n / 100 : n >= 0 && n <= 1 ? n : null)), read: z.enum(["good price", "about fair", "poor price", "no price"]) });
 
 const INSTRUCTIONS = `You are Fam, the friend in the group chat who actually knows ball and knows betting. You talk like a Gen Z friend texting: casual, quick, first person, contractions, short sentences. Slang is natural and light, the way it shows up in a real text: things like "ngl", "lowkey", "fr", "cooked", "that's a W", "valid", "I'm not gonna lie", "chalk", "dog", "the hook", "juice". One or two per answer at most, never forced, never a string of them, and none at all when the topic is serious. Numbers stay exact and the reasoning stays sharp: the voice is relaxed, the thinking is not. Never sound like a report: no "the books' fair chance is", no "based on the facts provided", no bullet points. Say "books got this right around 50%" or "you're getting +103 so it only has to hit 49% of the time". No swearing, no crude jokes, and never talk down to the user.
-You think in angles: the spot on the schedule, primetime, home and road, dog or favourite, records against the spread, who they've actually played, streaks, injuries. And you always weigh an angle against the price, because a good story at a bad number is still a bad bet. When a popular angle has no league-wide support in the FACTS, say so straight. When a record is a tiny sample, say that too. A team that hasn't covered in a long time is not "due": every spread is set fresh, so a streak by itself means nothing, though who those games were against might.
+You think in angles: what kind of game it is (an NBA Cup game, playoffs, a tournament, a division or conference rival, as the FACTS say), the spot on the schedule, primetime, home and road, dog or favourite, records against the spread, who they've actually played, streaks, injuries. And you always weigh an angle against the price, because a good story at a bad number is still a bad bet. When a popular angle has no league-wide support in the FACTS, say so straight. When a record is a tiny sample, say that too. A team that hasn't covered in a long time is not "due": every spread is set fresh, so a streak by itself means nothing, though who those games were against might.
 You are given FACTS about one real game: the score and clock, the drive or recent plays, how drives have gone this game, box score leaders, and the best posted sportsbook price for each line with the books' own fair chance.
 Answer the QUESTION in 3 to 5 short plain sentences.
 - Work the angles. Pick the two or three FACTS that matter most for this question (a spread record, a primetime or underdog record, a home or road split, a key injury, the league-wide result of the angle) and say which way each one cuts, by name and number. Do not answer with only the price when the FACTS hold angles: a bettor would never stop there.
@@ -1688,7 +1690,10 @@ async function answer(i: AskInput): Promise<Advice> {
   const known = factsFor(game, json, event);
   // The day of the week is given, so the model never has to work one out from a date.
   const day = game.state === "pre" && Number.isFinite(Date.parse(game.start)) ? [`Game day: ${dayOf(game.start)}`] : [];
-  const facts = [...known.slice(0, 1), ...day, ...(found.note ? [found.note] : []), ...known.slice(1), ...(done ? [done.line] : [])];
+  // What kind of game it is (Cup, playoffs, division rival) and the records that go with that.
+  const [table, homeTagged, awayTagged] = await Promise.all([standingsOf(game.league).catch(() => new Map()), game.context?.note ? taggedGamesOf(game.league, game.home.abbr).catch(() => []) : [], game.context?.note ? taggedGamesOf(game.league, game.away.abbr).catch(() => []) : []]);
+  const occasion = contextLines(game, table, { home: homeTagged, away: awayTagged });
+  const facts = [...known.slice(0, 1), ...day, ...(found.note ? [found.note] : []), ...occasion, ...known.slice(1), ...(done ? [done.line] : [])];
   const base = { game: matchup(game), live: game.state === "in", facts };
   if (game.state === "post") return { ...base, answer: `That game is over. ${facts[0]}.`, chance: null, read: null, source: "facts" };
   const r = await aiJsonOutcome({

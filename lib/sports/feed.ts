@@ -105,7 +105,13 @@ export async function fetchGame(league: string, id: string, now = Date.now()): P
   const hit = games.get(key);
   if (hit && now - hit.at < GAME_TTL) return hit.game;
   const json = await getJson(`${BASE}/${league}/summary?event=${id}`);
-  const game = json ? parseSummary(league, json) : null;
+  let game = json ? parseSummary(league, json) : null;
+  // The game page leaves out the scoreboard's tag ("NBA Cup - Group Play"): take it from that day's slate.
+  if (game && !game.context?.note) {
+    const day = Number.isFinite(Date.parse(game.start)) ? ymd(Date.parse(game.start)) : undefined;
+    const listed = (await board(league, now, day).catch(() => [] as Game[])).find((g) => g.id === id);
+    if (listed?.context) game = { ...game, context: { ...listed.context, ...(game.context?.confRecord ? { confRecord: game.context.confRecord } : {}), seasonType: game.context?.seasonType ?? listed.context.seasonType } };
+  }
   if (game) games.set(key, { at: now, game, json });
   return game ?? hit?.game ?? null;
 }
