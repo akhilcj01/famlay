@@ -4,44 +4,50 @@ import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
 /**
- * Live updates over Server-Sent Events (/api/live). When the topic's version changes we
- * re-render the server components. Falls back to polling if SSE isn't available or keeps failing.
+ * Live updates: while the page is on screen, ask /api/live for the topic's version every few
+ * seconds and re-render the server components when it moves. Nothing is asked while the tab is
+ * hidden, and a tab coming back asks at once. Each ask is one quick read, so an open tab costs
+ * almost nothing on the server.
  */
-export function Live({ topic, fallbackMs = 6000 }: { topic: string; fallbackMs?: number }) {
+export function Live({ topic, everyMs = 8000 }: { topic: string; everyMs?: number }) {
   const router = useRouter();
   useEffect(() => {
-    let es: EventSource | null = null;
-    let poll: ReturnType<typeof setInterval> | null = null;
     let last: string | null = null;
-    let errors = 0;
-    const startPolling = () => {
-      if (poll) return;
-      poll = setInterval(() => {
-        if (document.visibilityState === "visible") router.refresh();
-      }, fallbackMs);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let stopped = false;
+    let failures = 0;
+    const schedule = (ms: number) => {
+      if (timer) clearTimeout(timer);
+      timer = stopped || document.visibilityState !== "visible" ? null : setTimeout(ask, ms);
     };
-    if (typeof EventSource === "undefined") startPolling();
-    else {
-      es = new EventSource(`/api/live?topic=${encodeURIComponent(topic)}`);
-      const onVersion = (e: MessageEvent<string>) => {
-        errors = 0;
-        if (last !== null && e.data !== last) router.refresh();
-        last = e.data;
-      };
-      es.addEventListener("hello", onVersion as EventListener);
-      es.addEventListener("change", onVersion as EventListener);
-      es.onerror = () => {
-        // Streams end every ~55s by design and reconnect; only give up after repeated failures.
-        if (++errors >= 4) {
-          es?.close();
-          startPolling();
-        }
-      };
+    async function ask() {
+      timer = null;
+      if (stopped || document.visibilityState !== "visible") return;
+      try {
+        const r = await fetch(`/api/live?topic=${encodeURIComponent(topic)}`, { cache: "no-store" });
+        if (r.status === 404) return; // gone, or not allowed: stop asking
+        if (!r.ok) throw new Error(String(r.status));
+        const { v } = (await r.json()) as { v: string };
+        if (last !== null && v !== last) router.refresh();
+        last = v;
+        failures = 0;
+      } catch {
+        failures++;
+      }
+      // Back off after failures (a limit, a blip), up to two minutes.
+      schedule(Math.min(120_000, everyMs * 2 ** Math.min(failures, 4)));
     }
-    return () => {
-      es?.close();
-      if (poll) clearInterval(poll);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") schedule(0);
+      else if (timer) clearTimeout(timer), (timer = null);
     };
-  }, [topic, fallbackMs, router]);
+    document.addEventListener("visibilitychange", onVisible);
+    schedule(0);
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [topic, everyMs, router]);
   return null;
 }

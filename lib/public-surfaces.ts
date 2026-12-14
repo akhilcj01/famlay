@@ -290,7 +290,7 @@ export const PUBLIC_SURFACES: PublicSurface[] = [
   {
     id: "live-events",
     route: "/api/live",
-    kind: "sse",
+    kind: "json",
     urls: (f) => [...allBets(f).map((b) => `/api/live?topic=bet:${b.slug}`), "/api/live?topic=feed", `/api/live?topic=group:${f.group.id}`],
     viewers: ["anon", "visitor", "member"],
   },
